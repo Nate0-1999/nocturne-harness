@@ -62,6 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="start without opening the browser",
     )
     commands.add_parser("open", help="open the running local Nocturne UI")
+    commands.add_parser("phone", help="approve one phone on this Mac and manage its private link")
     commands.add_parser("backup", help="save a verified Palace backup")
     restore = commands.add_parser("restore", help="inspect and restore a local Palace backup")
     restore.add_argument("backup_id", help="verified backup generation to restore")
@@ -239,6 +240,10 @@ def main(
             update_nocturne(stdout=stdout, announce_current=True)
         elif args.command == "open":
             open_nocturne(stdout=stdout)
+        elif args.command == "phone":
+            from harness.phone import phone_nocturne
+
+            phone_nocturne(load_config(), stdout)
         elif args.command == "backup":
             backup_nocturne(stdout=stdout)
         elif args.command == "restore":

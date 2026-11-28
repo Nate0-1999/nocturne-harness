@@ -28,6 +28,17 @@ the installed Spine and Harness wheels, and opens <http://127.0.0.1:8765>.
 Keep that command running; Ctrl-C stops the two Python services while retaining
 the local database volume. `nocturne open` reopens an already-running UI.
 
+## Build from your phone
+
+1. **You, on both devices.** Install the Tailscale Mac app and the Tailscale phone app. Sign in to the same personal account and connect both devices.
+2. **You, in Tailscale.** In the admin console’s DNS settings, enable MagicDNS and HTTPS certificates. Choose a Mac device name you are comfortable publishing in the certificate transparency log. [HTTPS setup](https://tailscale.com/docs/how-to/set-up-https-certificates)
+3. **You, on the Mac.** Keep the Mac awake and `nocturne up` running. In a second terminal run `nocturne phone`. Nocturne sets up the private HTTPS link and waits for your choice.
+4. **You, on the Mac.** Match the device name shown by your phone’s Tailscale app to the list in the terminal. Enter its number. The terminal shows the approved name, device ID and web address. Leave it open.
+5. **You, on the phone.** Open that HTTPS address in your browser and bookmark it. Your conversation, Deck and receipts use the Mac’s running Nocturne.
+6. **You, on the Mac.** If the phone is lost, enter `revoke` in the switch terminal. Its open session ends immediately. Enter `off` to close the private link entirely. You can keep working in the Mac browser.
+
+Tailscale Personal costs $0 for non-commercial use. It includes six users, unlimited user devices, three ACL groups, 50 tagged resources and 1,000 ephemeral-resource minutes per month. Checked November 28, 2026. [Personal pricing](https://tailscale.com/pricing)
+
 ## Existing remote Palace
 
 If your Palace is already running in your own cloud, connect the same installed
