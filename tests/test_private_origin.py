@@ -47,8 +47,11 @@ def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
         for path in ("/", "/private-rack.html?rack_module=conversation", "/openapi.json"):
             assert client.get(path, headers=headers).status_code == (200 if allowed else 403)
         if allowed:
-            with client.websocket_connect("/ws", headers=headers):
-                pass
+            with client.websocket_connect("/ws", headers=headers) as active:
+                (home / "private-device-proof.sha256").unlink()
+                while (message := active.receive())["type"] != "websocket.close":
+                    pass
+                assert message["code"] == 1008
         else:
             with pytest.raises(WebSocketDisconnect):
                 with client.websocket_connect("/ws", headers=headers):
