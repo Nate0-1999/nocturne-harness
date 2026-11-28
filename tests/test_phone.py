@@ -58,6 +58,9 @@ async def test_unavailable_private_network_opens_nothing(tmp_path, monkeypatch, 
 @pytest.mark.asyncio
 async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, caplog):
     """A-118: only the approved device may use a browser route or hold its socket."""
+    project = tmp_path / "project"
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    monkeypatch.chdir(project)
     shutil.copy(FIXTURE / "status.json", tmp_path)
     monkeypatch.setenv("PHONE_FIXTURE", str(tmp_path))
     monkeypatch.setattr(shutil, "which", lambda _: str(FIXTURE / "tailscale"))
@@ -202,6 +205,8 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                 assert token not in str(allowed.headers) + allowed.text + outputs.getvalue()
                 digest = tmp_path / "private-device-proof.sha256"
                 assert digest.read_text().strip() == hashlib.sha256(token.encode()).hexdigest()
+                assert (tmp_path / "private-origin").read_text().strip() == "https://" + AUTHORITY
+                assert set(project.iterdir()) == {project / ".git"}
                 assert all(
                     (tmp_path / p).stat().st_mode & 0o777 == 0o600
                     for p in ("private-origin", digest.name)
@@ -222,6 +227,7 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                 assert (await client.get(f"http://127.0.0.1:{port}/")).status_code == 200
             assert not list(tmp_path.glob("private-*")) and not (tmp_path / "mapping.json").exists()
             assert token not in outputs.getvalue() + caplog.text
+            assert set(project.iterdir()) == {project / ".git"}
         finally:
             owner.write("off\n")
             await asyncio.gather(session, return_exceptions=True)
