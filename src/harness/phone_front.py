@@ -103,6 +103,7 @@ class PhoneFront:
         self.device = None
         self.proof = ""
         self.active = set()
+        self.startup_check = None
 
     def revoke(self):
         self.device = None
@@ -114,6 +115,9 @@ class PhoneFront:
         headers = Headers(scope=scope)
         proof, device = self.proof, self.device
         websocket = scope["type"] == "websocket"
+        if self.startup_check and headers.get("x-nocturne-phone-check") == self.startup_check:
+            if await asyncio.to_thread(self.trusted_peer, scope["client"], scope["server"]):
+                self.startup_check = None
         # WALL credentials / SD-133: headers describe a phone only after the OS
         # identifies the process that wrote them. Never trust a forwarded ASGI peer.
         permitted = (
@@ -193,6 +197,9 @@ class PhoneFront:
             if websocket:
                 with contextlib.suppress(RuntimeError, OSError):
                     await send({"type": "websocket.close", "code": 1008})
+            else:
+                with contextlib.suppress(RuntimeError, OSError):
+                    await Response(status_code=403)(scope, receive, send)
         finally:
             self.active.discard(task)
 

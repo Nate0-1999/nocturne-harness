@@ -23,6 +23,7 @@ async def pump(reader, writer):
 
 async def forward(ip, port, reader, writer):
     upstream = None
+    connected_port = None
     try:
         head = await reader.readuntil(b"\r\n\r\n")
         request, *fields = head[:-4].split(b"\r\n")
@@ -51,7 +52,8 @@ async def forward(ip, port, reader, writer):
         incoming, upstream = await asyncio.open_connection("127.0.0.1", port)
         # Portable test transport records the actual connected peer port.
         # The installed Mac walk instead checks the fixture's kernel PID.
-        (root / str(upstream.get_extra_info("sockname")[1])).touch()
+        connected_port = root / str(upstream.get_extra_info("sockname")[1])
+        connected_port.touch()
         upstream.write(b"\r\n".join([request, *headers, b"", b""]))
         if size:
             upstream.write(await reader.readexactly(size))
@@ -72,6 +74,8 @@ async def forward(ip, port, reader, writer):
     except (ConnectionError, ValueError, asyncio.IncompleteReadError):
         pass
     finally:
+        if connected_port:
+            connected_port.unlink(missing_ok=True)
         for stream in (upstream, writer):
             if stream:
                 stream.close()

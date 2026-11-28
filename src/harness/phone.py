@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 from pathlib import Path
@@ -85,7 +86,40 @@ def _write_private(path, text):
         out.write(text + "\n")
 
 
-async def phone_session(home, daemon_port, stdin, stdout, *, front_factory=PhoneFront):
+async def open_https(authority):
+    return await asyncio.open_connection(authority, 443, ssl=ssl.create_default_context())
+
+
+async def check_private_https(front, dial):
+    # Verify certificate issuance and the actual signed forwarding process before
+    # offering a device. The probe receives the same refusal as every unapproved request.
+    front.startup_check = secrets.token_hex(16)
+    try:
+        async with asyncio.timeout(90):
+            reader, writer = await dial(front.authority)
+            try:
+                probe = (
+                    f"GET / HTTP/1.1\r\nHost: {front.authority}\r\n"
+                    f"X-Nocturne-Phone-Check: {front.startup_check}\r\nConnection: close\r\n\r\n"
+                )
+                writer.write(probe.encode("ascii"))
+                await writer.drain()
+                status = (await reader.readline()).split()
+                if status[1:2] == [b"403"] and front.startup_check is None:
+                    return
+            finally:
+                writer.close()
+    except (OSError, TimeoutError):
+        pass
+    raise OnboardingError(
+        "Nocturne could not verify private HTTPS from the Tailscale Mac app. "
+        "Check that the app is connected and HTTPS is enabled, then try again."
+    )
+
+
+async def phone_session(
+    home, daemon_port, stdin, stdout, *, front_factory=PhoneFront, dial=open_https
+):
     origin = home / "private-origin"
     verifier = home / "private-device-proof.sha256"
     # Lock the existing private directory; a second terminal cannot revoke the first session.
@@ -169,6 +203,7 @@ async def phone_session(home, daemon_port, stdin, stdout, *, front_factory=Phone
                     for c in [cfg, *(cfg.get("Foreground") or {}).values()]
                 ):
                     raise OnboardingError("Tailscale did not confirm a private HTTPS address.")
+                await check_private_https(front, dial)
                 print("Choose the phone to approve on this Mac:", file=stdout)
                 for i, p in enumerate(devices, 1):
                     print(f"{i}. {p['DNSName'].rstrip('.')}  ({p['ID']})", file=stdout)

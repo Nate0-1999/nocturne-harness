@@ -56,7 +56,7 @@ async def test_unavailable_private_network_opens_nothing(tmp_path, monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch):
+async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, caplog):
     """A-118: only the approved device may use a browser route or hold its socket."""
     shutil.copy(FIXTURE / "status.json", tmp_path)
     monkeypatch.setenv("PHONE_FIXTURE", str(tmp_path))
@@ -76,7 +76,7 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch):
             "-days",
             "1",
             "-subj",
-            "/CN=example.test",
+            f"/CN={AUTHORITY}",
         ],
         check=True,
         capture_output=True,
@@ -118,6 +118,15 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch):
             trusted_peer=lambda peer, _: (tmp_path / str(peer[1])).exists(),
         )
 
+    async def fixture_tls(authority):
+        port = json.loads((tmp_path / "fixture.json").read_text())["phone"]
+        return await asyncio.open_connection(
+            "127.0.0.1",
+            port,
+            ssl=ssl.create_default_context(cafile=tmp_path / "fixture.crt"),
+            server_hostname=authority,
+        )
+
     rd, wr = os.pipe()
     with (
         os.fdopen(rd) as reader,
@@ -131,7 +140,9 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch):
         )
         runner = asyncio.create_task(server.serve(sockets=[listener]))
         session = asyncio.create_task(
-            phone_session(tmp_path, port, reader, outputs, front_factory=fixture_front)
+            phone_session(
+                tmp_path, port, reader, outputs, front_factory=fixture_front, dial=fixture_tls
+            )
         )
         try:
             await until(lambda: "Enter its number" in outputs.getvalue() or session.done())
@@ -210,7 +221,7 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch):
                 await asyncio.wait_for(session, 10)
                 assert (await client.get(f"http://127.0.0.1:{port}/")).status_code == 200
             assert not list(tmp_path.glob("private-*")) and not (tmp_path / "mapping.json").exists()
-            assert token not in outputs.getvalue()
+            assert token not in outputs.getvalue() + caplog.text
         finally:
             owner.write("off\n")
             await asyncio.gather(session, return_exceptions=True)
