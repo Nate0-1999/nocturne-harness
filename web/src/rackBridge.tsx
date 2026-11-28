@@ -388,12 +388,14 @@ function remoteHostOrigin(): string {
   const origin = url.searchParams.get('rack_host')
   if (url.protocol === 'https:') {
     if (url.pathname === '/private-rack.html' && origin === url.origin) return origin
+    // WALL credentials / ADR018: only this private document's own HTTPS host may connect.
     throw new Error('rack frame did not receive its private host origin')
   }
   // WALL credentials / ADR018: never connect a local module to an external host.
   if (
     origin === null ||
-    !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin)
+    !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin) ||
+    new URL(origin).port !== url.port
   ) {
     throw new Error('rack frame did not receive a valid local host origin')
   }

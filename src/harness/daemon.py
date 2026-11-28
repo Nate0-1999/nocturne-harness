@@ -273,7 +273,6 @@ _RACK_FRAME_CSP = "; ".join(
         "worker-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",
-        "frame-ancestors http://localhost:* http://127.0.0.1:*",
     )
 )
 _RESERVED_TYPES = frozenset(
@@ -427,7 +426,10 @@ def create_app(
                 "font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
             )
         elif is_rack_frame:
-            response.headers["Content-Security-Policy"] = _RACK_FRAME_CSP
+            port = request.url.port or 80
+            response.headers["Content-Security-Policy"] = (
+                f"{_RACK_FRAME_CSP}; frame-ancestors http://localhost:{port} http://127.0.0.1:{port}"
+            )
         else:
             response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
             if private:

@@ -1,6 +1,7 @@
 """Admission to the daemon's HTTP routes and live socket (SD-133)."""
 
 import asyncio
+import hashlib
 import re
 from pathlib import Path
 from secrets import compare_digest
@@ -26,7 +27,7 @@ class PrivateEntry:
     def __init__(self, app: ASGIApp, home: Path):
         self.app = app
         self.origin = home / "private-origin"
-        self.proof = home / "private-device-proof"
+        self.proof = home / "private-device-proof.sha256"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in {"http", "websocket"}:
@@ -46,7 +47,18 @@ class PrivateEntry:
             and not any(name == "forwarded" or name.startswith("x-forwarded-") for name in headers)
         )
         if direct and local in _LOCAL and _AUTHORITY.fullmatch(host):
-            if not proofs and (not origins or origins == [f"http://{host}"]):
+            rack_navigation = (
+                local == "rack.localhost"
+                and scope["path"] == "/"
+                and headers.get("sec-fetch-dest") == "iframe"
+                and scope.get("method") == "GET"
+            )
+            external = headers.get("sec-fetch-site") in {"cross-site", "same-site"}
+            if (
+                not proofs
+                and (not external or rack_navigation)
+                and (not origins or origins == [f"http://{host}"])
+            ):
                 await self.app(scope, receive, send)
                 return
         elif direct and _AUTHORITY.fullmatch(host):
@@ -57,9 +69,9 @@ class PrivateEntry:
                 expected = _read(self.proof)
                 if (
                     len(proofs) == 1
-                    and len(expected) >= 43
+                    and len(proofs[0]) >= 43
                     and proofs[0].isascii()
-                    and compare_digest(expected, proofs[0])
+                    and compare_digest(expected, hashlib.sha256(proofs[0].encode()).hexdigest())
                     and scope["path"] != "/v1/t3/front/open"
                     and (scope["type"] != "websocket" or origins == [origin])
                 ):

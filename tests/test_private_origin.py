@@ -1,5 +1,7 @@
 """The private phone entry is an owner capability at every transport (SD-133)."""
 
+from hashlib import sha256
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +28,7 @@ def entry(tmp_path, monkeypatch):
 
 
 def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
-    """WALL credentials / SD-133: the extra origin must never act as the owner without proof."""
+    """A-118: the extra origin must never act as the owner without proof."""
     home, client = entry
     headers = {
         "host": "phone.example.test:9443",
@@ -40,7 +42,7 @@ def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
         else:
             setting.unlink(missing_ok=True)
         if proven:
-            (home / "private-device-proof").write_text(PROOF)
+            (home / "private-device-proof.sha256").write_text(sha256(PROOF.encode()).hexdigest())
         allowed = enabled and proven
         for path in ("/", "/private-rack.html?rack_module=conversation", "/openapi.json"):
             assert client.get(path, headers=headers).status_code == (200 if allowed else 403)
@@ -56,10 +58,10 @@ def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
 
 
 def test_front_must_prove_the_exact_origin_on_each_request(entry):
-    """WALL credentials / SD-133: a different site, missing assertion or duplicate cannot enter."""
+    """A-118: a different site, missing assertion or duplicate cannot enter."""
     home, client = entry
     (home / "private-origin").write_text(ORIGIN)
-    (home / "private-device-proof").write_text(PROOF)
+    (home / "private-device-proof.sha256").write_text(sha256(PROOF.encode()).hexdigest())
     host = ("host", "phone.example.test:9443")
     proof = ("x-nocturne-device-proof", PROOF)
     for headers in (

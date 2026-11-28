@@ -4729,3 +4729,7 @@ opened, and T3's server does not know which thread a page shows. A thread born i
 the open thread once the journal holds it. A crossing asked for from T3 is the Deck's own
 card, drawn on the T3 module as well. The open thread is one value per home, so two windows
 on one home move each other. Report 347 records the look-first and the walk.
+
+## M8PL · A phone can use the local workspace [P3, SD-133, A-118 draft]
+
+A loopback front attests admission on every request, including socket upgrades. The daemon retains the assertion's digest. A sandboxed private module gets the built code and styles in one document and sends a channel to its exact parent. This keeps the Stage's storage and API out of the module without requiring a second HTTPS origin.
