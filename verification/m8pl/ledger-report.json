@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "7df51dff470a27de9f2d87fc7b6b8da4c5cd16bc"
+      "head": "f5b4c1e2e63079fab884459ba3d15370f4c34eaf"
     }
   ],
   "unmapped": {
@@ -273,12 +273,14 @@
     "harness/verification/sym13/browser_check.mjs": "Inherited on the M8TI stack; outside the M8PL product change.",
     "harness/web/dist/assets/index-B9TUm2-t.js": "Generated Stage and private module files shipped by the wheel.",
     "harness/web/dist/assets/index-BIq0pa5_.css": "Inherited on the M8TI stack; outside the M8PL product change.",
+    "harness/web/dist/assets/index-B_tmvxqy.js": "Return 1 rebuilt the Stage to omit the local-only T3 retry from the private page.",
     "harness/web/dist/assets/index-Ba3n3wOi.js": "Inherited on the M8TI stack; outside the M8PL product change.",
     "harness/web/dist/assets/index-C0wVzERc.js": "Intermediate Stage build replaced by the verified wheel build before handoff.",
     "harness/web/dist/assets/index-Dl5jRwi1.css": "Inherited on the M8TI stack; outside the M8PL product change.",
     "harness/web/dist/index.html": "Generated Stage and private module files shipped by the wheel.",
     "harness/web/dist/private-rack.html": "Generated Stage and private module files shipped by the wheel.",
     "harness/web/private-rack-build.ts": "Build or run the one-origin private rack in an opaque sandbox.",
+    "harness/web/src/T3Module.tsx": "The retry can start T3 only on the local HTTP page.",
     "harness/web/tests/coreGuards.test.mjs": "Regression control for exact origin, device proof, revocation or module parent.",
     "harness/web/tests/layoutAudit.test.mjs": "Inherited on the M8TI stack; outside the M8PL product change.",
     "harness/web/tests/rackBridge.test.mjs": "Inherited on the M8TI stack; outside the M8PL product change.",
