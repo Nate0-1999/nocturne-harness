@@ -9,6 +9,7 @@ import socket
 import ssl
 import subprocess
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -214,14 +215,42 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                     (tmp_path / p).stat().st_mode & 0o777 == 0o600
                     for p in ("private-origin", digest.name)
                 )
-                # A stalled status command cannot hold an old admission open.
-                # Page requests continue independently until the snapshot expires.
-                reading, release = threading.Event(), threading.Event()
                 get_addresses = Tailnet.addresses
+                original_digest = digest.read_bytes()
+                replies = 0
+
+                def slow(network, device):
+                    nonlocal replies
+                    time.sleep(0.5)
+                    addresses = get_addresses(network, device)
+                    replies += 1
+                    return addresses
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(Tailnet, "addresses", slow)
+                    async with ws("phone") as live:
+                        await until(lambda: replies >= 4)
+                        assert (await visit("phone", "/")).status_code == 200
+                        assert digest.read_bytes() == original_digest
+                        assert live.close_code is None
+                        status_path = tmp_path / "status.json"
+                        saved_status = status_path.read_text()
+                        status_path.write_text(json.dumps({**json.loads(saved_status), "Peer": {}}))
+                        async with asyncio.timeout(5):
+                            await live.wait_closed()
+                            assert live.close_code == 1008
+                            assert not digest.exists()
+                            assert (await visit("phone", "/")).status_code == 403
+                        status_path.write_text(saved_status)
+                await until(digest.exists)
+
+                # A stopped reply must also close the existing socket without waiting
+                # for the status process to finish.
+                reading, release = threading.Event(), threading.Event()
 
                 def stalled(network, device):
                     reading.set()
-                    release.wait(4)
+                    release.wait(10)
                     return get_addresses(network, device)
 
                 async with ws("phone") as live:
@@ -229,11 +258,11 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                         patch.setattr(Tailnet, "addresses", stalled)
                         assert await asyncio.to_thread(reading.wait, 2)
                         try:
-                            with pytest.raises(ConnectionClosed):
-                                await asyncio.wait_for(live.recv(), 1.5)
-                            assert (
-                                await asyncio.wait_for(visit("phone", "/"), 1)
-                            ).status_code == 403
+                            async with asyncio.timeout(5):
+                                await live.wait_closed()
+                                assert live.close_code == 1008
+                                assert not digest.exists()
+                                assert (await visit("phone", "/")).status_code == 403
                         finally:
                             release.set()
                 await until(digest.exists)

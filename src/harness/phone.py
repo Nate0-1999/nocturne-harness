@@ -23,6 +23,8 @@ from harness.onboarding import OnboardingError, _atomic_write_config
 from harness.phone_front import PhoneFront
 
 _DNS = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+")
+_POLL_INTERVAL = 0.85
+_REPLY_WINDOW = 2.5
 
 
 class Tailnet:
@@ -300,12 +302,13 @@ class PhoneService:
             while child.returncode is None:
                 sampled = time.monotonic()
                 addresses = await asyncio.to_thread(tailnet.addresses, device) if device else set()
+                received = time.monotonic()
+                next_poll = max(sampled + _POLL_INTERVAL, received)
                 if _read(self.choice) != choice:
                     return
                 if expiry:
                     expiry.cancel()
-                remaining = sampled + 1 - time.monotonic()
-                if remaining <= 0:
+                if received - sampled > _REPLY_WINDOW:
                     addresses = set()
                 if addresses != front.addresses:
                     expire()
@@ -318,8 +321,12 @@ class PhoneService:
                         if not self.origin.exists():
                             _write_private(self.origin, address)
                     front.addresses = addresses
-                    front.valid_until = sampled + 1
-                    expiry = asyncio.get_running_loop().call_later(remaining, expire)
+                    # Allow a full reply window for the next poll. Even if this reply
+                    # sampled before withdrawal, two reply windows bound its use.
+                    front.valid_until = next_poll + _REPLY_WINDOW
+                    expiry = asyncio.get_running_loop().call_later(
+                        front.valid_until - time.monotonic(), expire
+                    )
                     message = f"On. Approved {choice['name']} ({device}). Open {address}"
                 elif device:
                     message = (
@@ -330,7 +337,7 @@ class PhoneService:
                 state = [choice["revision"], bool(addresses) or not device, message]
                 if _read(self.state) != state:
                     _save(self.state, state)
-                await asyncio.sleep(max(0, sampled + 0.85 - time.monotonic()))
+                await asyncio.sleep(max(0, next_poll - time.monotonic()))
             raise OnboardingError("The Tailscale link ended. Check that Tailscale is connected.")
         finally:
             if expiry:
