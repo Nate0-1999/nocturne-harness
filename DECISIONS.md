@@ -4733,3 +4733,7 @@ on one home move each other. Report 347 records the look-first and the walk.
 ## M8PL · A phone can use the local workspace [P3, SD-133, A-118 draft]
 
 A loopback front attests admission on every request, including socket upgrades. The daemon retains the assertion's digest. A sandboxed private module gets the built code and styles in one document and sends a channel to its exact parent. This keeps the Stage's storage and API out of the module without requiring a second HTTPS origin.
+
+### M8PN · One phone on the Mac (P3, SD-133, A-118 draft)
+
+The Mac CLI owns the foreground mapping and the approval. Before offering a phone, it checks the HTTPS certificate and observes the request arrive from Tailscale’s signed extension. On each request the front checks the sending process and matches Serve’s source address to the selected stable node ID. Account headers alone would admit a second device. The assertion stays in process memory, so revoking it needs no credential on the phone.
