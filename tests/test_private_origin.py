@@ -27,6 +27,24 @@ def entry(tmp_path, monkeypatch):
     return tmp_path, TestClient(app, base_url="http://127.0.0.1:19123", client=("127.0.0.1", 51001))
 
 
+def test_external_document_navigation_opens_only_the_local_page(entry):
+    """A-118: a link can open the local Stage without granting its source site API access."""
+    _, client = entry
+    for site in ("cross-site", "same-site"):
+        headers = {
+            "sec-fetch-site": site,
+            "sec-fetch-mode": "navigate",
+            "sec-fetch-dest": "document",
+        }
+        page = client.get("/", headers=headers)
+        assert page.status_code == 200 and page.text == "stage"
+        assert page.headers["content-security-policy"] == "frame-ancestors 'none'"
+        assert client.get("/v1/rack/query", headers=headers).status_code == 403
+        assert client.post("/", headers=headers).status_code == 403
+        assert client.get("/", headers={**headers, "sec-fetch-dest": "iframe"}).status_code == 403
+        assert client.get("/", headers={**headers, "sec-fetch-mode": "no-cors"}).status_code == 403
+
+
 def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
     """A-118: the extra origin must never act as the owner without proof."""
     home, client = entry

@@ -47,6 +47,14 @@ class PrivateEntry:
             and not any(name == "forwarded" or name.startswith("x-forwarded-") for name in headers)
         )
         if direct and local in _LOCAL and _AUTHORITY.fullmatch(host):
+            page_navigation = (
+                local != "rack.localhost"
+                and scope.get("method") == "GET"
+                and scope["path"] == "/"
+                and not scope.get("query_string")
+                and headers.get("sec-fetch-mode") == "navigate"
+                and headers.get("sec-fetch-dest") == "document"
+            )
             rack_navigation = (
                 local == "rack.localhost"
                 and scope["path"] == "/"
@@ -56,7 +64,7 @@ class PrivateEntry:
             external = headers.get("sec-fetch-site") in {"cross-site", "same-site"}
             if (
                 not proofs
-                and (not external or rack_navigation)
+                and (not external or page_navigation or rack_navigation)
                 and (not origins or origins == [f"http://{host}"])
             ):
                 await self.app(scope, receive, send)
