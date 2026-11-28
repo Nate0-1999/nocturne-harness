@@ -74,14 +74,16 @@ export function T3Module() {
     return (
       <p className="t3-module__line" role="status" data-testid="t3-module-line">
         <span>{screen.line}</span>
-        <Button
-          action="run"
-          type="button"
-          data-tooltip-detail="Start T3 on this machine and show it here."
-          onClick={() => { setScreen(null); setAttempt((value) => value + 1) }}
-        >
-          Run T3
-        </Button>
+        {globalThis.location.protocol === 'http:' && (
+          <Button
+            action="run"
+            type="button"
+            data-tooltip-detail="Start T3 on this machine and show it here."
+            onClick={() => { setScreen(null); setAttempt((value) => value + 1) }}
+          >
+            Run T3
+          </Button>
+        )}
       </p>
     )
   }
