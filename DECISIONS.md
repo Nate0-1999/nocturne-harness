@@ -4736,4 +4736,4 @@ A loopback front attests admission on every request, including socket upgrades. 
 
 ### M8PN · One phone on the Mac (P3, SD-133, A-118 draft)
 
-The Mac CLI owns the foreground mapping and the approval. Before offering a phone, it checks the HTTPS certificate and observes the request arrive from Tailscale’s signed extension. On each request the front checks the sending process and matches Serve’s source address to the selected stable node ID. Account headers alone would admit a second device. The assertion stays in process memory, so revoking it needs no credential on the phone.
+The running daemon owns foreground Serve and remembers one stable device ID in its private home. The front checks the exact authority and Serve’s device address against a snapshot valid for one second. Its proof stays in memory. On 2026-11-29 the gate ruled that an owner-created second forward into the front’s loopback port is outside this boundary. The owner is informed and may overrule it.

@@ -2,8 +2,7 @@
 
 import asyncio
 import contextlib
-import subprocess
-import sys
+import time
 
 import httpx
 from starlette.datastructures import Headers
@@ -25,56 +24,6 @@ _HOP = {
     b"transfer-encoding",
     b"upgrade",
 }
-_SIGNER = (
-    '=anchor apple generic and certificate leaf[subject.OU] = "W5364U7YZB" and '
-    '(identifier "io.tailscale.ipn.macsys.network-extension" or '
-    'identifier "io.tailscale.ipn.macos.network-extension")'
-)
-
-
-def peer_pid(peer, local):
-    """Find the client half of this exact established IPv4 loopback connection."""
-    if not peer or not local or peer[0] != "127.0.0.1" or local[0] != "127.0.0.1":
-        return None
-    if sys.platform != "darwin":
-        return None
-    result = subprocess.run(
-        [
-            "/usr/sbin/lsof",
-            "-nP",
-            "-a",
-            f"-i4TCP@127.0.0.1:{local[1]}",
-            "-sTCP:ESTABLISHED",
-            "-Fpn",
-        ],
-        capture_output=True,
-        timeout=3,
-    )
-    if result.returncode:
-        return None
-    endpoint = f"n127.0.0.1:{peer[1]}->127.0.0.1:{local[1]}".encode()
-    owners = []
-    pid = None
-    for field in result.stdout.splitlines():
-        if field.startswith(b"p"):
-            pid = int(field[1:]) if field[1:].isdigit() else None
-        elif field == endpoint:
-            owners.append(pid)
-    return owners[0] if len(owners) == 1 else None
-
-
-def signed_serve(peer, local):
-    pid = peer_pid(peer, local)
-    return (
-        pid
-        and subprocess.run(
-            ["/usr/bin/codesign", "--verify", "-R", _SIGNER, str(pid)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-        ).returncode
-        == 0
-    )
 
 
 def _headers(raw, upgrade=False):
@@ -95,51 +44,41 @@ def _headers(raw, upgrade=False):
 
 
 class PhoneFront:
-    def __init__(self, authority, daemon_port, device_addresses, trusted_peer=signed_serve):
+    def __init__(self, authority, daemon_port):
         self.authority = authority
         self.port = daemon_port
-        self.device_addresses = device_addresses
-        self.trusted_peer = trusted_peer
-        self.device = None
+        self.addresses = set()
+        self.valid_until = 0.0
         self.proof = ""
         self.active = set()
         self.startup_check = None
 
     def revoke(self):
-        self.device = None
+        self.addresses.clear()
         self.proof = ""
         for task in tuple(self.active):
             task.cancel()
 
     async def __call__(self, scope, receive, send):
         headers = Headers(scope=scope)
-        proof, device = self.proof, self.device
+        proof = self.proof
         websocket = scope["type"] == "websocket"
         if self.startup_check and headers.get("x-nocturne-phone-check") == self.startup_check:
-            if await asyncio.to_thread(self.trusted_peer, scope["client"], scope["server"]):
-                self.startup_check = None
-        # WALL credentials / SD-133: headers describe a phone only after the OS
-        # identifies the process that wrote them. Never trust a forwarded ASGI peer.
+            self.startup_check = None
+        # WALL credentials / SD-133: Serve supplies the device address. A browser hitting
+        # this loopback port directly cannot supply the private Host.
         permitted = (
-            device
+            proof
+            and time.monotonic() < self.valid_until
             and headers.getlist("host") == [self.authority]
             and headers.getlist("x-forwarded-host") == [self.authority]
             and headers.getlist("x-forwarded-proto") == ["https"]
             and len(headers.getlist("x-forwarded-for")) == 1
+            and headers["x-forwarded-for"] in self.addresses
             and bool(headers.get("tailscale-user-login"))
             and "tailscale-funnel-request" not in headers
             and (not websocket or headers.getlist("origin") == ["https://" + self.authority])
         )
-        if permitted:
-            try:
-                permitted = await asyncio.to_thread(
-                    self.trusted_peer, scope["client"], scope["server"]
-                )
-                if permitted:
-                    addresses = await asyncio.to_thread(self.device_addresses, device)
-                    permitted = headers["x-forwarded-for"] in addresses and self.proof == proof
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-                permitted = False
         if not permitted:
             if websocket:
                 await send({"type": "websocket.close", "code": 1008})

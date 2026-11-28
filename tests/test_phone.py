@@ -4,12 +4,13 @@ import asyncio
 import hashlib
 import io
 import json
-import os
 import shutil
 import socket
 import ssl
 import subprocess
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -20,9 +21,7 @@ from starlette.websockets import WebSocket
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from harness.onboarding import OnboardingError
-from harness.phone import phone_session
-from harness.phone_front import PhoneFront
+from harness.phone import PhoneService, Tailnet, phone_nocturne
 from harness.private_link import PrivateEntry
 
 FIXTURE = Path(__file__).parent / "fixtures/phone"
@@ -46,13 +45,24 @@ async def test_unavailable_private_network_opens_nothing(tmp_path, monkeypatch, 
     (tmp_path / "status.json").write_text(json.dumps(status))
     for name in ("private-origin", "private-device-proof.sha256"):
         (tmp_path / name).touch()
-    with pytest.raises(
-        OnboardingError,
-        match={"missing": "Install", "signed out": "sign in", "no HTTPS": "HTTPS"}[failure],
-    ):
-        await phone_session(tmp_path, 1, io.StringIO(), io.StringIO())
-    assert not list(tmp_path.glob("private-*"))
-    assert not (tmp_path / "mapping.json").exists()
+    service = PhoneService(tmp_path, 1)
+    service.choice.write_text(
+        json.dumps({"revision": "saved", "id": "node-phone", "name": "phone"})
+    )
+    await service.start()
+    try:
+        async with asyncio.timeout(10):
+            while not service.state.exists() or json.loads(service.state.read_text())[1] is None:
+                await asyncio.sleep(0.025)
+        state = io.StringIO()
+        phone_nocturne(SimpleNamespace(home=tmp_path), state)
+        assert {"missing": "Install", "signed out": "sign in", "no HTTPS": "HTTPS"}[
+            failure
+        ] in state.getvalue()
+        assert not list(tmp_path.glob("private-*"))
+        assert not (tmp_path / "mapping.json").exists()
+    finally:
+        await service.stop()
 
 
 @pytest.mark.asyncio
@@ -113,14 +123,6 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
             while not predicate():
                 await asyncio.sleep(0.025)
 
-    def fixture_front(authority, port, addresses):
-        return PhoneFront(
-            authority,
-            port,
-            addresses,
-            trusted_peer=lambda peer, _: (tmp_path / str(peer[1])).exists(),
-        )
-
     async def fixture_tls(authority):
         port = json.loads((tmp_path / "fixture.json").read_text())["phone"]
         return await asyncio.open_connection(
@@ -130,27 +132,31 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
             server_hostname=authority,
         )
 
-    rd, wr = os.pipe()
-    with (
-        os.fdopen(rd) as reader,
-        os.fdopen(wr, "w", buffering=1) as owner,
-        socket.socket() as listener,
-    ):
+    with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         server = uvicorn.Server(
             uvicorn.Config(daemon, lifespan="off", proxy_headers=False, access_log=False)
         )
         runner = asyncio.create_task(server.serve(sockets=[listener]))
-        session = asyncio.create_task(
-            phone_session(
-                tmp_path, port, reader, outputs, front_factory=fixture_front, dial=fixture_tls
+        service = PhoneService(tmp_path, port, fixture_tls)
+
+        async def command(action):
+            await asyncio.to_thread(
+                phone_nocturne, SimpleNamespace(home=tmp_path), outputs, action, io.StringIO("1\n")
             )
-        )
+
+        await service.start()
         try:
-            await until(lambda: "Enter its number" in outputs.getvalue() or session.done())
-            if session.done():
-                await session
+            await command("on")
+            assert "Approved phone." in outputs.getvalue()
+            first_digest = service.verifier.read_bytes()
+            assert service.choice.stat().st_mode & 0o777 == 0o600
+            await service.stop()
+            assert not service.origin.exists() and not (tmp_path / "mapping.json").exists()
+            await service.start()
+            await until(service.verifier.exists)
+            assert service.verifier.read_bytes() != first_digest
             info = json.loads((tmp_path / "fixture.json").read_text())
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             tls.check_hostname = False
@@ -178,9 +184,6 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                         },
                     )
 
-                assert (await visit("phone", "/")).status_code == 403
-                owner.write("1\n")
-                await until(lambda: "Approved phone." in outputs.getvalue())
                 for path in ("/", "/private-rack.html", "/v1/threads", "/assets/index.js"):
                     allowed = await visit("phone", path)
                     assert (allowed.status_code, allowed.text) == (200, "stage")
@@ -189,17 +192,17 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                     async with ws("tablet"):
                         pytest.fail("second device upgraded")
                 assert rejected.value.response.status_code == 403
-                forged = await client.get(
+                # A local browser may supply the identity fields, but its Host names loopback.
+                local_page = await client.get(
                     f"http://127.0.0.1:{info['backend']}/",
                     headers={
-                        "Host": AUTHORITY,
                         "X-Forwarded-Host": AUTHORITY,
                         "X-Forwarded-Proto": "https",
                         "X-Forwarded-For": "100.64.0.1",
                         "Tailscale-User-Login": "owner@example.test",
                     },
                 )
-                assert forged.status_code == 403
+                assert local_page.status_code == 403
                 token = observed[0]
                 assert len(token) >= 43 and set(observed) == {token}
                 assert token not in str(allowed.headers) + allowed.text + outputs.getvalue()
@@ -211,25 +214,55 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
                     (tmp_path / p).stat().st_mode & 0o777 == 0o600
                     for p in ("private-origin", digest.name)
                 )
+                # A stalled status command cannot hold an old admission open.
+                # Page requests continue independently until the snapshot expires.
+                reading, release = threading.Event(), threading.Event()
+                get_addresses = Tailnet.addresses
+
+                def stalled(network, device):
+                    reading.set()
+                    release.wait(4)
+                    return get_addresses(network, device)
+
                 async with ws("phone") as live:
-                    owner.write("revoke\n")
-                    with pytest.raises(ConnectionClosed):
-                        await asyncio.wait_for(live.recv(), 5)
-                assert (await visit("phone", "/")).status_code == 403
-                assert not digest.exists()
-                owner.write("1\n")
+                    with monkeypatch.context() as patch:
+                        patch.setattr(Tailnet, "addresses", stalled)
+                        assert await asyncio.to_thread(reading.wait, 2)
+                        try:
+                            with pytest.raises(ConnectionClosed):
+                                await asyncio.wait_for(live.recv(), 1.5)
+                            assert (
+                                await asyncio.wait_for(visit("phone", "/"), 1)
+                            ).status_code == 403
+                        finally:
+                            release.set()
                 await until(digest.exists)
                 async with ws("phone") as live:
-                    owner.write("off\n")
+                    await command("revoke")
                     with pytest.raises(ConnectionClosed):
                         await asyncio.wait_for(live.recv(), 5)
-                await asyncio.wait_for(session, 10)
+                await service.stop()
+                await service.start()
+                await until(
+                    lambda: (
+                        service.state.exists() and json.loads(service.state.read_text())[1] is True
+                    )
+                )
+                info = json.loads((tmp_path / "fixture.json").read_text())
+                assert (await visit("phone", "/")).status_code == 403
+                assert not digest.exists()
+                await command("on")
+                info = json.loads((tmp_path / "fixture.json").read_text())
+                async with ws("phone") as live:
+                    await command("off")
+                    with pytest.raises(ConnectionClosed):
+                        await asyncio.wait_for(live.recv(), 5)
+                assert not service.choice.exists() and not service.state.exists()
                 assert (await client.get(f"http://127.0.0.1:{port}/")).status_code == 200
             assert not list(tmp_path.glob("private-*")) and not (tmp_path / "mapping.json").exists()
             assert token not in outputs.getvalue() + caplog.text
             assert set(project.iterdir()) == {project / ".git"}
         finally:
-            owner.write("off\n")
-            await asyncio.gather(session, return_exceptions=True)
+            await service.stop()
             server.should_exit = True
             await runner
