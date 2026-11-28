@@ -1,0 +1,86 @@
+"""The private phone entry is an owner capability at every transport (SD-133)."""
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from harness import packaged
+from harness.daemon import create_app
+
+ORIGIN = "https://phone.example.test:9443"
+PROOF = "a" * 64
+
+
+@pytest.fixture
+def entry(tmp_path, monkeypatch):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("stage")
+    (web / "private-rack.html").write_text("module")
+    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path))
+    monkeypatch.setattr(packaged, "_runtime_web_assets", lambda: (web, None))
+    monkeypatch.setattr(packaged, "create_dev_app", lambda path, **_: create_app(path))
+    app = packaged.create_app()
+    return tmp_path, TestClient(app, base_url="http://127.0.0.1:19123", client=("127.0.0.1", 51001))
+
+
+def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
+    """WALL credentials / SD-133: the extra origin must never act as the owner without proof."""
+    home, client = entry
+    headers = {
+        "host": "phone.example.test:9443",
+        "origin": ORIGIN,
+        "x-nocturne-device-proof": PROOF,
+    }
+    setting = home / "private-origin"
+    for enabled, proven in ((False, False), (True, False), (True, True), (False, True)):
+        if enabled:
+            setting.write_text(ORIGIN)
+        else:
+            setting.unlink(missing_ok=True)
+        if proven:
+            (home / "private-device-proof").write_text(PROOF)
+        allowed = enabled and proven
+        for path in ("/", "/private-rack.html?rack_module=conversation", "/openapi.json"):
+            assert client.get(path, headers=headers).status_code == (200 if allowed else 403)
+        if allowed:
+            with client.websocket_connect("/ws", headers=headers):
+                pass
+        else:
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect("/ws", headers=headers):
+                    pytest.fail("private socket accepted")
+        assert client.get("/").text == "stage"
+    assert client.get("/", headers={"Origin": ORIGIN}).status_code == 403
+
+
+def test_front_must_prove_the_exact_origin_on_each_request(entry):
+    """WALL credentials / SD-133: a different site, missing assertion or duplicate cannot enter."""
+    home, client = entry
+    (home / "private-origin").write_text(ORIGIN)
+    (home / "private-device-proof").write_text(PROOF)
+    host = ("host", "phone.example.test:9443")
+    proof = ("x-nocturne-device-proof", PROOF)
+    for headers in (
+        [host],
+        [host, ("x-nocturne-device-proof", "other")],
+        [host, proof, proof],
+        [host, proof, ("origin", "https://second.example.test")],
+        [("host", "second.example.test:9443"), proof],
+        [("host", "phone.example.test"), proof],
+        [("host", "127.0.0.1:19123"), proof],
+    ):
+        assert client.get("/", headers=headers).status_code == 403
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws", headers=httpx.Headers(headers)):
+                pytest.fail("unadmitted socket accepted")
+    module = client.get("/private-rack.html?rack_module=conversation", headers=[host, proof])
+    assert "frame-ancestors " + ORIGIN in module.headers["content-security-policy"]
+    assert "sandbox allow-scripts;" in module.headers["content-security-policy"]
+    assert "allow-same-origin" not in module.headers["content-security-policy"]
+    with client.websocket_connect("/ws", headers=dict([host, proof, ("origin", ORIGIN)])) as active:
+        (home / "private-origin").unlink()
+        while (message := active.receive())["type"] != "websocket.close":
+            pass
+        assert message["code"] == 1008

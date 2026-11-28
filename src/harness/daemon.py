@@ -74,6 +74,7 @@ from harness.parameter_registry import (
     ParameterWriteRequest,
     ParameterWriteViolation,
 )
+from harness.private_link import protect_entry
 from harness.progressive_prompt import workspace_location_path
 from harness.pydantic_harness_adapter import discover_skill_libraries
 from harness.rack_query import RackQueryResult
@@ -409,6 +410,9 @@ def create_app(
     @app.middleware("http")
     async def rack_frame_policy(request: Request, call_next: Callable) -> Response:
         response = await call_next(request)
+        private = request.scope.get("private_origin")
+        if private:
+            response.headers["Cache-Control"] = "no-store"
         if not response.headers.get("content-type", "").startswith("text/html"):
             return response
         is_rack_frame = (
@@ -416,10 +420,18 @@ def create_app(
             and request.query_params.get("rack_module") in _RACK_MODULE_IDS
         )
         response.headers["Referrer-Policy"] = "no-referrer"
-        if is_rack_frame:
+        if private and request.url.path == "/private-rack.html":
+            response.headers["Content-Security-Policy"] = (
+                f"frame-ancestors {private}; sandbox allow-scripts; default-src 'none'; "
+                "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
+                "font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+            )
+        elif is_rack_frame:
             response.headers["Content-Security-Policy"] = _RACK_FRAME_CSP
         else:
             response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+            if private:
+                response.headers["Content-Security-Policy"] += "; frame-src 'self'"
             response.headers["X-Frame-Options"] = "DENY"
         return response
 
@@ -1507,6 +1519,8 @@ def create_dev_app(
         async def open_front_frame(
             request: Request, thread: UUID | None = None, paired: bool = False
         ):
+            if request.scope.get("private_origin"):
+                return {"line": "T3 needs its own local browser address. Use Conversation here."}
             page = f"http://127.0.0.1:{request.scope['server'][1]}"
             if request.headers.get("origin") != page:
                 # WALL owner files / SD-114: only this home's own page is handed T3's screen.
@@ -2204,6 +2218,10 @@ def _build_web(web_root: Path = DEFAULT_WEB_ROOT) -> None:
         raise SystemExit("web install/build failed; daemon not started") from exc
 
 
+def serve_dev_app() -> FastAPI:
+    return protect_entry(create_dev_app(), nocturne_home())
+
+
 def main() -> None:
     """Run the required `harness dev` developer command."""
     parser = argparse.ArgumentParser(prog="harness")
@@ -2213,7 +2231,7 @@ def main() -> None:
     if args.command == "dev":
         _build_web()
         uvicorn.run(
-            "harness.daemon:create_dev_app",
+            "harness.daemon:serve_dev_app",
             factory=True,
             host="127.0.0.1",
             port=8765,
