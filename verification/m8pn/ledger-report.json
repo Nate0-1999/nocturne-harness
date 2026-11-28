@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "bd3d6f6c6728882de89440f2e060d02d87579f7c"
+      "head": "d9b6a66843079843b95c9c6f5bb62f92201242f0"
     }
   ],
   "unmapped": {
@@ -158,6 +158,7 @@
     "harness/verification/m8pn/SHA256SUMS": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "harness/verification/m8pn/ledger-report.json": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "harness/verification/m8pn/return2-install.txt": "Installed M8PN verification, walk driver, coverage report or checksum.",
+    "harness/verification/m8pn/return3-checks.txt": "Return 3 verification of the wheel pair and timing correction.",
     "harness/verification/m8td/FL-007.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/verification/m8td/FL-008.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/verification/m8td/FL-009.png": "Inherited from the parent stack. M8PN has no change to this path.",
