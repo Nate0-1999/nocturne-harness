@@ -217,6 +217,8 @@ async function openModule(targetPage, moduleId) {
     }
   } else if (moduleId === 'memory_graph') {
     await targetPage.getByRole('tab', { name: 'Graph' }).click()
+    const recall = targetPage.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name: 'Memory Graph', exact: true })
+    if (await recall.isVisible()) await recall.click()
   } else if (moduleId === 'injection_console') {
     await targetPage.getByRole('tab', { name: 'Injection' }).click()
   } else if (moduleId === 'model_device') {
