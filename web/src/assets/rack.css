@@ -4093,3 +4093,52 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
   grid-template-rows: auto auto minmax(0, 1fr) 37%;
 }
 .chat-panel[data-deck] > .symphony-deck { grid-row: 4; }
+
+.rack-remote[data-phone-stage] :is(.work-viz__header, .work-viz__project, .palace-nebula__controls) {
+  flex-wrap: wrap;
+}
+.rack-remote[data-phone-stage] :is(.work-viz__project, .work-viz__toolbar, .work-viz__data, .jobs-instrument) {
+  overflow-wrap: anywhere;
+}
+.rack-remote[data-phone-stage] .work-viz__project select { min-width: 0; max-width: 100%; }
+.rack-remote[data-phone-stage] .graph-stage {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.rack-remote[data-phone-stage] .graph-canvas { flex: 0 0 52%; min-height: 12rem; }
+.rack-remote[data-phone-stage] .graph-stage aside { flex: 0 0 auto; }
+
+@media (max-width: 480px) {
+  .rack-shell--stage:has(.stage-viewport:not(.stage-viewport--sheet)) {
+    .stage-toolbar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+    .stage-layers { flex: 1 0 5rem; }
+    .stage-toolbar > :not(.stage-layers) { flex-shrink: 0; }
+    .stage-camera-controls button[data-testid="stage-fit"] { display: inline-flex; }
+    .stage-recall {
+      left: .42rem;
+      right: .42rem;
+      max-width: none;
+      justify-content: flex-start;
+      touch-action: pan-x;
+    }
+    .rack-stage-strip { display: block; }
+    .rack-module__chrome { min-width: 0; }
+  }
+  .rack-remote--header[data-phone-stage] .topbar {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: .3rem;
+    align-items: center;
+  }
+  .rack-remote--header[data-phone-stage] .connection {
+    min-width: 0;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    letter-spacing: normal;
+  }
+}

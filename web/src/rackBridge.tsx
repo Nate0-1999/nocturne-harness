@@ -181,16 +181,13 @@ export function RackPluginIframe({
       // every frame; a frame now gets the latest snapshot at once when idle, else within 100 ms.
       let lastSnapshotAt = -Infinity
       let snapshotTimer: ReturnType<typeof setTimeout> | undefined
-      const frameSnapshot = () => {
-        const snapshot = rackSnapshotForIframe(api.events.getSnapshot())
-        return phoneStage ? { ...snapshot, phoneStage } : snapshot
-      }
+      const withFrameLayout = (snapshot: RackSnapshot) => phoneStage ? { ...snapshot, phoneStage } : snapshot
       const pushSnapshot = () => {
         snapshotTimer = undefined
         lastSnapshotAt = performance.now()
         send({
           type: 'snapshot',
-          snapshot: frameSnapshot(),
+          snapshot: withFrameLayout(rackSnapshotForIframe(api.events.getSnapshot())),
         })
       }
       unsubscribe = [
@@ -212,7 +209,7 @@ export function RackPluginIframe({
         type: CONNECT_MESSAGE,
         version: BRIDGE_VERSION,
         manifest,
-        snapshot: frameSnapshot(),
+        snapshot: withFrameLayout(rackSnapshotForIframe(api.events.getSnapshot())),
         selection: api.selection.getSnapshot(),
         regression_fixture: isRegressionFixture ? 'M2C REGRESSION' : null,
         theme,

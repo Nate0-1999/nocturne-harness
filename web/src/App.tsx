@@ -105,9 +105,11 @@ import {
   createStageLayer,
   fitStageCamera,
   focusStageModule,
+  phoneStageFrame,
   loadSavedStageSet,
   loadStageLayout,
   moduleIsOffscreen,
+  moduleFitsViewport,
   moveStageModule,
   persistStageLayout,
   recoverStageModule,
@@ -493,12 +495,13 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const dismissibleOverlay = drawerModule !== null && drawerModule in DISMISSIBLE_OVERLAY_CLASSES
     ? drawerModule as DismissibleOverlayModuleId
     : null
-  const offscreenModules = layer.modules.filter((module) => moduleIsOffscreen(
-    module,
-    layer.camera,
-    viewportSize.width,
-    viewportSize.height,
-  ))
+  const phoneStage = !sheetMode && viewportSize.width > 0 && viewportSize.width <= 480
+  const frames = phoneStage ? layer.modules.map(module => phoneStageFrame(
+    module, viewportSize.width, viewportSize.height, layer.camera.zoom,
+  )) : layer.modules
+  const offscreenModules = frames.filter(module => phoneStage
+    ? !moduleFitsViewport(module, layer.camera, viewportSize.width, viewportSize.height, 0)
+    : moduleIsOffscreen(module, layer.camera, viewportSize.width, viewportSize.height))
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
     width: STAGE_COLUMNS * STAGE_UNIT_WIDTH,
@@ -873,7 +876,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const runningProfiles = <ProfileRunList runs={snapshot.profileRuns} current={snapshot.selectedThreadId}
     onOpen={(id) => rackSelectionSurface.select({ kind: 'profile_run', id })} />
   return (
-    <PhoneStageContext.Provider value={!sheetMode && viewportSize.width > 0 && viewportSize.width <= 480}>
+    <PhoneStageContext.Provider value={phoneStage}>
     <div
       className="rack-shell rack-shell--stage"
       data-theme={theme}
@@ -1082,7 +1085,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           data-stage-rows={STAGE_ROWS}
           style={stageCanvasStyle}
         >
-          {layer.modules.map((module) => {
+          {layer.modules.map((module, index) => {
             const isDrawerOpen = drawerModule === module.module_id
             const isInert = openGate !== null || dismissibleOverlay !== null
             const scope = layout.scopes[module.instance_id]
@@ -1093,6 +1096,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             <RackModuleFrame
               key={module.instance_id}
               instanceId={module.instance_id}
+              frame={frames[index]!}
               manifest={RACK_MANIFESTS[module.module_id]}
               sheetMode={sheetMode}
               x={module.x}
@@ -1340,6 +1344,7 @@ function DismissibleRackOverlay({
 }
 
 interface RackModuleFrameProps {
+  frame: StageModuleLayout
   sheetMode?: boolean
   instanceId: string
   manifest: RackModuleManifest
@@ -1374,6 +1379,7 @@ interface RackModuleFrameProps {
 }
 
 function RackModuleFrame({
+  frame,
   sheetMode = false,
   instanceId,
   manifest,
@@ -1548,10 +1554,10 @@ function RackModuleFrame({
   }
 
   const style: CSSProperties = {
-    left: x * STAGE_UNIT_WIDTH,
-    top: y * STAGE_UNIT_HEIGHT,
-    width: width * STAGE_UNIT_WIDTH,
-    height: height * STAGE_UNIT_HEIGHT,
+    left: frame.x * STAGE_UNIT_WIDTH,
+    top: frame.y * STAGE_UNIT_HEIGHT,
+    width: frame.width * STAGE_UNIT_WIDTH,
+    height: frame.height * STAGE_UNIT_HEIGHT,
   }
   const className = [
     'rack-module',
