@@ -37,18 +37,21 @@ def prompt_image(attachments, blocks):
     return ImageInput(kind="image", media_type=block.get("mimeType"), data_base64=block.get("data"))
 
 
-def unsubmitted_messages(transcript, bindings):
-    # The full transcript keeps declined files and failed starts after the run projection rolls off.
-    items = [row["item"] for row in transcript["items"]]
-    failed = {item["runId"] for item in items if item["type"] == "error" and item.get("runId")}
-    return {
-        item["messageId"]
-        for item in items
-        if item["type"] == "user_message"
-        and (item.get("attachments") or item.get("runId") in failed)
-        and item["messageId"] not in bindings
-        and not item["messageId"].startswith("nocturne-journal-")
-    }
+def captured_prompts(journal, thread, users):
+    bindings = journal.front_prompts(thread)
+    active = {m["message_id"] for m in users}
+    if all(prompt in active for prompt in bindings.values()):
+        return bindings
+    # A binding may precede a failed submit. A captured prompt survives even a journal rewind.
+    captured = {m["message_id"] for m in journal.read_messages(thread) if m["role"] == "user"}
+    return {native: prompt for native, prompt in bindings.items() if prompt in captured}
+
+
+def journal_prompt_id(item, bindings):
+    native = item["messageId"]
+    if native.startswith("nocturne-journal-"):
+        return native.removeprefix("nocturne-journal-")
+    return bindings.get(native)
 
 
 class FrontSession:
@@ -275,35 +278,34 @@ class FrontSession:
         transcript = await client.orchestration_get(
             f"threads/{quote(self.native, safe='')}/transcript"
         )
-        native_ids = []
+        through_current = []
         for row in transcript["items"]:
             item = row["item"]
             if item["type"] != "user_message":
                 continue
             if item.get("freshContext"):
                 return CLEARED
+            through_current.append(item)
             if item["messageId"] == message_id:
                 break
-            native_ids.append(item["messageId"])
         else:
             return "This message has not appeared in T3’s transcript. Open the thread in Nocturne."
         journal = self.front.journal
-        bindings = journal.front_prompts(self.thread)
-        skipped = unsubmitted_messages(transcript, bindings)
-        previous = [
-            key.removeprefix("nocturne-journal-")
-            if key.startswith("nocturne-journal-")
-            else bindings.get(key)
-            for key in native_ids
-            if key not in skipped
-        ]
         history = journal.current_thread(self.thread)
-        active = (
-            [m["message_id"] for m in history.messages if m["role"] == "user"] if history else []
-        )
+        users = [m for m in history.messages if m["role"] == "user"] if history else []
+        bindings = captured_prompts(journal, self.thread, users)
+        captured = [
+            (prompt, item)
+            for item in through_current
+            if (prompt := journal_prompt_id(item, bindings))
+        ]
+        active = [m["message_id"] for m in users]
         if bindings.get(message_id) in active:
-            active = active[: active.index(bindings[message_id])]
-        if previous != active:
+            users = users[: active.index(bindings[message_id]) + 1]
+        if len(captured) != len(users) or any(
+            prompt != m["message_id"] or item.get("text", m["content"]) != m["content"]
+            for (prompt, item), m in zip(captured, users, strict=True)
+        ):
             return "The thread history changed. Open the thread in Nocturne to continue."
         return None
 
@@ -406,7 +408,7 @@ class FrontSession:
                         return
                     raise T3Error(f"The Nocturne journal records this turn as {state}.")
                 raise T3Error("Nocturne already accepted this turn. Open its journal to review it.")
-            self.run = await loop.submit(
+            run = await loop.submit(
                 thread_id=self.thread,
                 prompt_id=prompt_id,
                 prompt=message["text"],
@@ -416,8 +418,6 @@ class FrontSession:
             self.events = events
             if self.superseded:
                 events.put_nowait(None)
-            if self.stopping:
-                await self.cancel()
             compacted = False
             while True:
                 envelope = await events.get()
@@ -426,9 +426,14 @@ class FrontSession:
                     await self.send(id=rid, result={"stopReason": "cancelled"})
                     return
                 payload = envelope.payload
-                if getattr(payload, "run_id", None) != self.run:
+                if getattr(payload, "run_id", None) != run:
                     continue
-                if envelope.type == "run.delta":
+                if envelope.type == "run.started":
+                    # submit() also returns queued IDs. Stop can act once this run is active.
+                    self.run = run
+                    if self.stopping:
+                        await self.cancel()
+                elif envelope.type == "run.delta":
                     if payload.kind == "text":
                         await self.text(payload.text)
                     elif (
@@ -453,9 +458,7 @@ class FrontSession:
                     if payload.stop_reason not in {"cancelled", "end_turn"}:
                         self.run = None
                         raise T3Error(payload.error_message or "Nocturne stopped the turn.")
-                    await self.finish(
-                        rid, payload.stop_reason, self.run, message["text"], compacted
-                    )
+                    await self.finish(rid, payload.stop_reason, run, message["text"], compacted)
                     self.run = None
                     break
         except (ConnectionError, asyncio.CancelledError):

@@ -7,6 +7,10 @@ from harness.t3_front_session import FrontSession
 from harness.transcript import TranscriptJournal
 
 
+def user_item(key, text):
+    return {"item": {"type": "user_message", "messageId": key, "text": text}}
+
+
 @pytest.mark.asyncio
 async def test_restored_window_can_send_the_existing_compact_command(tmp_path):
     """P4 / FL-044: T3 rejects /compact unless the session advertises journaled compaction."""
@@ -243,7 +247,7 @@ async def test_rewind_marks_front_list_once_and_waits_for_a_journal_change(tmp_p
         call=AsyncMock(return_value=projection),
         orchestration_get=AsyncMock(
             return_value={
-                "items": [{"item": {"type": "user_message", "text": f"user-{i}"}} for i in range(2)]
+                "items": [user_item(f"nocturne-journal-user-{i}", f"user-{i}") for i in range(2)]
             }
         ),
         dispatch=AsyncMock(),
@@ -282,7 +286,9 @@ async def test_sync_continues_from_full_transcript_when_projection_drops_old_tur
         ),
         orchestration_get=AsyncMock(
             return_value={
-                "items": [{"item": {"type": "user_message", "text": m["text"]}} for m in previous]
+                "items": [
+                    user_item(f"nocturne-journal-{i}", m["text"]) for i, m in enumerate(previous)
+                ]
             }
         ),
         message=AsyncMock(),
@@ -453,3 +459,142 @@ async def test_fresh_acp_sessions_resume_the_same_journal_even_before_first_acce
     restored = await exchange("session/load", sessionId=replacement.session)
     assert replacement.session != first.session
     assert first.thread == replacement.thread == restored.thread
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bound", [False, True], ids=["refused", "failed-after-bind"])
+async def test_only_captured_history_counts_after_restart(tmp_path, bound):
+    """P4 / FL-076: a failed send survives in T3, but only captured history can diverge."""
+    journal = TranscriptJournal(tmp_path)
+    first = journal.bind_front_prompt("thread", "env", "native", "m1")
+    journal.append_message(
+        "thread", dict(role="user", message_id=first, content="hello"), parent_id=None
+    )
+    journal.append_message(
+        "thread", dict(role="assistant", message_id="answer", content="hi"), parent_id=first
+    )
+    if bound:
+        journal.bind_front_prompt("thread", "env", "native", "m2")
+    items = [user_item("m1", "hello"), user_item("m2", "failed"), user_item("m3", "next")]
+    client = SimpleNamespace(orchestration_get=AsyncMock(return_value={"items": items}))
+    restored = TranscriptJournal(tmp_path)
+    session = FrontSession(SimpleNamespace(journal=restored), "native", None, None)
+    session.thread = "thread"
+    assert await session.admission_reason(client, {"thread": {}}, "m3") is None
+    items[0]["item"]["text"] = "edited"
+    assert "history changed" in await session.admission_reason(client, {"thread": {}}, "m3")
+    assert "history changed" in await session.admission_reason(client, {"thread": {}}, "m1")
+    items[0]["item"]["text"] = "hello"
+    restored.rewind("thread", None)
+    assert "history changed" in await session.admission_reason(client, {"thread": {}}, "m3")
+    assert "history changed" in await session.admission_reason(client, {"thread": {}}, "m1")
+
+
+@pytest.mark.asyncio
+async def test_sync_skips_an_unsubmitted_message_before_mirroring_the_next_prompt(tmp_path):
+    """P4 / SD-114: a refusal in the T3 transcript must not stall catalog sync."""
+    from harness.t3_front import FrontServer
+
+    journal = TranscriptJournal(tmp_path)
+    first = journal.bind_front_prompt("thread", "env", "native", "m1")
+    parent = None
+    for key, text in [(first, "first"), ("second", "next from Nocturne")]:
+        journal.append_message(
+            "thread",
+            dict(role="user", message_id=key, content=text, state="end_turn"),
+            parent_id=parent,
+        )
+        parent = f"answer-{key}"
+        journal.append_message(
+            "thread", dict(role="assistant", message_id=parent, content="ok"), parent_id=key
+        )
+    client = SimpleNamespace(
+        environment_id="env",
+        call=AsyncMock(return_value={"thread": {"title": "Conversation"}, "runs": []}),
+        orchestration_get=AsyncMock(
+            return_value={"items": [user_item("m1", "first"), user_item("m2", "declined")]}
+        ),
+        dispatch=AsyncMock(),
+        message=AsyncMock(),
+    )
+    front = FrontServer(tmp_path, None, journal, tmp_path)
+    assert not await front.sync_thread(client, journal.catalog()[0])
+    client.dispatch.assert_not_awaited()
+    client.message.assert_awaited_once_with(
+        "native",
+        "nocturne-journal-second",
+        "next from Nocturne",
+        {"instanceId": "nocturne", "model": "default"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_stop_while_queued_cancels_only_the_second_turn(tmp_path):
+    """P4 / FL-075: Stop while the first run works must reach the queued turn when it starts."""
+    import asyncio
+
+    from harness.envelope import EnvelopeFactory, StopReason, generate_ulid
+    from harness.run_loop import RunLoop
+    from harness.run_protocol import TurnOutcome
+
+    queued, release_first, release_second = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def run(*, prompt, **kwargs):
+        await (release_first if prompt == "first" else release_second).wait()
+        return TurnOutcome(StopReason.END_TURN, ())
+
+    async def observe(event):
+        if event.type == "prompt.queued":
+            queued.set()
+
+    journal = TranscriptJournal(tmp_path)
+    loop = RunLoop(
+        SimpleNamespace(run=run),
+        EnvelopeFactory(machine_id="m", agent_id="a"),
+        transcript_journal=journal,
+    )
+    first = generate_ulid()
+    await loop.submit(thread_id="thread", prompt_id=first, prompt="first", sink=observe)
+    client = SimpleNamespace(
+        environment_id="env",
+        call=AsyncMock(
+            return_value={
+                "thread": {},
+                "runs": [
+                    dict(status="running", providerInstanceId="nocturne", userMessageId="second")
+                ],
+                "messages": [dict(role="user", id="second", text="second")],
+            }
+        ),
+        orchestration_get=AsyncMock(
+            return_value={
+                "items": [
+                    user_item("nocturne-journal-" + first, "first"),
+                    user_item("second", "second"),
+                ]
+            }
+        ),
+    )
+    session = FrontSession(
+        SimpleNamespace(client=AsyncMock(return_value=client), journal=journal, loop=loop),
+        "native",
+        None,
+        None,
+    )
+    session.session, session.cwd = "thread", tmp_path
+    session.send = AsyncMock()
+    turn = asyncio.create_task(session.prompt(1, [{"type": "text", "text": "second"}]))
+    try:
+        await asyncio.wait_for(queued.wait(), 2)
+        await session.window_cancel()
+        release_first.set()
+        await asyncio.wait_for(asyncio.shield(turn), 2)
+        session.send.assert_awaited_once_with(id=1, result={"stopReason": "cancelled"})
+        assert [
+            m["state"] for m in journal.current_thread("thread").messages if m["role"] == "user"
+        ] == ["end_turn", "cancelled"]
+    finally:
+        release_first.set()
+        release_second.set()
+        await turn
+        await loop.close()

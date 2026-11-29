@@ -14,7 +14,7 @@ import httpx
 
 from harness.envelope import StopReason
 from harness.t3_client import TERMINAL, T3Client, T3Error, new_id
-from harness.t3_front_session import FrontSession, unsubmitted_messages
+from harness.t3_front_session import FrontSession, captured_prompts, journal_prompt_id
 from harness.t3_passthrough import T3PassThrough
 from harness.t3_server import T3Server
 
@@ -241,14 +241,14 @@ class FrontServer(T3Server):
         if any(r["status"] not in TERMINAL for r in projection["runs"]):
             return False
         transcript = await client.orchestration_get(f"threads/{quote(native, safe='')}/transcript")
-        skipped = unsubmitted_messages(transcript, self.journal.front_prompts(row.thread_id))
-        visible = [
-            row["item"]["text"]
-            for row in transcript["items"]
-            if row["item"]["type"] == "user_message" and row["item"].get("messageId") not in skipped
-        ]
+        bindings = captured_prompts(self.journal, row.thread_id, users)
+        visible = []
+        for row in transcript["items"]:
+            item = row["item"]
+            if item["type"] == "user_message" and (prompt := journal_prompt_id(item, bindings)):
+                visible.append((prompt, item["text"]))
         title = projection["thread"]["title"]
-        if visible != [m["content"] for m in users[: len(visible)]]:
+        if visible != [(m["message_id"], m["content"]) for m in users[: len(visible)]]:
             if not title.startswith(OUT_OF_STEP):
                 await client.dispatch(native, "thread.metadata.update", title=OUT_OF_STEP + title)
             return True  # follow_catalog waits for the next journal change.
