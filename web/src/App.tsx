@@ -2728,7 +2728,7 @@ function ChatModule() {
           {orchestration === 'Symphony' && (
             <Button type="button" disabled={composerDisabled /* WALL attention / C.6, H7: respect the current gate and snapshot. */} onClick={() => {
               void events.dispatch({ type: 'symphony.compose' })
-                .catch(() => setImageStatus('The deliberation could not be opened.'))
+                .catch((error) => setImageStatus(failureMessage(error, 'The draft could not be opened. Try again.')))
             }}>Compose Symphony</Button>
           )}
         </div>

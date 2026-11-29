@@ -39,6 +39,7 @@ CANONS = (
         (
             ("fixture-curtain", "verification/m3fx/browser_check.mjs"),
             ("sweep-v2", "verification/m2ux1/browser_check.mjs"),
+            ("symphony-drafts", "verification/m8se/draft_cards.mjs"),
             ("stage", "verification/m2st1/browser_check.mjs"),
             ("controls", "verification/m2st2/browser_check.mjs"),
             ("human-numbers", "verification/m2st3/browser_check.mjs"),

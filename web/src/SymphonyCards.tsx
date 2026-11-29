@@ -16,6 +16,38 @@ import type { DeckStack } from './SymphonyDeck'
 
 type DraftAuthority = { [K in keyof Omit<SymphonyAuthority, 'signed'>]: SymphonyAuthority[K] | '' } & { signed: boolean }
 
+function limitIssue(authority: DraftAuthority): string | null {
+  for (const [label, value, minimum] of [
+    ['Attempts', authority.attempts, 1], ['Rounds', authority.max_rounds, 1],
+    ['Depth', authority.depth_cap, 0], ['Children / attempt', authority.children_per_attempt, 0],
+    ['Minutes', authority.duration_minutes, 1],
+  ] as const) {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum)
+      return `Set ${label} to a whole number of ${minimum} or more.`
+  }
+  const spend = Number(authority.spend_wall_usd)
+  return Number.isFinite(spend) && spend > 0 ? null : 'Set Spend USD to an amount greater than zero.'
+}
+
+function filledLines(items: string[]): string[] {
+  return items.map((item) => item.trim()).filter(Boolean)
+}
+
+function planIssue(objective: string, motivation: string, recipe: SymphonyRecipeStep[], charters: SymphonyJudgeCharter[]): string | null {
+  if (!objective.trim()) return 'Enter the desired outcome.'
+  if (!motivation.trim()) return 'Say why this needs a Symphony.'
+  for (const [index, step] of recipe.entries()) {
+    if (!step.title.trim()) return `Give step ${index + 1} a title.`
+    if (!step.done_when.trim()) return `Fill in Done when for step ${index + 1}.`
+  }
+  for (const charter of charters) {
+    if (!charter.rubric.length) return `Enter a rubric for the ${charter.seat} judge.`
+    if (!charter.evidence_requirements.length) return `Enter required evidence for the ${charter.seat} judge.`
+    if (charter.seat === 'performance' && !charter.metrics.length) return 'Enter the performance judge’s precalculated metric.'
+  }
+  return null
+}
+
 function counted(count: number | '', one: string, many = `${one}s`): string {
   return `${count === '' ? '—' : count} ${count === 1 ? one : many}`
 }
@@ -186,16 +218,13 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
   if (draft === null || authority === null) return null
   const draftId = draft.draft_id
   const currentAuthority = authority
-  const limitsReady = [authority.attempts, authority.max_rounds, authority.duration_minutes]
-    .every((n) => typeof n === 'number' && Number.isInteger(n) && n > 0)
-    && [authority.depth_cap, authority.children_per_attempt]
-      .every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)
-    && Number(authority.spend_wall_usd) > 0 && Number.isFinite(Number(authority.spend_wall_usd))
-  const waitingFor = objective.trim() === '' ? 'Enter the desired outcome.'
-    : motivation.trim() === '' ? 'Say why this needs a Symphony.'
-    : recipe.some((step) => !step.title.trim() || !step.done_when.trim()) ? 'Fill in each recipe step and its done condition.'
-    : charters.some((charter) => charter.rubric.some((item) => !item.trim()) || charter.evidence_requirements.some((item) => !item.trim()) || (charter.seat === 'performance' && charter.metrics.some((item) => !item.trim()))) ? 'Fill in every judge rubric, evidence requirement and performance metric.'
-    : !limitsReady ? 'Fill in the missing or invalid limits.' : !authority.signed ? 'Authorize the limits before signing.' : null
+  const signedCharters = charters.map((charter) => ({
+    ...charter, rubric: filledLines(charter.rubric),
+    evidence_requirements: filledLines(charter.evidence_requirements), metrics: filledLines(charter.metrics),
+  }))
+  const invalidLimit = limitIssue(authority)
+  const waitingFor = planIssue(objective, motivation, recipe, signedCharters) ?? invalidLimit ??
+    (authority.signed ? null : 'Authorize the limits before signing.')
   const complete = waitingFor === null
 
   function updateStep(index: number, update: Partial<SymphonyRecipeStep>) {
@@ -223,12 +252,7 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
         done_when: step.done_when.trim(),
         stratagems: (step.stratagems ?? []).map((item) => item.trim()).filter(Boolean),
       })),
-      judge_charters: charters.map((charter) => ({
-        ...charter,
-        rubric: charter.rubric.map((item) => item.trim()),
-        evidence_requirements: charter.evidence_requirements.map((item) => item.trim()),
-        metrics: charter.metrics.map((item) => item.trim()),
-      })),
+      judge_charters: signedCharters,
       authority: {
         attempts: Number(currentAuthority.attempts), max_rounds: Number(currentAuthority.max_rounds),
         depth_cap: Number(currentAuthority.depth_cap), children_per_attempt: Number(currentAuthority.children_per_attempt),
@@ -258,7 +282,7 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
         <span>Draft {draft.draft_id.slice(-6)}</span>
       </header>
       <fieldset className="symphony-card__form" disabled={locked}>
-      <p className="symphony-card__intro">Fix what good means before the conductor can fire.</p>
+      <p className="symphony-card__intro">Each draft can be signed separately. Signing starts this plan only.</p>
       <label>Desired outcome<TextArea value={objective} onChange={(event) => setObjective(event.target.value)} placeholder="What result should return to this conversation?" /></label>
       <label>Why this deserves a Symphony<TextArea value={motivation} onChange={(event) => setMotivation(event.target.value)} placeholder="What is difficult or valuable enough to justify parallel work?" /></label>
       <fieldset><legend>Recipe</legend>
@@ -291,7 +315,7 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
           <label>Children / attempt<TextField type="number" min="0" value={authority.children_per_attempt} onChange={(event) => setAuthority({ ...authority, children_per_attempt: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
           <label>Minutes<TextField type="number" min="1" value={authority.duration_minutes} onChange={(event) => setAuthority({ ...authority, duration_minutes: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
         </div>
-        <label className="symphony-check symphony-sign"><Toggle checked={locked || authority.signed} onChange={(event) => setAuthority({ ...authority, signed: event.target.checked })} /> I authorize up to {counted(authority.attempts, 'attempt')}, ${authority.spend_wall_usd}, {counted(authority.max_rounds, 'round')}, depth {authority.depth_cap}, {counted(authority.children_per_attempt, 'child', 'children')} per attempt, and {counted(authority.duration_minutes, 'minute')}.</label>
+        <label className="symphony-check symphony-sign"><Toggle disabled={invalidLimit !== null} checked={locked || authority.signed} onChange={(event) => setAuthority({ ...authority, signed: event.target.checked })} />{invalidLimit ? 'Launch limits are not set.' : <>I authorize up to {counted(authority.attempts, 'attempt')}, ${authority.spend_wall_usd}, {counted(authority.max_rounds, 'round')}, depth {authority.depth_cap}, {counted(authority.children_per_attempt, 'child', 'children')} per attempt, and {counted(authority.duration_minutes, 'minute')}.</>}</label>
       </fieldset>
       </fieldset>
       <footer className="symphony-card__footer"><span role="status">{locked ? 'Signed and running. Type in this chat to steer it.' : busy ? status : waitingFor ?? (launched === undefined ? status : 'Blocked · the reason is on the Symphony card below. Sign again to relaunch.')}</span><Button action="run" variant="primary" type="button" data-tooltip-detail={locked ? 'This Symphony is already running.' : busy ? 'Wait for this launch to finish.' : waitingFor ?? 'Launch this Symphony within the authorized limits.'} disabled={!complete || busy || locked} onClick={() => void launch()}>{locked ? 'Signed · running' : busy ? 'Launching…' : launched === undefined ? 'Sign & run Symphony' : 'Sign & run again'}</Button></footer>

@@ -13,7 +13,6 @@ test('Symphony deliberation is human-fixed, signed, separately identified, and r
     readFile(new URL('../src/assets/shell.css', import.meta.url), 'utf8'),
   ])
 
-  assert.match(cards, /Fix what good means before the conductor can fire/u)
   assert.match(cards, /T2 AUTHORITY — real walls/u)
   assert.match(cards, /I authorize up to \{counted\(authority\.attempts, 'attempt'\)\}/u)
   assert.match(cards, /Sign & run Symphony/u)
