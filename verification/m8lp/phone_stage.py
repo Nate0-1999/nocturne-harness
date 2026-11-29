@@ -51,10 +51,12 @@ def check(url: str, chromium: str, profile: Path) -> None:
                     expect(card).to_be_visible()
                     box = frame.bounding_box()
                     top, bottom = box["y"], box["y"] + box["height"]
+                    left, right = box["x"], box["x"] + box["width"]
                     for control in [card, *card.get_by_role("button").all()]:
                         bounds = control.bounding_box()
                         if not bounds or not (
                             top <= bounds["y"] and bounds["y"] + bounds["height"] <= bottom
+                            and left <= bounds["x"] and bounds["x"] + bounds["width"] <= right
                         ):
                             failures.append(f"Waiting card or answer control is cut off: {bounds}")
                         if bounds and control != card and not control.evaluate(
@@ -63,6 +65,11 @@ def check(url: str, chromium: str, profile: Path) -> None:
                             return e.contains(hit); }"""
                         ):
                             failures.append("A waiting card button is clipped inside the Deck")
+                    reply = card.get_by_role("textbox")
+                    draft = reply.input_value()
+                    reply.fill("Please verify the shelf total.")
+                    expect(card.get_by_role("button", name="Send reply")).to_be_enabled()
+                    reply.fill(draft)
                     continue
                 transcript = inner.get_by_test_id("transcript")
                 height = transcript.bounding_box()["height"] if transcript.count() else 0
