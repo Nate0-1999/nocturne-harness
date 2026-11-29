@@ -107,6 +107,7 @@ import {
   fitStageCamera,
   focusStageModule,
   phoneStageFrame,
+  stageModulesOverlap,
   loadSavedStageSet,
   loadStageLayout,
   moduleIsOffscreen,
@@ -458,6 +459,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const [transcriptBackup, setTranscriptBackup] = useState<TranscriptBackupState | null>(null)
   const [transcriptBackupBusy, setTranscriptBackupBusy] = useState(false)
   const [pointerActive, setPointerActive] = useState(false)
+  const [recalledPhoneFrame, setRecalledPhoneFrame] = useState<string | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [sheetMode, setSheetMode] = useState(initialSheetMode)
   const [spendStripOpen, setSpendStripOpen] = useState(initialSpendStripOpen)
@@ -500,8 +502,10 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const frames = phoneStage ? layer.modules.map(module => phoneStageFrame(
     module, viewportSize.width, viewportSize.height, layer.camera.zoom,
   )) : layer.modules
+  const front = phoneStage ? frames.find(frame => frame.instance_id === recalledPhoneFrame) : undefined
   const offscreenModules = frames.filter(module => phoneStage
-    ? !moduleFitsViewport(module, layer.camera, viewportSize.width, viewportSize.height, 0)
+    ? !moduleFitsViewport(module, layer.camera, viewportSize.width, viewportSize.height, 0) ||
+      (front !== undefined && front !== module && stageModulesOverlap(front, module))
     : moduleIsOffscreen(module, layer.camera, viewportSize.width, viewportSize.height))
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
@@ -824,6 +828,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   }
 
   function focusModule(module: StageModuleLayout) {
+    if (phoneStage) setRecalledPhoneFrame(module.instance_id)
     setLayout((current) => recoverStageModule(
       current,
       module.instance_id,
@@ -1108,6 +1113,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
               key={module.instance_id}
               instanceId={module.instance_id}
               frame={frames[index]!}
+              phoneFront={front?.instance_id === module.instance_id}
               manifest={RACK_MANIFESTS[module.module_id]}
               sheetMode={sheetMode}
               x={module.x}
@@ -1347,6 +1353,7 @@ function DismissibleRackOverlay({
 }
 
 interface RackModuleFrameProps {
+  phoneFront: boolean
   frame: StageModuleLayout
   sheetMode?: boolean
   instanceId: string
@@ -1383,6 +1390,7 @@ interface RackModuleFrameProps {
 
 function RackModuleFrame({
   frame,
+  phoneFront,
   sheetMode = false,
   instanceId,
   manifest,
@@ -1577,6 +1585,7 @@ function RackModuleFrame({
       data-rack-module={manifest.id}
       data-rack-instance={instanceId}
       data-testid={`rack-module-${instanceId}`}
+      data-phone-front={phoneFront || undefined}
       data-grid-x={x}
       data-grid-y={y}
       data-grid-width={width}
