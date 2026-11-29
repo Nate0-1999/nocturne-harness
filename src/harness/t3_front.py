@@ -185,7 +185,7 @@ class FrontServer(T3Server):
             return True
         native = self.journal.front_thread(row.thread_id, client.environment_id)
         imported_title = getattr(history, "imported_title", None)
-        if imported_title and native is None:
+        if imported_title is not None and native is None:
             project = await client.workspace_project(row.workspace_root, row.project_label)
             # The front advertises ACP load only after its background capability probe finishes.
             # Keep an explicit open pending so the first selection reaches the imported thread.
@@ -301,7 +301,7 @@ class FrontServer(T3Server):
             )
         if len(visible) < len(users):
             prompt = users[len(visible)]
-            if imported_title and prompt.get("model_visible") is False:
+            if imported_title is not None and prompt.get("model_visible") is False:
                 return False
             if prompt.get("state") not in StopReason:
                 return False

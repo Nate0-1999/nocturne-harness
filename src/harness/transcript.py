@@ -1098,7 +1098,7 @@ class TranscriptJournal:
                         "starting Nocturne."
                     )
                 attachments[attachment.prompt_id] = attachment
-            elif row.get("record_type") == "subscription" and row.get("imported_title"):
+            elif row.get("record_type") == "subscription" and "imported_title" in row:
                 if imported_title is None:
                     imported_title = row["imported_title"]
                     resolved_model = row["source"]
