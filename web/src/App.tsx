@@ -1140,17 +1140,17 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             )
           })}
         </div>
-        {!sheetMode && offscreenModules.length > 0 && (
-          <nav className="stage-recall" aria-label="Off-screen modules">
-            <span>Off-screen</span>
-            {offscreenModules.map((module) => (
-              <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
-                {RACK_MANIFESTS[module.module_id].name}
-              </Button>
-            ))}
-          </nav>
-        )}
       </div>
+      {!sheetMode && offscreenModules.length > 0 && (
+        <nav className="stage-recall" aria-label="Off-screen modules" inert={openGate !== null || dismissibleOverlay !== null || undefined}>
+          <span>Off-screen</span>
+          {offscreenModules.map((module) => (
+            <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
+              {RACK_MANIFESTS[module.module_id].name}
+            </Button>
+          ))}
+        </nav>
+      )}
 
       <div className="rack-stage-strip" data-rack-module="spend_strip" data-open={spendStripOpen || undefined}>
         <Button action={spendStripOpen ? 'collapse' : 'expand'} iconOnly variant="bare"

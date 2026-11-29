@@ -704,6 +704,9 @@
   padding: clamp(1.4rem, 4vw, 3.5rem) clamp(1rem, 3vw, 2rem) 2rem;
 }
 
+.rack-remote--conversation .transcript { scroll-snap-type: y proximity; }
+.rack-remote--conversation .message--user { scroll-snap-align: start; }
+
 .thread-empty {
   display: grid;
   align-content: center;

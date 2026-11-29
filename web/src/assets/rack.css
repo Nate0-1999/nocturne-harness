@@ -3370,6 +3370,7 @@ button.rack-module__resize-handle--nw {
 .stage-viewport {
   position: relative;
   grid-row: 4;
+  grid-column: 1;
   min-width: 0;
   min-height: 0;
   overflow: clip; /* a hidden box still scrolls when the browser brings a control into view; the camera alone moves the Stage */
@@ -3481,7 +3482,9 @@ button.rack-module__resize-handle--nw {
 .rack-module__fill { margin-right: 0; }
 
 .stage-recall {
-  position: absolute;
+  position: relative;
+  grid-area: 4 / 1;
+  place-self: end;
   z-index: 45;
   right: 0.65rem;
   bottom: 0.65rem;
@@ -3504,6 +3507,18 @@ button.rack-module__resize-handle--nw {
   font: var(--text-xs) var(--data-font);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+@media (min-width: 481px) {
+  .rack-shell--stage:has(> .stage-recall) {
+    grid-template-rows: 3.35rem 2.65rem auto minmax(0, 1fr) auto auto;
+  }
+  .stage-recall {
+    grid-row: 5;
+    inset: auto;
+    margin: 0.25rem 0.65rem;
+  }
+  .stage-recall + .rack-stage-strip { grid-row: 6; }
 }
 
 .stage-recall button {
