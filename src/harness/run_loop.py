@@ -2187,7 +2187,6 @@ class RunLoop:
 
     def symphony_stack_events(self) -> tuple[Mapping[str, object], ...]:
         """F135 (M3EX-13): every thread's latest Symphony rows, for a restart."""
-
         return tuple(
             event
             for state in self._threads.values()
@@ -2199,6 +2198,13 @@ class RunLoop:
         messages: Sequence[Mapping[str, Any]],
     ) -> tuple[Mapping[str, object], ...]:
         """Recover the latest durable snapshot for each stack after a daemon restart."""
+
+        def progress(event: Mapping[str, object]) -> tuple[bool, int]:
+            timeline = event.get("timeline")
+            return (
+                event.get("state") in ("completed", "blocked"),
+                len(timeline) if isinstance(timeline, (list, tuple)) else 0,
+            )
 
         latest: dict[str, Mapping[str, object]] = {}
         for message in messages:
@@ -2213,6 +2219,10 @@ class RunLoop:
                     continue
                 symphony_id = event.get("symphony_id")
                 if isinstance(symphony_id, str):
+                    # Steering can repeat an older snapshot of the same append-only timeline.
+                    previous = latest.get(symphony_id)
+                    if previous is not None and progress(event) < progress(previous):
+                        continue
                     latest[symphony_id] = event
         return tuple(latest.values())
 
