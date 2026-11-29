@@ -624,7 +624,8 @@
     "harness/web/dist/assets/index-BAkeo-o4.css": "Generated browser output from a packet build.",
     "harness/web/dist/assets/index-pc9B0BqS.js": "Generated browser output from a packet build.",
     "harness/web/dist/assets/index-Bc_P8yAq.css": "Generated browser output from a packet build.",
-    "harness/web/dist/assets/index-x2AZ7g1G.js": "Generated browser output from a packet build."
+    "harness/web/dist/assets/index-x2AZ7g1G.js": "Generated browser output from a packet build.",
+    "harness/web/dist/assets/index-BY577rk-.js": "Generated JavaScript served by the shared base. The phone bundle replaces this fingerprint."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
