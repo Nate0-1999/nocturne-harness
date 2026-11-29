@@ -8,7 +8,7 @@ import { agentColor, agentFolder, fillKnownTrees, longestWaiting, parentPath, LE
 import { useFarmLayout } from './useFarmLayout'
 import './assets/work-visualization.css'
 import { Button, Select } from './kit'
-import { ExactValue, LocalTime, Money } from './ExactValue'
+import { Count, ExactValue, LocalTime, Money } from './ExactValue'
 
 /* eslint-disable react-refresh/only-export-components -- the three modules share this feed hook and its toolbar */
 
@@ -190,7 +190,7 @@ export function WorkVisualization({ initialView }: { initialView: 'farm' | 'root
       </aside>
       {(!data || error) && <p className="work-viz__notice" role="status">{error ?? 'Recording the first real state…'}</p>}
     </div>
-    <footer className="work-viz__foot"><details><summary>Legend</summary>{data && <>Recorded since <LocalTime value={data.recorded_since} /> · {data.timeline.length} states · {data.live ? 'Live observation' : 'Recorded history'}</>}
+    <footer className="work-viz__foot"><details><summary>Legend</summary>{data && <>Recorded since <LocalTime value={data.recorded_since} /> · <Count value={data.timeline.length} /> states · {data.live ? 'Live observation' : 'Recorded history'}</>}
       {view === 'roots' && <span>Trunk = project, its agents' roots fused · ringed source = a top-level agent, entering at the left edge in its own lane (the finest hair until it started, then it swells and converges at a shallow angle, fusing into the trunk once their bodies come within one diameter; its dollars move into the trunk as it fuses, so each is drawn once) · branch = turn · twig = tool call · capillary = recorded file touch · limb = forked agent, leaving where it started · a turn (a call, within its turn) leaves the latest earlier one that followed a longer wait than its own, so a burst sub-forks · spacing along every root and branch = time between its events (bare chrome = waiting); finer branches run on a finer time scale (×0.82 per level, a forked limb ×0.6) · a leaf reaches as long as the compressed wait for the agent's next event (a bare leaf: or its own spend window, if longer) · side, angle, curl and meander come from each branch's seed; forked limbs fan on the side away from their parent, and a heavy turn leaves away from the other roots · width = the dollars still to flow through it, on one fixed scale (radius = hair + {WIDTH}·√$; a branch carries the spend recorded in its window, a forked limb its own price), so at a junction the branches' cross-sections above the hair width add up to what the parent loses; four stretches are shaped, not priced: a junction's flare, a root's swell from its hair, a leaf too short for its dollars (never thicker than a twelfth of its length), and every tip, which closes to a point past its last recorded moment (a live tip too: still growing) · blue = live work (full while running, dimmer while waiting) · red-pink = a fine branch leaving: always marked, stronger and reaching further the larger its share of its parent's dollars, and carried into the fine branches that leave within that reach; a thicker branch's fork shows as a coral glow one diameter long on its parent's side; a stopped agent carries none but its fork on a live parent · depth = time · matte = stopped (pale on the sheet, deep blue on the stage; a stopped limb keeps its chrome for one diameter where it leaves a live parent)</span>}
       {view === 'farm' && (farmLook === 'explorer'
         ? <span>Folder = recorded directory · row = file or link · colored marker = agent at that folder or a recorded file touch; hover for its name · arrow keys navigate and fold · Enter selects the path</span>
@@ -204,7 +204,7 @@ export function WorkVisualization({ initialView }: { initialView: 'farm' | 'root
         {agents.map((agent) => <tr key={agent.id} data-selected={agent.id === selectedId || undefined}>
           <td data-label="Agent"><Button variant="bare" onClick={() => pick(agent)} title={agent.label} style={{ color: agentColor(agent.id) }}>{agent.label}</Button></td>
           <td data-label="Where" title={agent.location}>{agentFolder(agent)}</td>
-          <td data-label="Run">{agent.run_id ? <ExactValue raw={agent.run_id}>{agent.parent_id === null ? 'Turn' : 'Run'} {agent.run_id.slice(-4)}</ExactValue> : '—'}</td>
+          <td data-label="Run">{agent.run_id ? <ExactValue raw={agent.run_id}>{agent.parent_id === null ? 'Turn' : 'Run'}</ExactValue> : '—'}</td>
           <td data-label="State">{agent.outcome ?? agent.state}</td>
           <td data-label="Spend">{agent.cost_usd === null ? 'Not yet priced' : <Money value={agent.cost_usd} />}</td>
         </tr>)}
@@ -226,9 +226,9 @@ function DirectoryTree({ nodes, select }: { nodes: readonly { path: string; kind
   const last = Math.max(0, Math.ceil(nodes.length / 100) - 1)
   const shown = Math.min(page, last)
   return <details className="work-viz__data" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary>Complete directory tree · {nodes.length} entries</summary>
+    <summary>Complete directory tree · <Count value={nodes.length} /> entries</summary>
     {open && <>
-      <span>{shown * 100 + 1}–{Math.min(nodes.length, (shown + 1) * 100)} of {nodes.length}</span>
+      <span>{shown * 100 + 1}–{Math.min(nodes.length, (shown + 1) * 100)} of <Count value={nodes.length} /></span>
       <Button action="back" iconOnly disabled={!shown} onClick={() => setPage(shown - 1)}>Previous entries</Button>
       <Button action="next" iconOnly disabled={shown === last} onClick={() => setPage(shown + 1)}>Next entries</Button>
       <ul>{nodes.slice(shown * 100, (shown + 1) * 100).map((node) => <li key={node.path}>

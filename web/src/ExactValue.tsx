@@ -1,13 +1,14 @@
 import { useId, useRef, type ReactNode } from 'react'
-import { formatHumanCount, formatHumanUsd, formatLocalTime } from './humanNumbers'
+import { formatHumanCount, formatHumanPercent, formatHumanScore, formatHumanUsd, formatLocalTime } from './humanNumbers'
 
 /** The ledger's source string stays selectable, even inside a scrolling module frame. */
-export function ExactValue({ raw, children }: { raw: string | number; children: ReactNode }) {
+export function ExactValue({ raw, children }: { raw: string | number | (() => string); children: ReactNode }) {
   const id = useId()
   const tip = useRef<HTMLSpanElement>(null)
   function show(anchor: HTMLElement) {
     const node = tip.current
-    if (!node) return
+    if (!node || node.matches(':popover-open')) return
+    node.textContent = String(typeof raw === 'function' ? raw() : raw)
     node.showPopover()
     const rect = anchor.getBoundingClientRect()
     node.style.left = `${Math.max(0, Math.min(rect.left, innerWidth - node.offsetWidth))}px`
@@ -17,7 +18,8 @@ export function ExactValue({ raw, children }: { raw: string | number; children: 
     onPointerEnter={event => show(event.currentTarget)} onFocus={event => show(event.currentTarget)}
     onPointerLeave={event => { if (!event.currentTarget.matches(':focus-within')) tip.current?.hidePopover() }}
     onBlur={() => tip.current?.hidePopover()} onKeyDown={event => { if (event.key === 'Escape') tip.current?.hidePopover() }}>
-    {children}<span ref={tip} id={id} popover="manual" role="tooltip" className="exact-value__tip">{raw}</span>
+    {children}<span ref={tip} id={id} popover="manual" role="tooltip" className="exact-value__tip"
+      onClick={event => event.stopPropagation()} />
   </span>
 }
 
@@ -29,6 +31,14 @@ export function Count({ value }: { value: string | number }) {
   return <ExactValue raw={value}>{formatHumanCount(value)}</ExactValue>
 }
 
-export function LocalTime({ value }: { value: string }) {
-  return <ExactValue raw={value}><time dateTime={value}>{formatLocalTime(value)}</time></ExactValue>
+export function Score({ value }: { value: string | number }) {
+  return <ExactValue raw={value}>{formatHumanScore(value)}</ExactValue>
+}
+
+export function Percent({ value }: { value: string | number }) {
+  return <ExactValue raw={value}>{formatHumanPercent(value)}</ExactValue>
+}
+
+export function LocalTime({ value, zone, raw = value }: { value: string | number; zone?: 'UTC'; raw?: string | number }) {
+  return <ExactValue raw={raw}><time dateTime={typeof value === 'string' ? value : undefined}>{formatLocalTime(value, zone)}</time></ExactValue>
 }

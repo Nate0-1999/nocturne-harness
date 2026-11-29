@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { MemoryFeatures } from './protocol'
 import { FeatureRadar, HoverReveal } from './FeatureRadar'
-import { formatHumanScore } from './humanNumbers'
+import { Score } from './ExactValue'
 
 /** SD-068, the compact memory card: score, name and memory. The relevance
  * spider web and the provenance pop up on hover; the actions are small buttons. */
@@ -59,7 +59,7 @@ export function MemoryCard({
 
 function MemoryScore({ score }: { score?: number | null }) {
   if (score == null) return null
-  return <strong className="memory-card__total" data-testid="memory-total-score">{formatHumanScore(score)}</strong>
+  return <strong className="memory-card__total" data-testid="memory-total-score"><Score value={score} /></strong>
 }
 
 /** One provenance line inside the hover panel. */

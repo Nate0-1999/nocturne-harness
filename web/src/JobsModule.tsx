@@ -3,6 +3,7 @@ import { useRackPlugin, type RackAction } from './rack'
 import type { JsonValue } from './protocol'
 import './assets/jobs.css'
 import { Button } from './kit'
+import { sumUsd } from './humanNumbers'
 import { ExactValue, LocalTime, Money } from './ExactValue'
 import { failureMessage, serverMessage } from './requestFailure'
 
@@ -14,8 +15,8 @@ type Run = { run_id: string; job_id: string; thread_id: string; started_at: stri
 type Snapshot = { jobs: Job[]; runs: Run[]; scheduler_error: string | null }
 type Tier = { error?: string; workflows: Record<string, { digest: string | null; verdict: string; attempted_digest?: string; enabled: boolean; proven?: boolean }> }
 // Cron expressions keep their authored zone. Run timestamps are local, with the source on hover.
-const time = (value: string | null) => value ? <LocalTime value={value} /> : '—'
-const spend = (runs: Run[]) => <><Money value={runs.length === 1 ? runs[0].spend_usd : runs.reduce((sum, run) => sum + Number(run.spend_usd), 0).toFixed(12)} />{runs.some(run => run.unpriced_lines > 0) && ' + unpriced'}</>
+const time = (value: string | null) => value ? <LocalTime value={value} zone="UTC" /> : '—'
+const spend = (runs: Run[]) => <><Money value={runs.length === 1 ? runs[0].spend_usd : sumUsd(runs.map(run => run.spend_usd))} />{runs.some(run => run.unpriced_lines > 0) && ' + unpriced'}</>
 
 export function JobsModule() {
   const { query, events } = useRackPlugin()
@@ -80,7 +81,7 @@ export function JobsModule() {
           const release = state.workflows[name]
           const canPush = tier !== 'local' && !state.error && !!snapshot?.jobs.some(job => job.definition.name === name && job.definition.bundle)
           const canPromote = tier !== 'local' && tier !== 'stage' && !state.error && tiers.stage?.workflows[name]?.proven && tiers.stage.workflows[name].enabled
-          return <td key={tier}><code title={release?.digest ?? undefined}>{release?.digest?.slice(7, 19) ?? '—'}</code><small>{state.error ? serverMessage(state.error, 'Delivery could not be read. Reload to try again.') : (release ? `${release.verdict} · ${release.enabled ? 'enabled' : 'paused'}` : 'Push a bundle to add a release.')}</small>
+          return <td key={tier}>{release?.digest ? <ExactValue raw={release.digest}>Bundle digest</ExactValue> : '—'}<small>{state.error ? serverMessage(state.error, 'Delivery could not be read. Reload to try again.') : (release ? `${release.verdict} · ${release.enabled ? 'enabled' : 'paused'}` : 'Push a bundle to add a release.')}</small>
             {release?.attempted_digest && release.attempted_digest !== release.digest && <small>Last proof: {release.attempted_digest.slice(7, 19)}</small>}
             {canPush && <Button type="button" disabled={busy} data-tooltip-detail="Send this local bundle; enable only after its proof passes." onClick={() => void act({ type: 'jobs.deliver', workflow: name, target: tier, action: 'push' })}>Push to {tier}</Button>}
             {canPromote && <Button type="button" disabled={busy} data-tooltip-detail="Send the exact bundle proven on stage; prove it again here." onClick={() => void act({ type: 'jobs.deliver', workflow: name, target: tier, action: 'promote' })}>Promote to {tier}</Button>}
@@ -95,7 +96,7 @@ export function JobsModule() {
         const last = history[0]
         const active = history.find(run => ['running', 'waiting'].includes(run.state))
         return <tr key={job.job_id} data-selected={job.job_id === selected || undefined}>
-          <td data-label="Workflow"><Button type="button" data-tooltip-detail="Show this job's prompt, settings and run history." onClick={() => setSelected(job.job_id)}>{job.definition.name}</Button><small>{job.definition.cron ? `${job.definition.cron} UTC` : job.definition.trigger ? `On ${job.definition.trigger} change` : 'On demand'}{!job.enabled ? ' · paused' : ''}{job.definition.bundle ? ` · bundle ${job.definition.bundle.digest.slice(7, 19)}` : ''}</small></td>
+          <td data-label="Workflow"><Button type="button" data-tooltip-detail="Show this job's prompt, settings and run history." onClick={() => setSelected(job.job_id)}>{job.definition.name}</Button><small>{job.definition.cron ? `${job.definition.cron} UTC` : job.definition.trigger ? `On ${job.definition.trigger} change` : 'On demand'}{!job.enabled ? ' · paused' : ''}{job.definition.bundle ? <> · <ExactValue raw={job.definition.bundle.digest}>Bundle</ExactValue></> : ''}</small></td>
           <td data-label="Next run">{time(job.next_run_at)}</td><td data-label="Last run">{time(last?.started_at ?? null)}</td>
           <td data-label="State" data-state={last?.state}>{last?.state ?? 'Ready'}</td><td data-label="Spend">{spend(history)}</td><td data-label="Exit verdict">{last?.verdict ?? '—'}</td>
           <td data-label="Run"><Button action="run" iconOnly variant="primary" type="button" data-tooltip-detail="Start this job once, outside its schedule." disabled={busy || !!active} onClick={() => void act({ type: 'jobs.run', job_id: job.job_id })}>Run now</Button></td>
@@ -105,7 +106,7 @@ export function JobsModule() {
     {selectedJob && <aside>
       <header><h2>{selectedJob.definition.name}</h2><Button action={selectedJob.enabled ? "pause" : "run"} type="button" data-tooltip-detail="Pause or resume this job's schedule; Run now still works." disabled={busy} onClick={() => void act({ type: 'jobs.save', job_id: selectedJob.job_id, definition: selectedJob.definition, expected_revision: selectedJob.revision, enabled: !selectedJob.enabled })}>{selectedJob.enabled ? 'Pause schedule' : 'Resume schedule'}</Button></header>
       <p>{selectedJob.definition.prompt}</p>
-      <dl>{Object.entries({ Folder: selectedJob.definition.folder, Model: <ExactValue raw={selectedJob.definition.model_policy}>{selectedJob.definition.model_policy.replace(/^pinned:(?:openrouter:)?/u, 'Pinned · ')}</ExactValue>, Tools: selectedJob.definition.tools === 'pydantic' ? <ExactValue raw={selectedJob.definition.tools}>Built-in tools</ExactValue> : selectedJob.definition.tools, Memory: selectedJob.definition.memory_scope, 'Run budget': <Money value={selectedJob.definition.budget_usd} />, 'Exit check': selectedJob.definition.exit_condition === 'true' ? <ExactValue raw="true">Always passes</ExactValue> : selectedJob.definition.exit_condition, ...(selectedJob.definition.bundle ? { Bundle: <ExactValue raw={selectedJob.definition.bundle.digest}>Digest {selectedJob.definition.bundle.digest.slice(-4)}</ExactValue>, 'Bundle tools': selectedJob.definition.bundle.tools.map(tool => `${tool.name} — ${tool.summary}`).join('; ') || '—', 'Vault keys': selectedJob.definition.bundle.keys.join(', ') || '—' } : {}), ...(selectedJob.definition.allow?.length ? { 'Crosses unattended': selectedJob.definition.allow.join(', ') } : {}) }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>{Object.entries({ Folder: selectedJob.definition.folder, Model: <ExactValue raw={selectedJob.definition.model_policy}>{selectedJob.definition.model_policy.replace(/^pinned:(?:openrouter:)?/u, 'Pinned · ')}</ExactValue>, Tools: selectedJob.definition.tools === 'pydantic' ? <ExactValue raw={selectedJob.definition.tools}>Built-in tools</ExactValue> : selectedJob.definition.tools, Memory: selectedJob.definition.memory_scope, 'Run budget': <Money value={selectedJob.definition.budget_usd} />, 'Exit check': selectedJob.definition.exit_condition === 'true' ? <ExactValue raw="true">Always passes</ExactValue> : selectedJob.definition.exit_condition, ...(selectedJob.definition.bundle ? { Bundle: <ExactValue raw={selectedJob.definition.bundle.digest}>View digest</ExactValue>, 'Bundle tools': selectedJob.definition.bundle.tools.map(tool => `${tool.name} — ${tool.summary}`).join('; ') || '—', 'Vault keys': selectedJob.definition.bundle.keys.join(', ') || '—' } : {}), ...(selectedJob.definition.allow?.length ? { 'Crosses unattended': selectedJob.definition.allow.join(', ') } : {}) }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <ol className="jobs-timeline" aria-label="Run history">{runs.map(run => <li key={run.run_id} data-state={run.state}>
         {time(run.started_at)}<strong>{run.state}</strong><span>{spend([run])}</span><p>{run.verdict ?? 'In progress'}</p>
         <Button action="thread" iconOnly type="button" data-tooltip-detail="Open the conversation this run wrote." onClick={() => void act({ type: 'thread.select', thread_id: run.thread_id })} />

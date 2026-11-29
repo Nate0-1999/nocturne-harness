@@ -216,9 +216,8 @@ function SpendRow({
     <tr className={nested ? 'spend-table__model' : purpose ? 'spend-table__purpose' : undefined}>
       <th scope="row">
         {disclosure === undefined ? <span>{name}</span> : (
-          <Button action={disclosure.expanded ? "collapse" : "expand"} variant="bare" type="button" data-tooltip-detail="Show or hide this conversation's models." aria-expanded={disclosure.expanded} onClick={disclosure.toggle}>
+          <Button action={disclosure.expanded ? "collapse" : "expand"} variant="bare" type="button" data-tooltip-detail={`${name} · ${disclosure.count} ${disclosure.count === 1 ? 'model' : 'models'}. Show or hide models.`} aria-expanded={disclosure.expanded} onClick={disclosure.toggle}>
             <span className="spend-table__name" title={name}>{name}</span>
-            <small>{disclosure.count} {disclosure.count === 1 ? 'model' : 'models'}</small>
           </Button>
         )}
         {purpose && <small>Other work</small>}

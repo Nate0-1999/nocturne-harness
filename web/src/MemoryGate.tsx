@@ -19,8 +19,7 @@ import type {
 } from './protocol'
 import { useContributionMap, useScorerAuditionMap } from './ContributionBars'
 import { MemoryCard, Provenance } from './MemoryCard'
-import { formatHumanScore } from './humanNumbers.ts'
-import { ExactValue, LocalTime } from './ExactValue'
+import { Count, ExactValue, LocalTime, Score } from './ExactValue'
 import { Button, Confirm, TextArea } from './kit'
 import { failureMessage, serverMessage } from './requestFailure'
 import { useRackPlugin, useRackSnapshot } from './rack'
@@ -414,7 +413,7 @@ export function MemoryGate({
               Stage <code>{gate.stage.replace('_', ' ')}</code>
             </span>
             <span>
-              Injection <ExactValue raw={gate.injection_id}>Review {gate.injection_id.slice(-4)}</ExactValue>
+              Injection <ExactValue raw={gate.injection_id}>Current review</ExactValue>
             </span>
             <span>
               Retrieval recipe <ExactValue raw={gate.scorer_version}>View recipe</ExactValue>
@@ -452,7 +451,7 @@ export function MemoryGate({
               >
                 <div className="memory-gate__section-heading">
                   <h3 id="near-misses-title">Near misses</h3>
-                  <p>{addedBack.length} added</p>
+                  <p><Count value={addedBack.length} /> added</p>
                 </div>
                 {gate.near_misses.length === 0 ? (
                   <p className="memory-gate__empty">
@@ -489,7 +488,7 @@ export function MemoryGate({
                   {finalMemoryCount}{' '}
                   {finalMemoryCount === 1 ? 'memory' : 'memories'} will be used
                 </strong>
-                <span>{removedCount} removed{deleted.length > 0 ? ` · ${deleted.length} deleted` : ''} · {addedBack.length} added</span>
+                <span><Count value={removedCount} /> removed{deleted.length > 0 ? ` · ${deleted.length} deleted` : ''} · <Count value={addedBack.length} /> added</span>
               </>
             ) : (
               <>
@@ -843,7 +842,7 @@ function MemoryCardFrame({ card, tone, status, action, prompt }: MemoryCardFrame
       prompt={prompt}
       tone={tone}
     >
-      {audition !== undefined && <p className="scorer-preview-mark">Current {formatHumanScore(audition.incumbent_score)} · Proposed {formatHumanScore(audition.preview_score)} · #{audition.preview_rank} {audition.disposition.replaceAll('_', ' ')}</p>}
+      {audition !== undefined && <p className="scorer-preview-mark">Current <Score value={audition.incumbent_score} /> · Proposed <Score value={audition.preview_score} /> · #{audition.preview_rank} {audition.disposition.replaceAll('_', ' ')}</p>}
     </MemoryCard>
   )
 }

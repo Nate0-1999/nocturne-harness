@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree, type GLProps } from '@react-three/fiber'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   BufferGeometry,
   AdditiveBlending,
@@ -80,7 +80,8 @@ export function PalaceNebula() {
   // recorded state; the swap to the live reading then lands long after the renderer has started.
   const [patient, setPatient] = useState(true)
   useEffect(() => { const timer = globalThis.setTimeout(() => setPatient(false), 3000); return () => globalThis.clearTimeout(timer) }, [])
-  const [fps, setFps] = useState(0)
+  const fps = useRef(0)
+  const reportFps = useCallback((value: number) => { fps.current = value }, [])
   const [triangles, setTriangles] = useState(0)
   const [backend, setBackend] = useState<ThreeBackend>('starting')
   const threadId = scope === 'ATTUNED' ? rack.selectedThreadId ?? undefined : undefined
@@ -175,7 +176,7 @@ export function PalaceNebula() {
         <label>Axis<Select aria-label="Nebula axis" data-tooltip-detail="What connects the memories: families, colours and links re-form at once." value={axis} onChange={(event) => setAxis(event.target.value as NebulaAxis)}>
           {(Object.keys(NEBULA_AXES) as NebulaAxis[]).map((key) => <option key={key} value={key}>{NEBULA_AXES[key]}</option>)}
         </Select></label>
-        <label>Render<Select aria-label="Nebula hardware tier" value={tier} onChange={(event) => { setFps(0); setBackend('starting'); setTier(event.target.value as NebulaHardwareTier) }}>
+        <label>Render<Select aria-label="Nebula hardware tier" value={tier} onChange={(event) => { reportFps(0); setBackend('starting'); setTier(event.target.value as NebulaHardwareTier) }}>
           <option value="full">Full</option><option value="efficient">Efficient</option>
         </Select></label>
       </div>
@@ -191,7 +192,7 @@ export function PalaceNebula() {
         curatorRoute={curatorRoute}
         tier={tier}
         reportBackend={setBackend}
-        reportFps={setFps}
+        reportFps={reportFps}
         reportTriangles={setTriangles}
         onSelect={(id) => selection.select({ kind: 'memory', id, as_of: selected?.as_of ?? null })}
       />}
@@ -208,7 +209,7 @@ export function PalaceNebula() {
         ))}
       </div>
       <div className="palace-nebula__telemetry" aria-live="polite">
-        <output aria-label="Rendered triangles"><ExactValue raw={`${fps || '—'} fps · ${triangles} triangles · Three r${REVISION} · R3F + TSL · ${backend} · ${tier}`}>{tier} detail</ExactValue></output>
+        <output aria-label="Rendered triangles"><ExactValue raw={() => `${fps.current || '—'} fps · ${triangles} triangles · Three r${REVISION} · R3F + TSL · ${backend} · ${tier}`}>{tier} detail</ExactValue></output>
         <span>{sceneSnapshot?.as_of ? <LocalTime value={sceneSnapshot.as_of} /> : 'Reading current reality'}</span>
       </div>
       {/* The live reading's notices belong to the present; a scrubbed moment draws its recording. */}

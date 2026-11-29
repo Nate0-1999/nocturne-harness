@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react'
 
 import type { JsonValue } from './protocol'
 import { useRackPlugin, useRackSnapshot } from './rack'
-import { formatHumanPercent } from './humanNumbers'
-import { Count, LocalTime } from './ExactValue'
+import { Count, ExactValue, LocalTime, Percent } from './ExactValue'
 import './assets/security.css'
 
 type Scope = 'GLOBAL' | 'ATTUNED'
@@ -67,18 +66,18 @@ export function SecurityModule() {
               <dt>Share</dt>
               <dd title="One query or sub-agent return may take this much of the compaction limit">
                 {share
-                  ? <>{formatHumanPercent(share.percent)} · <Count value={share.tokens} /> of <Count value={share.limit_tokens} /></>
-                  : `${formatHumanPercent(snapshot.bounds.default_percent)} default`}
+                  ? <><Percent value={share.percent} /> · <Count value={share.tokens} /> of <Count value={share.limit_tokens} /></>
+                  : <><Percent value={snapshot.bounds.default_percent} /> default</>}
               </dd>
             </div>
             <div>
               <dt>Bounds</dt>
               <dd title="A sender may pick a share inside these system bounds">
-                {formatHumanPercent(snapshot.bounds.min_percent)} – {formatHumanPercent(snapshot.bounds.max_percent)}
+                <Percent value={snapshot.bounds.min_percent} /> – <Percent value={snapshot.bounds.max_percent} />
               </dd>
             </div>
-            <div><dt>Cuts</dt><dd>{cuts.length - sendBacks}</dd></div>
-            <div><dt>Send-backs</dt><dd>{sendBacks}</dd></div>
+            <div><dt>Cuts</dt><dd><Count value={cuts.length - sendBacks} /></dd></div>
+            <div><dt>Send-backs</dt><dd><Count value={sendBacks} /></dd></div>
           </dl>
         )}
       </header>
@@ -94,9 +93,9 @@ export function SecurityModule() {
                   <tr key={index} data-action={cut.action}>
                     <td data-label="When"><LocalTime value={cut.at} /></td>
                     <td data-label="Kind">{cut.kind === 'query' ? 'Query' : 'Sub-agent'}</td>
-                    <td data-label="Source" title={cut.agent_id}>{cut.source}</td>
+                    <td data-label="Source" >{cut.agent_id ? <ExactValue raw={cut.agent_id}>{cut.source}</ExactValue> : cut.source}</td>
                     <td data-label="Size"><Count value={cut.size_tokens} /></td>
-                    <td data-label="Share"><Count value={cut.share.tokens} /> · {formatHumanPercent(cut.share.percent)}</td>
+                    <td data-label="Share"><Count value={cut.share.tokens} /> · <Percent value={cut.share.percent} /></td>
                     <td data-label="Action">
                       {cut.action === 'cut'
                         ? 'Cut · head delivered'

@@ -196,7 +196,7 @@ function Profiler({ threadId, liveId }: { threadId: string | null; liveId?: stri
         {finished.map((entry) => <li key={entry.id}>
           <Button variant="bare" type="button" data-testid="profiler-run" data-tooltip-detail="Open this finished run's agents and times."
             onClick={() => setOpened(entry.id)}>
-            <LocalTime value={new Date(entry.start * 1000).toISOString()} />
+            <LocalTime value={entry.start * 1000} raw={entry.start} />
             <span>{seconds((entry.end ?? entry.start) - entry.start)}</span>
             <strong>{entry.task || 'Run'}</strong>
           </Button>

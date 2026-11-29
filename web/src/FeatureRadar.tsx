@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { MemoryFeatures } from './protocol'
-import { formatHumanScore } from './humanNumbers'
+import { Score } from './ExactValue'
 
 /** Owner, 2026-09-22: a memory card shows score, name and memory; the relevance
  * features pop up as a spider-web chart on hover, for those who want to look. */
@@ -62,11 +62,11 @@ export function FeatureRadar({ features, contributions }: {
         })}
       </svg>
       <figcaption>
-        {RADAR_AXES.map(({ key, label }, index) => (
+        {RADAR_AXES.map(({ key, label }) => (
           <span key={key}>
             <span>{label}</span>
-            <strong>{raw === null || features?.[key] === null ? '—' : formatHumanScore(raw[index])}</strong>
-            {weighted !== null && <em>{contributions?.[key] === null ? '—' : formatHumanScore(weighted[index])}</em>}
+            <strong>{raw === null || features?.[key] === null ? '—' : <Score value={String(features?.[key] ?? 0)} />}</strong>
+            {weighted !== null && <em>{contributions?.[key] === null ? '—' : <Score value={contributions?.[key] ?? 0} />}</em>}
           </span>
         ))}
         <small>{raw === null ? 'Weighted contribution' : weighted === null ? 'Raw features · not weighted yet' : 'Raw features · weighted contribution'}</small>

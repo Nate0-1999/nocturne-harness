@@ -203,10 +203,6 @@ interface TranscriptBackupState {
   error: string | null
 }
 
-function shortId(value: string): string {
-  return value.slice(0, 8).toUpperCase()
-}
-
 function secureRandom(): number {
   const value = new Uint32Array(1)
   globalThis.crypto.getRandomValues(value)
@@ -2792,7 +2788,7 @@ function ChatModule({ deck = false }: { deck?: boolean }) {
               <Count value={selectedThread.usage.output_tokens} /> out
             </span>
           )}
-          {selectedThreadId !== null && <ExactValue raw={selectedThreadId}>{shortId(selectedThreadId)}</ExactValue>}
+          {selectedThreadId !== null && <ExactValue raw={selectedThreadId}>Conversation ID</ExactValue>}
         </div>
         <div className="chat-header__context">
           {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (
@@ -3664,7 +3660,7 @@ function PalaceQueueModule() {
                     <h3>{batchCards[0]?.source_name ?? batchCards[0]?.judged_context?.summary ?? 'Untitled document'}</h3>
                     {batchCards[0]?.birthplace === 'symphony' ? (
                       <small>
-                        Run {batchCards[0].birthplace_run_id} · {batchCards[0].judged_context?.judge_ids.length ?? 0} judges · explicit consent still required
+                        <ExactValue raw={batchCards[0].birthplace_run_id ?? '—'}>Run</ExactValue> · <Count value={batchCards[0].judged_context?.judge_ids.length ?? 0} /> judges · explicit consent still required
                       </small>
                     ) : null}
                   </div>

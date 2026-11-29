@@ -10,7 +10,7 @@ import {
 import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
 import './assets/recipe.css'
 import { Button } from './kit'
-import { ExactValue } from './ExactValue'
+import { Count, ExactValue } from './ExactValue'
 
 const POLL_INTERVAL_MS = 2_000
 
@@ -74,8 +74,8 @@ export function RecipeModule() {
         </div>
         {snapshot !== null && completion !== null && (
           <div className="recipe-instrument__counts" aria-label="Recipe counts">
-            <strong>{snapshot.nodes.filter((node) => node.state === 'passed').length}</strong>
-            <span>complete · {snapshot.ready_node_ids.length} ready</span>
+            <strong><Count value={snapshot.nodes.filter((node) => node.state === 'passed').length} /></strong>
+            <span>complete · <Count value={snapshot.ready_node_ids.length} /> ready</span>
           </div>
         )}
       </header>
@@ -168,7 +168,7 @@ export function RecipeModule() {
                     }}
                   >
                     <Button variant="bare" type="button" onClick={() => inspect(node)}>
-                      <span>{cell.input_node_ids.length} streams join</span>
+                      <span><Count value={cell.input_node_ids.length} /> streams join</span>
                       <strong>{node.label}</strong>
                       <small>After {cell.input_node_ids.filter((nodeId) => nodeId !== node.node_id).join(' + ')}</small>
                     </Button>
@@ -202,7 +202,7 @@ export function RecipeModule() {
                 }}
               >
                 <span>Served</span>
-                <strong>{snapshot.packet_id ? <ExactValue raw={snapshot.packet_id}>Milestone {snapshot.packet_id.slice(-4)}</ExactValue> : 'Current milestone'}</strong>
+                <strong>{snapshot.packet_id ? <ExactValue raw={snapshot.packet_id}>Current milestone</ExactValue> : 'Current milestone'}</strong>
                 <small>{milestoneCopy(completion.milestone_state)}</small>
               </div>
             </div>
@@ -210,7 +210,7 @@ export function RecipeModule() {
           <aside className="recipe-inspector" aria-live="polite">
             {selected === null ? (
               <>
-                <strong>{snapshot.packet_id ? <ExactValue raw={snapshot.packet_id}>Recipe {snapshot.packet_id.slice(-4)}</ExactValue> : 'Current recipe'}</strong>
+                <strong>{snapshot.packet_id ? <ExactValue raw={snapshot.packet_id}>Current recipe</ExactValue> : 'Current recipe'}</strong>
                 <p>Select a step to see why it exists.</p>
                 {snapshot.bead_id !== null && <small>{snapshot.bead_id}</small>}
               </>

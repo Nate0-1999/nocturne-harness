@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { formatHumanPercent } from './humanNumbers'
-import { Money } from './ExactValue'
+import { Money, Percent } from './ExactValue'
 import { useRackPlugin } from './rack'
 import { SpendLines } from './SpendHistory'
 import { parseSpendTableSnapshot, spendSeries, type SpendTableSnapshot, type SpendWindow } from './spendTable'
@@ -52,8 +51,8 @@ export function SpendStrip() {
       </>}
     {day?.drifting && <span className="spend-strip__drift" role="status" data-testid="spend-drift-banner"
       title="Today's ledger (UTC) against OpenRouter's bill for the key. The key may also pay for other Palaces and apps.">
-      Ledger <Money value={day.ledger} /> vs bill <Money value={day.broker} /> today
-      {day.percent === null ? ' · no bill yet' : ` · ${day.percent > 0 ? '+' : ''}${formatHumanPercent(day.percent)} drift`}
+      Ledger <Money value={reconciliation!.ledger_day_usd!} /> vs bill <Money value={reconciliation!.broker_day_usd!} /> today
+      {day.percent === null ? ' · no bill yet' : <> · {day.percent > 0 && '+'}<Percent value={day.percent} /> drift</>}
     </span>}
   </>
   return <section className={`spend-strip${compact ? ' spend-strip--compact' : ''}`} aria-label="Spend strip">

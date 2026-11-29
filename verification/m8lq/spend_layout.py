@@ -26,11 +26,30 @@ def check(port: int) -> None:
                 table.parentElement.getBoundingClientRect().right)
               const cells = Array.from(table.rows).flatMap(row => Array.from(row.cells))
               const lastEdge = Math.max(...cells.map(cell => cell.getBoundingClientRect().right))
-              return {right, lastEdge,
+              const labels = [...table.querySelectorAll('tbody th button')]
+              const wraps = labels.filter(button => {
+                const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
+                const lines = []
+                while (walker.nextNode()) {
+                  const node = walker.currentNode
+                  if (!node.textContent.trim()) continue
+                  if (node.parentElement.closest('svg, [popover]')) continue
+                  const range = document.createRange()
+                  range.selectNodeContents(node)
+                  for (const rect of range.getClientRects()) {
+                    if (rect.height) lines.push(rect.top + rect.height / 2)
+                  }
+                }
+                const halfLine = parseFloat(getComputedStyle(button).fontSize) / 2
+                return Math.max(...lines) - Math.min(...lines) > halfLine
+              }).length
+              return {right, lastEdge, wraps, buttons: labels.length,
+                rowHeight: labels[0]?.closest('tr').getBoundingClientRect().height,
                 columns: table.rows[0].cells.length, rows: table.rows.length - 1}
             }""")
             print(bounds)
             assert bounds["lastEdge"] <= bounds["right"] + 1, "Spend columns exceed their module"
+            assert bounds["buttons"] and not bounds["wraps"], "Spend disclosure wraps a second line"
         finally:
             browser.close()
 

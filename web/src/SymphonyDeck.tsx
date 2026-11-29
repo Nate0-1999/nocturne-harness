@@ -625,7 +625,7 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
     <article className="deck-stack" data-state={stack.state}>
       <header>
         <div><span>{stack.state}</span><h2>{stack.launch.objective}</h2></div>
-        <ExactValue raw={stack.symphony_id}>Run {stack.symphony_id.slice(-4)}</ExactValue>
+        <ExactValue raw={stack.symphony_id}>Run</ExactValue>
       </header>
       {stack.state === 'completed' && <SymphonyResult key={stack.symphony_id} id={stack.symphony_id} />}
       {stack.steering.length > 0 && (
@@ -647,12 +647,12 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
         </aside>
       )}
       <div className="deck-attempts">
-        {stack.attempts.map((attempt) => {
+        {stack.attempts.map((attempt, index) => {
           const outcome = attemptOutcome(attempt, stack.evidence)
           return <div className="deck-attempt" key={attempt.attempt_id} data-state={outcome}>
             <div><Button type="button" onClick={() => setContextAttempt(
               contextAttempt === attempt.attempt_id ? undefined : attempt.attempt_id
-            )}>{attempt.attempt_id}</Button><span>{outcome}</span></div>
+            )}><ExactValue raw={attempt.attempt_id}>Attempt {index + 1}</ExactValue></Button><span>{outcome}</span></div>
             <small>{attempt.partial_evidence.length} evidence mark(s) · {attempt.memories_admitted
               ? <Button type="button" onClick={() => selection.select({
                 kind: 'module', id: 'palace_queue', batch_uid: batches.get(attempt.attempt_id),
