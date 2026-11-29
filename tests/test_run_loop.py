@@ -3032,7 +3032,9 @@ async def test_missing_model_resolution_cannot_apply_a_paid_parameter() -> None:
 async def test_unresolvable_model_choice_returns_the_reason_to_the_device(error, reason) -> None:
     """A-112: a refused model selection must tell the person why and what to choose next."""
     target = f"subscription:codex/account/{ulid(2)}"
-    current = ThreadModelResolution(model="openrouter:fixture", context_tokens=100, policy="elbow")
+    current = ThreadModelResolution(
+        model=f"openrouter:{ulid(1)}", context_tokens=len(target), policy="elbow"
+    )
     resolver = RecordingResolver({"thread": current}, {target: error})
     loop = RunLoop(NeverStartsRunner(), factory(Ids()), model_resolver=resolver)
     async with httpx.AsyncClient(
