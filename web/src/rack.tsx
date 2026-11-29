@@ -99,6 +99,12 @@ export interface RackSnapshot {
   attunement: AttunementTarget | null
 }
 
+export type SymphonyResultPreview = {
+  review: { project: string; branch: string; head: string; commit: string }
+  files: string
+  message: string
+}
+
 export type RackAction =
   | { type: 'jobs.save'; job_id?: string; definition: JsonValue; expected_revision: number; enabled: boolean }
   | { type: 'jobs.run'; job_id: string }
@@ -114,6 +120,7 @@ export type RackAction =
   | { type: 'prompt.interject'; run_id: string; prompt: string }
   | { type: 'boundary.decide'; run_id: string; decision: 'allowed_once' | 'allowed_thread' | 'denied' }
   | { type: 'symphony.context'; symphony_id: string }
+  | { type: 'symphony.result'; symphony_id: string; approved?: SymphonyResultPreview['review'] }
   | { type: 'symphony.memory'; symphony_id: string; worker_id: string; memory_id: string; added: boolean }
   | { type: 'spend.invoice'; amount_usd: string; invoice_date: string; invoice_id: string }
   | { type: 'spend.reconcile' }
@@ -222,7 +229,7 @@ type RackSelectionValue = (
   | { kind: 'thread'; id: string }
   | { kind: 'project'; id: string }
   | { kind: 'memory'; id: string }
-  | { kind: 'module'; id: RackModuleId }
+  | { kind: 'module'; id: RackModuleId; batch_uid?: string }
   | { kind: 'spend_lane'; id: string; as_of: string | null }
   | { kind: 'recipe_node'; id: string }
 )
@@ -255,6 +262,7 @@ export interface RackPluginApi {
 }
 
 export type RackActionResult<Action extends RackAction> =
+  Action['type'] extends 'symphony.result' ? SymphonyResultPreview :
   Action['type'] extends 'jobs.save' | 'jobs.run' | 'jobs.stop' | 'jobs.deliver' | 'scorer.retrain.status' | 'compaction.backtest'
     ? JsonValue
     : Action['type'] extends 'thread.create' | 'project.select'
@@ -344,6 +352,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
       'queue.load', 'queue.decide', 'thread.select', 'symphony.intervene', 'thread.rename_project',
       'thread.rewind', 'thread.compactions',
       'symphony.context', 'symphony.memory',
+      'symphony.result',
       'policies.load', 'policies.save', 'models.load',
       // SD-101: the header's list of pinned models switches this conversation's model.
       'parameter.write',
@@ -386,7 +395,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
     version: '1.0.0',
     class: 'visualizer',
     slot: 'strip',
-    streams: ['memory.panel.update'],
+    streams: ['memory.panel.update', 'thread.snapshot'],
     actions: ['curation.load', 'local_copy.load', 'local_copy.dismiss'],
     bounds: stageGridBounds(STRIP_RACK_BOUNDS.context_bars.preferred),
     movable: true,
@@ -695,6 +704,11 @@ function dispatchRackAction<Action extends RackAction>(
         return fetchJson(`/v1/model-policies/${encodeURIComponent(action.role)}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ policy: action.policy }),
+        }) as Promise<RackActionResult<Action>>
+      case 'symphony.result':
+        return fetchJson(`/v1/symphonies/${encodeURIComponent(action.symphony_id)}/result`, action.approved && {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action.approved),
         }) as Promise<RackActionResult<Action>>
       case 'symphony.context':
         return fetchJson(`/v1/symphonies/${encodeURIComponent(action.symphony_id)}/context`) as Promise<RackActionResult<Action>>
@@ -1058,6 +1072,7 @@ export function rackSelectionsEqual(left: RackSelection, right: RackSelection): 
   if (left.kind !== right.kind || left.id !== right.id || left.as_of !== right.as_of || left.time_order !== right.time_order) {
     return false
   }
+  if (left.kind === 'module' && right.kind === 'module' && left.batch_uid !== right.batch_uid) return false
   const sameValue = left.kind !== 'spend_lane' || (
     right.kind === 'spend_lane' && left.as_of === right.as_of
   )
