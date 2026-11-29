@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "d9b6a66843079843b95c9c6f5bb62f92201242f0"
+      "head": "d5d92af6b5c80d46f8d1d9eee02f07068252b802"
     }
   ],
   "unmapped": {
@@ -16,7 +16,7 @@
     "harness/src/harness/packaged.py": "The installed daemon starts and stops the private link.",
     "harness/src/harness/phone.py": "Daemon-owned foreground Serve, durable owner selection, status and revocation.",
     "harness/src/harness/phone_front.py": "Per-request origin, headers and fresh cached address admission.",
-    "harness/src/harness/private_link.py": "Inherited from the parent stack. M8PN has no change to this path.",
+    "harness/src/harness/private_link.py": "Share the bare-page external navigation rule with the authenticated private entry.",
     "harness/src/harness/t3_front.py": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/src/harness/t3_front_session.py": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/src/harness/t3_server.py": "Inherited from the parent stack. M8PN has no change to this path.",
@@ -25,7 +25,7 @@
     "harness/tests/test_cli.py": "Regression or documented stand-in for the approved phone and Mac switch.",
     "harness/tests/test_daemon.py": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/tests/test_phone.py": "Regression or documented stand-in for the approved phone and Mac switch.",
-    "harness/tests/test_private_origin.py": "Inherited from the parent stack. M8PN has no change to this path.",
+    "harness/tests/test_private_origin.py": "Pin private top-level links and packaged phone service lifespan.",
     "harness/tests/test_t3_client.py": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/tests/test_t3_front.py": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/tests/test_t3_passthrough.py": "Inherited from the parent stack. M8PN has no change to this path.",
@@ -159,6 +159,7 @@
     "harness/verification/m8pn/ledger-report.json": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "harness/verification/m8pn/return2-install.txt": "Installed M8PN verification, walk driver, coverage report or checksum.",
     "harness/verification/m8pn/return3-checks.txt": "Return 3 verification of the wheel pair and timing correction.",
+    "harness/verification/m8pn/return4-checks.txt": "Return 4 installed-wheel and regression verification.",
     "harness/verification/m8td/FL-007.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/verification/m8td/FL-008.png": "Inherited from the parent stack. M8PN has no change to this path.",
     "harness/verification/m8td/FL-009.png": "Inherited from the parent stack. M8PN has no change to this path.",
