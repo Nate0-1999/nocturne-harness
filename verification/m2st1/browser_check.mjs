@@ -35,6 +35,15 @@ try {
   await page.goto(fixtureUrl, { waitUntil: 'domcontentloaded' })
   await waitForRack(page)
 
+  // M8LW / SD-137: the frame supplies the Channel Stack title and the mode is an exclusive choice.
+  const threads = page.locator('.stage-canvas [data-rack-module="threads"]').first()
+  await threads.frameLocator('iframe').getByTestId('new-thread').waitFor({ state: 'attached' })
+  assertJsonEqual(await threads.getByRole('heading', { name: 'Channel Stack' }).count(), 1)
+  assertJsonEqual(await threads.frameLocator('iframe').getByRole('heading').count(), 0)
+  const modes = page.getByRole('group', { name: 'Conversation mode' }).first()
+  assertJsonEqual(await modes.getByRole('button').allTextContents(), ['Focused', 'Deck'])
+  assertJsonEqual(await modes.getByRole('button', { pressed: true }).count(), 1)
+
   const factoryModules = await mountedModules(page)
   assertJsonEqual(factoryModules, [
     'threads', 'conversation', 'memory', 'vitals', 'context_bars', 'palace_state', 'palace_queue', 't3',
