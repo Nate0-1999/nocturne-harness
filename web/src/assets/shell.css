@@ -1757,7 +1757,7 @@
   line-height: 1.35;
 }
 
-.memory-gate__identity span {
+.memory-gate__identity > span {
   display: grid;
   grid-template-columns: 4.25rem minmax(0, 1fr);
   gap: 0.5rem;
@@ -2695,7 +2695,7 @@
     font-size: var(--text-xs);
   }
 
-  .memory-gate__identity span {
+  .memory-gate__identity > span {
     grid-template-columns: 3.8rem minmax(0, 1fr);
   }
 

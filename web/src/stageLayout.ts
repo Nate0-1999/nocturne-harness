@@ -421,11 +421,17 @@ function clearOfOthers(module: StageModuleLayout, others: readonly StageModuleLa
     return { ...module, x: right, y: Math.min(...others.map((other) => other.y)) }
   }
   const below = Math.max(...others.map((other) => other.y + other.height)) + 2
-  return {
-    ...module,
-    x: Math.min(...others.map((other) => other.x)),
-    y: clamp(below, 0, STAGE_ROWS - module.height),
+  const fallback = { ...module, x: Math.min(...others.map(other => other.x)), y: clamp(below, 0, STAGE_ROWS - module.height) }
+  if (!others.some(other => stageModulesOverlap(fallback, other))) return fallback
+  // A free rectangle can slide up and left until it meets a module edge or the stage boundary.
+  const leftEdges = new Set([0, ...others.map(other => other.x + other.width)])
+  const topEdges = new Set([0, ...others.map(other => other.y + other.height)])
+  for (const y of topEdges) for (const x of leftEdges) {
+    const candidate = { ...module, x, y }
+    if (x + module.width <= STAGE_COLUMNS && y + module.height <= STAGE_ROWS &&
+      !others.some(other => stageModulesOverlap(candidate, other))) return candidate
   }
+  return fallback
 }
 
 /** PLAN M3OM / P2: posture is durable per conversation-module instance. */

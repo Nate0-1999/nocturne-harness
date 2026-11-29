@@ -450,6 +450,20 @@ test('whole stage fits the modules and library adds land clear of others', () =>
   }
 })
 
+/** PLAN M8LQ / P2.5: the right and bottom edges can be full while another region is free. */
+test('restoring desk instruments on a crowded Stage keeps their frames clear', () => {
+  let layout = cloneFactoryStageLayout()
+  for (const id of ['jobs', 'security', 'profiler', 'farm', 'roots', 'recipe', 'injection_console']) {
+    layout = restoreStageModule(layout, id)
+    const modules = activeStageLayer(layout).modules
+    const added = modules.find(module => module.instance_id === id)
+    for (const other of modules.filter(module => module !== added)) {
+      assert.ok(added.x + added.width <= other.x || other.x + other.width <= added.x ||
+        added.y + added.height <= other.y || other.y + other.height <= added.y, id + ' overlaps ' + other.instance_id)
+    }
+  }
+})
+
 /** P2.5 / A-104 (SD-124): a fresh Stage opens on Threads, T3 and Memory, whole and at
  * 100%, with no empty band above; Nocturne's own Conversation is out of the window, one tap away.
  * A phone-width window opens filled by T3 alone, never under 100%. */
