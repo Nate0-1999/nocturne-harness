@@ -4749,3 +4749,5 @@ given closer spacing or a break, never smaller type: the phone header's Palace l
 module's title row, the Conversation's model line. The Memory Graph's node labels are
 drawing units that zoom and are outside the floor. nocturne-look step 3 forbids an invented
 emblem as written; its new wording waits for the owner's yes (report 353).
+
+M8PA (P2, P3; SD-098, A-103). The catalog poll already reaches every Stage. It lists the IDs of turns currently executing, including a Symphony's launch turn while its workers continue. The scheduler supplies the workflow name. A tap opens the existing Profiler over the Stage and leaves the conversation selected. The module still reads one thread's profile at a time.

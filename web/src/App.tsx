@@ -35,6 +35,7 @@ import { PalaceNebula } from './PalaceNebula'
 import { WorkVisualization } from './WorkVisualization'
 import { ProfilerModule } from './ProfilerModule'
 import { T3Module } from './T3Module'
+import { ProfileRunList } from './ProfileRunList'
 import { InjectionConsole } from './InjectionConsole'
 import { RecipeModule } from './RecipeModule'
 import { JobsModule } from './JobsModule'
@@ -46,7 +47,7 @@ import { VitalsModule } from './VitalsModule'
 import { SpendStrip } from './SpendStrip'
 import { PalaceStateModule } from './PalaceStateModule'
 import { CuratorProposal } from './CuratorProposal'
-import { ContextBars } from './ContextBars'
+import { SwarmContextBars } from './SwarmContextBars'
 import { CompactionRecord } from './CompactionRecord'
 import {
   IMAGE_ACCEPT,
@@ -69,6 +70,7 @@ import {
   RACK_MANIFESTS,
   clearRackSelection,
   createHostPluginApi,
+  rackSelectionSurface,
   isRackModuleId,
   useRackHostSnapshot,
   useRackHostSelection,
@@ -181,6 +183,7 @@ const EMPTY_MEMORY_PANEL: RackMemoryPanelState = {
 }
 
 const DISMISSIBLE_OVERLAY_CLASSES = {
+  profiler: 'rack-overlay-module--profiler',
   thread_end: 'rack-overlay-module--thread-end',
   model_device: 'rack-overlay-module--model-device',
 } as const
@@ -863,6 +866,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
     setPlatePressStatus(`${selectedColorway.label} removed.`)
   }
 
+  const toolbarInert = openGate !== null || dismissibleOverlay !== null
+  const runningProfiles = <ProfileRunList runs={snapshot.profileRuns} current={snapshot.selectedThreadId}
+    onOpen={(id) => rackSelectionSurface.select({ kind: 'profile_run', id })} />
   return (
     <div
       className="rack-shell rack-shell--stage"
@@ -870,6 +876,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       data-testid="rack-shell"
     >
       <div className="rack-ambient" aria-hidden="true" />
+      {toolbarInert && dismissibleOverlay !== 'profiler' && runningProfiles}
       <div className="rack-stage-header" data-rack-module="header">
         <RackPluginIframe
           manifest={RACK_MANIFESTS.header}
@@ -995,7 +1002,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       <div
         className="stage-toolbar"
         aria-label="Stage controls"
-        inert={openGate !== null || dismissibleOverlay !== null || undefined}
+        inert={toolbarInert || undefined}
       >
         <div className="stage-layers" role="tablist" aria-label="Stage layers">
           {layout.layers.map((candidate) => (
@@ -1053,6 +1060,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         >
           Library
         </Button>
+        <div className="stage-running-profiles">{!toolbarInert && runningProfiles}</div>
       </div>
 
       <div
@@ -1267,7 +1275,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           isRegressionFixture={isRegressionFixture}
         />
       </div>
-      {dismissibleOverlay !== null && openGate === null && (
+      {dismissibleOverlay !== null && (openGate === null || dismissibleOverlay === 'profiler') && (
         <DismissibleRackOverlay
           moduleId={dismissibleOverlay}
           scope={layout.scopes[dismissibleOverlay]
@@ -1854,7 +1862,7 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'palace_state' ? (
         <PalaceStateModule />
       ) : moduleId === 'context_bars' ? (
-        <ContextBars />
+        <SwarmContextBars />
       ) : moduleId === 'thread_end' ? (
         <ThreadEndModule />
       ) : moduleId === 'palace_queue' ? (
