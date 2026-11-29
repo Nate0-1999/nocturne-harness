@@ -13,6 +13,14 @@ test('a stopped attempt on a blocked stack shows the result of that worker in th
   assert.equal(attemptOutcome({ ...attempt, state: 'cancelled' }, evidence), 'cancelled')
 })
 
+/** ADR-014 / M8FV: a pending request has not failed. */
+test('the Deck reports an unavailable lesson count only after a failed request', () => {
+  const stack = [{ state: 'completed' }], ids = new Set(['lesson'])
+  assert.equal(deckCount(stack, 0, ids, null), '1 card · 1 completed')
+  assert.equal(deckCount(stack, 0, ids, 'unavailable'), '1 card · 1 completed · Lesson count unavailable')
+  assert.equal(deckCount(stack, 0, ids, ['lesson']), '1 card · 1 completed · 1 lesson waiting')
+})
+
 /** ADR-014 / M8FV: a completed stack can own pending lessons and receive the same final panel record twice. */
 test('the Deck counts visible stacks and open lessons, and prints each independent verdict once', () => {
   const lessons = new Set(['one', 'two', 'three', 'already-reviewed'])

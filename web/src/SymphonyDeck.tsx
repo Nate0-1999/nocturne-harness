@@ -19,7 +19,7 @@ import { ReplyReader } from './ReplyReader'
 import { Button, ConfirmButton, Select, TextArea, TextField, Toggle } from './kit'
 import { formatHumanUsd } from './humanNumbers'
 import { useSeenProposals } from './deckSeen'
-import { attemptOutcome, deckCount, deckEvidence, record } from './deckCards'
+import { attemptOutcome, deckCount, deckEvidence, record, type PendingLessons } from './deckCards'
 import { agentColor } from './visualization'
 import { SymphonyFeedback } from './SymphonyCards'
 import { distinctThreadTitles, visibleThreadTitle } from './threadTitles'
@@ -250,7 +250,7 @@ export function SymphonyDeck() {
   const lessonIds = useMemo(() => new Set(stacks.flatMap(stack => stack.evidence.flatMap(entry =>
     Array.isArray(entry.queue_cards) ? entry.queue_cards.map(card => record(card)?.item_uid) : [],
   )).filter((id): id is string => typeof id === 'string')), [stacks])
-  const [pendingLessons, setPendingLessons] = useState<string[] | null>(null)
+  const [pendingLessons, setPendingLessons] = useState<PendingLessons>(null)
   useEffect(() => {
     if (!lessonIds.size) return
     let active = true
@@ -261,7 +261,7 @@ export function SymphonyDeck() {
         const queue = record(result)?.cards
         if (active && Array.isArray(queue)) setPendingLessons(queue.map(card => record(card)?.item_uid)
           .filter((id): id is string => typeof id === 'string'))
-      } catch { if (active) setPendingLessons(null) }
+      } catch { if (active) setPendingLessons('unavailable') }
       if (active) timer = setTimeout(refresh, 5000)
     }
     void refresh()

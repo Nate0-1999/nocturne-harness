@@ -6,7 +6,9 @@ export function record(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-export function deckCount(stacks: Pick<DeckStack, 'state'>[], waiting: number, lessonIds: Set<string>, pending: string[] | null) {
+export type PendingLessons = string[] | null | 'unavailable'
+
+export function deckCount(stacks: Pick<DeckStack, 'state'>[], waiting: number, lessonIds: Set<string>, pending: PendingLessons) {
   const count = stacks.length + waiting
   const parts = [`${count} ${count === 1 ? 'card' : 'cards'}`]
   if (waiting) parts.push(`${waiting} waiting`)
@@ -14,8 +16,8 @@ export function deckCount(stacks: Pick<DeckStack, 'state'>[], waiting: number, l
     const amount = stacks.filter(stack => stack.state === state).length
     if (amount) parts.push(`${amount} ${state === 'running' ? 'live' : state}`)
   }
-  if (lessonIds.size && pending === null) parts.push('Lesson count unavailable')
-  const lessons = pending?.filter(id => lessonIds.has(id)).length
+  if (lessonIds.size && pending === 'unavailable') parts.push('Lesson count unavailable')
+  const lessons = Array.isArray(pending) && pending.filter(id => lessonIds.has(id)).length
   if (lessons) parts.push(`${lessons} ${lessons === 1 ? 'lesson' : 'lessons'} waiting`)
   return parts.join(' · ')
 }
