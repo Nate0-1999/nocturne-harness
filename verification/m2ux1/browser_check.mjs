@@ -129,10 +129,20 @@ async function checkResultReview(browser, message) {
   try {
     await phone.goto(baseUrl)
     await waitForRack(phone)
+    await waitForSavedFrame(phone)
+    const recallConversation = phone.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name: 'Conversation', exact: true })
+    if (await recallConversation.isVisible()) await recallConversation.tap()
     await phone.getByRole('button', { name: 'Deck', exact: true }).first().tap()
     const result = frame(phone, 'conversation').getByRole('region', { name: 'Project result' })
     const review = result.getByRole('button', { name: 'Review result for project' })
-    await review.tap()
+    // Chromium reports child-frame tap coordinates before the Stage camera scales them.
+    await review.scrollIntoViewIfNeeded()
+    const center = await review.evaluate(button => {
+      const rect = button.getBoundingClientRect()
+      return { x: (rect.left + rect.width / 2) / innerWidth, y: (rect.top + rect.height / 2) / innerHeight }
+    })
+    const box = await phone.getByTestId('rack-plugin-frame-conversation').boundingBox()
+    await phone.touchscreen.tap(box.x + box.width * center.x, box.y + box.height * center.y)
     if (message) {
       await fullyInView(result.getByRole('status').filter({ hasText: message }))
     } else {
@@ -298,7 +308,18 @@ async function collectNodes(targetPage) {
     ))
   }
   nodes.push(...await collectCanvasTextNodes(targetPage))
-  return nodes
+  // Audit the visible stage. A foreground module can fully cover a background widget.
+  return targetPage.evaluate(nodes => {
+    if (!document.querySelector('.rack-overlay-module--dismissible')) return nodes
+    return nodes.filter(node => {
+      if (node.overlayControl) return true
+      const { x, y, width, height } = node.rect
+      return ![[0.05, 0.05], [0.95, 0.05], [0.5, 0.5], [0.05, 0.95], [0.95, 0.95]].every(([dx, dy]) => {
+        const front = document.elementFromPoint(x + width * dx, y + height * dy)?.closest('.rack-overlay-module--dismissible')
+        return front && front.dataset.rackModule !== node.scope
+      })
+    })
+  }, nodes)
 }
 
 async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1) {
@@ -361,6 +382,7 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
         id: `${options.scope}-${index}`,
         label,
         scope: options.scope,
+        overlayControl: Boolean(element.closest('.rack-overlay-module')),
         rect: {
           x: rect.left * options.scaleX + options.offsetX,
           y: rect.top * options.scaleY + options.offsetY,
