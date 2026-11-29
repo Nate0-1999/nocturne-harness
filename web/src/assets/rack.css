@@ -3539,23 +3539,10 @@ button.rack-module__resize-handle--nw {
     grid-row: 5;
     inset: auto;
     margin: 0.25rem 0.65rem;
-  }
-  .stage-recall + .rack-stage-strip { grid-row: 6; }
-  .rack-shell--stage:has(> .stage-recall + .rack-stage-strip:not([data-open])) {
-    grid-template: 3.35rem 2.65rem auto minmax(0, 1fr) auto / minmax(0, 1fr) fit-content(45%);
-  }
-  .rack-shell--stage:has(> .stage-recall + .rack-stage-strip:not([data-open])) > :is(.rack-stage-header, .stage-toolbar, .stage-viewport, .rack-panel) {
-    grid-column: 1 / -1;
-  }
-  .rack-shell--stage > .stage-recall:has(+ .rack-stage-strip:not([data-open])) {
-    grid-column: 2;
-    align-self: center;
-    max-width: min(45vw, 100%);
-    min-width: 0;
-    margin-block: 0 0.42rem;
+    flex-wrap: wrap;
     box-sizing: border-box;
   }
-  .stage-recall + .rack-stage-strip:not([data-open]) { grid-area: 5 / 1; min-width: 0; }
+  .stage-recall + .rack-stage-strip { grid-row: 6; }
 }
 
 .stage-recall button {
