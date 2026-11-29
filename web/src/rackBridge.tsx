@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -8,6 +9,7 @@ import {
 
 import {
   RACK_MANIFESTS,
+  PhoneStageContext,
   RackApiProvider,
   createHostPluginApi,
   rackSelectionsEqual,
@@ -91,6 +93,7 @@ export function RackPluginIframe({
   isRegressionFixture?: boolean
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const phoneStage = useContext(PhoneStageContext)
   const channelRef = useRef<MessageChannel | null>(null)
   const spatialLayerId = spatialContext?.layer_id ?? null
   const spatialFrameId = spatialContext?.frame_id ?? null
@@ -178,12 +181,16 @@ export function RackPluginIframe({
       // every frame; a frame now gets the latest snapshot at once when idle, else within 100 ms.
       let lastSnapshotAt = -Infinity
       let snapshotTimer: ReturnType<typeof setTimeout> | undefined
+      const frameSnapshot = () => {
+        const snapshot = rackSnapshotForIframe(api.events.getSnapshot())
+        return phoneStage ? { ...snapshot, phoneStage } : snapshot
+      }
       const pushSnapshot = () => {
         snapshotTimer = undefined
         lastSnapshotAt = performance.now()
         send({
           type: 'snapshot',
-          snapshot: rackSnapshotForIframe(api.events.getSnapshot()),
+          snapshot: frameSnapshot(),
         })
       }
       unsubscribe = [
@@ -205,7 +212,7 @@ export function RackPluginIframe({
         type: CONNECT_MESSAGE,
         version: BRIDGE_VERSION,
         manifest,
-        snapshot: rackSnapshotForIframe(api.events.getSnapshot()),
+        snapshot: frameSnapshot(),
         selection: api.selection.getSnapshot(),
         regression_fixture: isRegressionFixture ? 'M2C REGRESSION' : null,
         theme,
@@ -259,7 +266,7 @@ export function RackPluginIframe({
       globalThis.removeEventListener('message', onWindowMessage)
       closeBridge()
     }
-  }, [api, colorway, frameOrigin, isRegressionFixture, manifest, theme])
+  }, [api, colorway, frameOrigin, isRegressionFixture, manifest, phoneStage, theme])
 
   return (
     <iframe
