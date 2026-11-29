@@ -4128,6 +4128,7 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
     }
     .rack-stage-strip { display: block; }
     .rack-module__chrome { min-width: 0; }
+    .stage-canvas > .rack-module { isolation: isolate; }
     .rack-module[data-phone-front] { z-index: 1; }
   }
   .rack-remote--header[data-phone-stage] .topbar {
