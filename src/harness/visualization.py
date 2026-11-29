@@ -160,6 +160,32 @@ def _journal_file_touch(event: dict, cwd: str, ts: str, pending: dict, files: di
             files.setdefault(path, ts)
 
 
+def _terminal_outcome(folder: Path, stage: str) -> str | None:
+    judge = stage == "judge"
+    if (folder / "failure.json").is_file():
+        return "no verdict" if judge else "failed"
+    try:
+        report = json.loads((folder / "result.json").read_text())
+    except (OSError, ValueError):
+        report = None
+    if not isinstance(report, dict):
+        return "no verdict" if judge else None
+    if judge:
+        vote = report.get("outcome")
+        # stopped_verdict persists a substitute FAIL with this rationale on existing runs.
+        if vote == "fail" and str(report.get("rationale", "")).startswith(
+            "The judge returned no valid verdict: "
+        ):
+            return "no verdict"
+        return vote if vote in ("pass", "fail") else "no verdict"
+    status = report.get("status")
+    if status in ("completed", "pass"):
+        return "completed"
+    if status == "fail":
+        return "failed"
+    return status if status in ("failed", "blocked", "cancelled") else None
+
+
 def work_observation(
     journal, home: Path, default_root: Path, folds: dict | None = None, trees: dict | None = None
 ) -> dict:
@@ -257,18 +283,9 @@ def work_observation(
             value = json.loads(path.read_text())
             value["run_id"] = path.relative_to(home / "symphonies").parts[0]
             if value["state"] == "stopped":
-                result = path.with_name("result.json")
-                if path.with_name("failure.json").is_file():
-                    value["outcome"] = "failed"
-                elif result.is_file():
-                    report = json.loads(result.read_text())
-                    status = report.get("status")
-                    if status in {"completed", "pass"} or report.get("outcome") in {"pass", "fail"}:
-                        value["outcome"] = "completed"
-                    elif status == "fail":
-                        value["outcome"] = "failed"
-                    elif status in {"failed", "blocked", "cancelled"}:
-                        value["outcome"] = status
+                outcome = _terminal_outcome(path.parent, value["stage"])
+                if outcome is not None:
+                    value["outcome"] = outcome
             value.pop("calls", None)  # the profiler's; the farm's feed and its history stay small
             meter_path = path.parent / "meter.json"
             meter = json.loads(meter_path.read_text()) if meter_path.exists() else {}

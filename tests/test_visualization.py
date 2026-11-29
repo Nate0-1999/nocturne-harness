@@ -327,6 +327,59 @@ def test_root_branches_project_turn_and_tool_call_times_without_content(tmp_path
     assert "PRIVATE" not in feed and "SECRET" not in feed
 
 
+@pytest.fixture
+def terminal_agent(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from harness.visualization import work_observation
+
+    def read(stage, result):
+        output = tmp_path / "symphonies" / "run" / stage
+        output.mkdir(parents=True, exist_ok=True)
+        location = SimpleNamespace(cwd=tmp_path, workspace_root=tmp_path)
+        assignment = {"origin_agent": "run/root", "thread_id": "thread", "stage": stage}
+        observe_worker(output, assignment, location, "stopped", (), ())
+        if result is not None:
+            (output / "result.json").write_text(json.dumps(result))
+        journal = SimpleNamespace(catalog=lambda: [])
+        return work_observation(journal, tmp_path, tmp_path)["agents"][0]
+
+    return read
+
+
+def test_judge_state_records_its_vote(terminal_agent):
+    """ADR-018 / M8FV: a judge can finish normally and reject the work."""
+    for vote in ("fail", "pass"):
+        assert terminal_agent("judge", {"outcome": vote})["outcome"] == vote
+
+
+def test_judge_without_a_returned_vote(tmp_path, terminal_agent):
+    """ADR-018 / M8FV: an absent vote and the panel's substitute FAIL are not judge votes."""
+    from harness.judge_panel import stopped_verdict
+
+    session = {
+        "seat": "implementation",
+        "judge_session_id": "judge",
+        "charter_sha256": "a" * 64,
+        "evidence_sha256": "b" * 64,
+    }
+    substitute = stopped_verdict(session, charter=None, reason="timed out", evidence_ref="journal")
+
+    for result in (None, substitute.model_dump()):
+        assert terminal_agent("judge", result)["outcome"] == "no verdict"
+    (tmp_path / "symphonies" / "run" / "judge" / "failure.json").write_text('{"reason":"crash"}')
+    assert terminal_agent("judge", None)["outcome"] == "no verdict"
+
+
+def test_null_worker_result_keeps_the_observation(tmp_path, terminal_agent):
+    """ADR-018 / M8FV: damage to one optional result must not interrupt the agents feed."""
+    missing = terminal_agent("completion", None)
+    result = tmp_path / "symphonies" / "run" / "completion" / "result.json"
+    result.write_text("null")
+    assert terminal_agent("completion", None) == missing
+
+
 def test_samples_read_only_what_the_journal_appended(tmp_path):
     """M3EX-37 / P2.1: the 2 s sampler re-parsed every journal file each time and held gigabytes;
     unchanged files are not read again and a growing file is read from where it stopped."""
