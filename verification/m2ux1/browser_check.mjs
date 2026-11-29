@@ -334,7 +334,8 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
     const visible = (element) => {
       const style = getComputedStyle(element)
       const rect = element.getBoundingClientRect()
-      return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) !== 0 &&
+      // Closed details can retain layout rectangles while Chromium skips painting their contents.
+      return element.checkVisibility() && style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) !== 0 &&
         rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 &&
         rect.left < innerWidth && rect.top < innerHeight &&
         element.closest('.visually-hidden') === null &&
