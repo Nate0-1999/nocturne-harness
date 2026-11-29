@@ -387,6 +387,67 @@ class RecordingEmitter:
         self.errors.append(value)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["request", "mention", "sign"])
+async def test_owner_chat_can_only_propose_a_symphony(action) -> None:
+    """ADR-012: a provider can emit an editable draft, never spend its owner's signature."""
+    from harness.symphony_experience import SymphonyExperience
+
+    plan = {
+        "objective": "Compare the marker implementations",
+        "recipe": [{"title": "Write marker", "done_when": "Diff contains marker", "search": True}],
+        **{
+            f"{seat}_judge": {"rubric": ["Exact marker"], "evidence_requirements": ["Diff"]}
+            for seat in ("motivation", "implementation", "performance")
+        },
+    }
+    if action == "sign":
+        plan["limits"] = {"signed": True}
+
+    calls = 0
+
+    async def stream(messages, info):
+        nonlocal calls
+        calls += 1
+        names = {tool.name for tool in info.function_tools}
+        if calls == 1:
+            assert "open_symphony_draft" in names
+        elif action == "request":
+            assert not names
+        assert not any("launch" in name or "sign" in name for name in names)
+        if action == "mention" or calls > 1:
+            yield "Review the plan on the card." if action == "request" else "Understood."
+        else:
+            yield {0: DeltaToolCall(name="open_symphony_draft", json_args=json.dumps(plan))}
+
+    exp = SymphonyExperience(id_factory=lambda: "draft")
+    emitter = RecordingEmitter()
+    emitter.open_symphony_draft = lambda plan: exp.open_draft("thread", plan, emitter)
+    agent = HarnessAgent(settings(), model=FunctionModel(stream_function=stream))
+    runner = PydanticAITurnRunner(agent, lambda _: context())
+    prompt = (
+        "What does ‘take this to a symphony’ mean?"
+        if action == "mention"
+        else ("Compare two marker implementations with three judges.")
+    )
+    outcome = await runner.run(
+        thread_id=str(THREAD_UUID), prompt=prompt, message_history=(), emit=emitter
+    )
+    assert outcome.stop_reason is StopReason.END_TURN
+    drafts = [
+        event for event in emitter.events if event.get("event_kind") == "symphony_deliberation"
+    ]
+    assert len(drafts) == int(action == "request")
+    if drafts:
+        draft = drafts[0]
+        assert draft["objective"] == plan["objective"]
+        assert draft["recipe"][0]["done_when"] == "Diff contains marker"
+        assert draft["judge_charters"][-1]["metrics"] == [""]
+        assert draft["authority"]["signed"] is False
+        assert "performance measures" in str(outcome.message_history)
+    assert not any(e.get("event_kind") == "symphony_started" for e in emitter.events)
+
+
 @dataclass
 class DecidingEmitter(RecordingEmitter):
     """F198: answers each waiting boundary card with the next decision, as the owner would."""

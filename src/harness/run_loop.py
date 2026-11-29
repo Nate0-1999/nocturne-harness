@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -196,11 +197,10 @@ class _Emitter(RunEmitter):
     async def event(self, value: Mapping[str, object]) -> None:
         await self._loop._emit_event(self._thread_id, self._active, value)
 
-    async def open_symphony_draft(self, plan: SymphonyDraftPlan) -> None:
+    @property
+    def open_symphony_draft(self) -> Callable[[SymphonyDraftPlan], Awaitable[None]] | None:
         experience = self._loop._symphony_experience
-        if experience is None:
-            raise ValueError("Symphony is unavailable in this conversation.")
-        await experience.open_draft(self._thread_id, plan, self)
+        return partial(experience.open_draft, self._thread_id, emit=self) if experience else None
 
     async def usage(self, value: UsageSnapshot) -> None:
         await self._loop._emit_usage(self._thread_id, self._active, value)

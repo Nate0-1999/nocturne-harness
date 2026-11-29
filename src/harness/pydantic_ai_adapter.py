@@ -540,6 +540,8 @@ class WorkspaceCapability(Capability[MemoryToolContext]):
 
 class SymphonyDraftCapability(Capability[MemoryToolContext]):
     def __init__(self, open_draft: Callable[[SymphonyDraftPlan], Awaitable[None]]) -> None:
+        self.opened = False
+
         async def open_symphony_draft(plan: SymphonyDraftPlan) -> str:
             """Open an editable plan when the owner asks for a Symphony or for parallel attempts
             with judges. A mention, question or discussion alone is not a request. Use the whole
@@ -547,11 +549,48 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
             Leave unspecified details empty and tell the owner which are missing. Never invent a
             measure or budget. The owner edits and signs the plan on the card."""
             await open_draft(plan)
-            return "Unsigned Symphony draft opened for the owner."
+            self.opened = True
+            missing = []
+            for label, value in (
+                ("goal", plan.objective),
+                ("why", plan.motivation),
+                ("recipe", plan.recipe),
+                ("performance measures", plan.performance_metrics),
+            ):
+                if not value:
+                    missing.append(label)
+            for index, step in enumerate(plan.recipe, 1):
+                if not step.title or not step.done_when:
+                    missing.append(f"step {index} title or done condition")
+            for seat in ("motivation", "implementation", "performance"):
+                charter = getattr(plan, f"{seat}_judge")
+                if not charter.rubric or not charter.evidence_requirements:
+                    missing.append(f"{seat} judge rubric or evidence")
+            missing.extend(key for key, value in plan.limits.model_dump().items() if value is None)
+            return "Unsigned draft opened. Only the owner can sign on the card." + (
+                " Tell the owner which fields are blank: " + ", ".join(missing) if missing else ""
+            )
 
         super().__init__(
-            id="symphony_draft", tools=[Tool(open_symphony_draft)], defer_loading=False
+            id="symphony_draft",
+            tools=[Tool(open_symphony_draft)],
+            instructions=[
+                "When the owner requests a Symphony, draft it from the conversation before doing "
+                "the proposed work. Leave implementation for the owner's signed launch."
+            ],
+            defer_loading=False,
         )
+
+    async def prepare_tools(self, ctx, tool_defs):
+        # M8SE walk: the agent wrote the proposed file after opening its unsigned card.
+        return [] if self.opened else tool_defs
+
+    async def after_model_request(self, ctx, *, request_context, response):
+        calls = response.tool_calls
+        if len(calls) > 1 and any(call.tool_name == "open_symphony_draft" for call in calls):
+            # WALL owner files / ADR-012: a draft and a write cannot run in the same batch.
+            raise ModelRetry("Open the unsigned draft by itself and leave the work for signing.")
+        return response
 
 
 class DelegateCapability(Capability[MemoryToolContext]):
