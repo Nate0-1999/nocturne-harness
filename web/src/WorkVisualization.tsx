@@ -7,7 +7,7 @@ import { VisualizationScene } from './VisualizationScene'
 import { agentColor, agentFolder, fillKnownTrees, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
 import { useFarmLayout } from './useFarmLayout'
 import './assets/work-visualization.css'
-import { Button, Select } from './kit'
+import { Button, Segmented, Select } from './kit'
 import { Count, ExactValue, LocalTime, Money } from './ExactValue'
 
 /* eslint-disable react-refresh/only-export-components -- the three modules share this feed hook and its toolbar */
@@ -144,9 +144,11 @@ export function WorkVisualization({ initialView }: { initialView: 'farm' | 'root
   }
   return <section className="work-viz" data-testid={`${initialView}-module`} data-tier={tier} data-view={view}
     data-sheet={new URLSearchParams(globalThis.location.search).has('sheet') || undefined}>
-    <header className="work-viz__header"><div><small>{scope === 'GLOBAL' ? 'All projects' : rack.attunement?.name ?? 'Unattuned'}</small>
-      <h1>{view === 'farm' ? 'The Farm' : 'The Roots'}</h1></div>
-      <nav aria-label="Work visualization"><Button variant="bare" aria-pressed={view === 'farm'} onClick={() => setView('farm')}>Farm</Button><Button variant="bare" aria-pressed={view === 'roots'} onClick={() => setView('roots')}>Roots</Button></nav>
+    <header className="work-viz__header"><small>{scope === 'GLOBAL' ? 'All projects' : rack.attunement?.name ?? 'Unattuned'}</small>
+      <Segmented aria-label="Work visualization">
+        <Button aria-pressed={view === 'farm'} onClick={() => setView('farm')}>Farm</Button>
+        <Button aria-pressed={view === 'roots'} onClick={() => setView('roots')}>Roots</Button>
+      </Segmented>
     </header>
     <VisualizationToolbar data={data} loading={loading} moduleId={initialView} tier={tier} setTier={setTier} />
     {view === 'farm' && <label className="work-viz__project">Look<Select aria-label="Farm look" title="Change the directory layout" value={farmLook}

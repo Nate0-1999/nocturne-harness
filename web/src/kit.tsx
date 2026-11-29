@@ -84,7 +84,7 @@ export function Button({ variant = 'quiet', className, action, iconOnly = false,
     {...rest}
   >
     {action && <ActionIcon action={action} />}
-    {!action && pressed !== undefined && <StateIcon className="kit-icon" aria-hidden="true" focusable="false" />}
+    {!action && pressed !== undefined && <StateIcon className="kit-icon kit-pressed-mark" aria-hidden="true" focusable="false" />}
     {iconOnly ? <span className="visually-hidden">{words}</span> : words}
   </button>
 }
@@ -129,7 +129,18 @@ export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectEl
 
 /** A row of Buttons where one is pressed or selected; the pressed look reads aria-pressed / aria-selected. */
 export function Segmented({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={join('kit-segmented', className)} {...rest} />
+  return <div role="group" className={join('kit-segmented', className)} {...rest} />
+}
+
+export function Switch({ checked, onChange, children }: {
+  checked: boolean; onChange: (next: boolean) => void; children: ReactNode
+}) {
+  return <Button variant="bare" className="kit-switch" type="button" role="switch"
+    aria-checked={checked} onClick={() => onChange(!checked)}>{children}</Button>
+}
+
+export function EmptyLine({ children, ...rest }: HTMLAttributes<HTMLParagraphElement>) {
+  return <p className="kit-empty-line" {...rest}>{children}</p>
 }
 
 export function Toggle({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
@@ -171,7 +182,7 @@ export function ModuleHeader({ title, detail, children, className, ...rest }: Om
   detail?: ReactNode
 }) {
   return <header className={join('kit-module-header', className)} {...rest}>
-    <h2>{title}</h2>
+    {title != null && <h2>{title}</h2>}
     {detail !== undefined && <span className="kit-module-header__detail">{detail}</span>}
     {children !== undefined && <div className="kit-module-header__actions">{children}</div>}
   </header>

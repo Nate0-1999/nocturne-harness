@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JsonValue } from './protocol'
 import type { CountryFilters, CountryRule, ListedModel } from './modelBrowser'
 import { RACK_MANIFESTS, useRackPlugin, useRackSnapshot } from './rack'
-import { Button, Select, TextField } from './kit'
+import { Button, Select, Switch, TextField } from './kit'
 import { formatHumanCount } from './humanNumbers'
 import { failureMessage, serverMessage } from './requestFailure'
 import { attachModelPinHold } from './modelPinHold'
@@ -56,7 +56,9 @@ function CountryControls({ filters, options, models, save }: {
             </Select>
             {rule.countries.map(code => <Button key={code} action="remove" type="button" aria-label={'Remove ' + regions.of(code) + ' from ' + label} onClick={() => update(key, { countries: rule.countries.filter(c => c !== code) })}>{regions.of(code)}</Button>)}
           </div>
-          <label><input type="checkbox" checked={rule.keep_unknown} onChange={e => { void update(key, { keep_unknown: e.target.checked }) }} /> Keep unknown {key === 'maker' ? 'maker' : 'provider'} countries</label>
+          <Switch checked={rule.keep_unknown} onChange={keep_unknown => { void update(key, { keep_unknown }) }}>
+            Keep unknown {key === 'maker' ? 'maker' : 'provider'} countries
+          </Switch>
         </div>
       })}
     </fieldset>
