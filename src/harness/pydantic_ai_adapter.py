@@ -539,8 +539,8 @@ class WorkspaceCapability(Capability[MemoryToolContext]):
 
 
 class SymphonyDraftCapability(Capability[MemoryToolContext]):
-    def __init__(self, open_draft: Callable[[SymphonyDraftPlan], Awaitable[None]]) -> None:
-        self.opened = False
+    def __init__(self, open_draft: Callable[[SymphonyDraftPlan], Awaitable[str | None]]) -> None:
+        self.finished = False
 
         async def open_symphony_draft(plan: SymphonyDraftPlan) -> str:
             """Open an editable plan when the owner asks for a Symphony or for parallel attempts
@@ -548,8 +548,10 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
             conversation for the goal, reason, steps, search marks, charters, measures and limits.
             Leave unspecified details empty and tell the owner which are missing. Never invent a
             measure or budget. The owner edits and signs the plan on the card."""
-            await open_draft(plan)
-            self.opened = True
+            reason = await open_draft(plan)
+            self.finished = True
+            if reason:
+                return f"Draft could not open. The owner was told: {reason}"
             missing = []
             for label, value in (
                 ("goal", plan.objective.strip()),
@@ -586,7 +588,7 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
 
     async def prepare_tools(self, ctx, tool_defs):
         # M8SE walk: the agent wrote the proposed file after opening its unsigned card.
-        return [] if self.opened else tool_defs
+        return [] if self.finished else tool_defs
 
     async def after_model_request(self, ctx, *, request_context, response):
         calls = response.tool_calls

@@ -231,13 +231,21 @@ class SymphonyExperience:
             for stack in self._stacks.values()
         )
 
-    async def open_draft(self, thread_id: str, plan: SymphonyDraftPlan, emit: RunEmitter) -> None:
+    async def open_draft(
+        self, thread_id: str, plan: SymphonyDraftPlan, emit: RunEmitter
+    ) -> str | None:
         if self._execution is not None:
-            self._execution.preflight(thread_id)
+            try:
+                self._execution.preflight(thread_id)
+            except ValueError as exc:
+                reason = str(exc)
+                await emit.text(reason)
+                return reason
         draft_id = self._id_factory()
         async with self._lock:
             self._draft_threads[draft_id] = thread_id
         await emit.event(self._draft_event(draft_id, plan))
+        return None
 
     async def run(
         self,
@@ -273,7 +281,9 @@ class SymphonyExperience:
                     message_history=message_history,
                     emit=emit,
                 )
-            await self.open_draft(thread_id, SymphonyDraftPlan.empty(), emit)
+            reason = await self.open_draft(thread_id, SymphonyDraftPlan.empty(), emit)
+            if reason is not None:
+                return self._local_outcome(message_history, reason)
             text = "The Symphony draft is open for your review."
             await emit.text(text)
             return self._local_outcome(message_history, text)

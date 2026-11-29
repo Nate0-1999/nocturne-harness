@@ -198,7 +198,7 @@ class _Emitter(RunEmitter):
         await self._loop._emit_event(self._thread_id, self._active, value)
 
     @property
-    def open_symphony_draft(self) -> Callable[[SymphonyDraftPlan], Awaitable[None]] | None:
+    def open_symphony_draft(self) -> Callable[[SymphonyDraftPlan], Awaitable[str | None]] | None:
         experience = self._loop._symphony_experience
         return partial(experience.open_draft, self._thread_id, emit=self) if experience else None
 

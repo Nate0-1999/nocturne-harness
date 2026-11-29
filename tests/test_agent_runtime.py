@@ -416,7 +416,7 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         names = {tool.name for tool in info.function_tools}
         if calls == 1:
             assert ("open_symphony_draft" in names) == (action != "tools off")
-        elif action == "request":
+        elif action in ("request", "dirty folder"):
             assert not names
         assert not any("launch" in name or "sign" in name for name in names)
         if action in ("mention", "tools off") or calls > 1:
@@ -454,10 +454,9 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         thread_id=str(THREAD_UUID), prompt=prompt, message_history=(), emit=emitter
     )
     if action == "dirty folder":
-        assert "uncommitted changes" in (outcome.error_message or "")
+        assert any("uncommitted changes" in line for line in emitter.texts)
         assert (root / "unsaved.txt").read_text() == "keep my edit"
-    else:
-        assert outcome.stop_reason is StopReason.END_TURN
+    assert outcome.stop_reason is StopReason.END_TURN
     drafts = [
         event for event in emitter.events if event.get("event_kind") == "symphony_deliberation"
     ]
