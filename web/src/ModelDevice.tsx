@@ -294,7 +294,9 @@ export function ModelDevice() {
 
   useEffect(() => {
     const initial = globalThis.setTimeout(() => { void load() }, 0)
-    const unsubscribe = events.subscribe(() => { void load() })
+    const unsubscribe = events.subscribe(({ envelope }) => {
+      if (envelope.type !== 'parameter.refused') void load()
+    })
     return () => {
       globalThis.clearTimeout(initial)
       unsubscribe()
@@ -333,7 +335,10 @@ export function ModelDevice() {
     await load(asOf)
   }
 
-  const editable = scope === 'ATTUNED' && historyIndex === (live?.changes.length ?? 0)
+  const busy = threadId !== null && Boolean(snapshot.threads[threadId]?.activeRun)
+  const editable = scope === 'ATTUNED' && !busy && historyIndex === (live?.changes.length ?? 0)
+  const deviceStatus = scope === 'GLOBAL' ? 'Provider defaults · read only'
+    : busy ? 'Wait for the answer to finish.' : status
   const descriptors = useMemo(
     () => view?.descriptors ?? live?.descriptors ?? [],
     [live?.descriptors, view?.descriptors],
@@ -457,7 +462,7 @@ export function ModelDevice() {
           </Button>
         )}
         {!subscription && resolved !== null && browser !== null && <details><summary>Model details</summary><p className="model-summary" data-testid="model-summary">{summary}</p></details>}
-        {(resolved !== null || !browser?.unavailable) && <small>{scope === 'GLOBAL' ? 'Provider defaults · read only' : status}</small>}
+        {(resolved !== null || !browser?.unavailable || busy || (status !== 'Ready' && status !== 'Live')) && <small>{deviceStatus}</small>}
       </div>
 
       {browser && <section className="model-bans" aria-label="Banned models and makers">

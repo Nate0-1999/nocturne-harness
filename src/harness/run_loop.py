@@ -50,6 +50,7 @@ from harness.envelope import (
     UsagePayload,
 )
 from harness.model_policy import (
+    MissingModelContext,
     ModelCatalogUnavailable,
     NamedModelResolutionError,
     ThreadModelResolution,
@@ -307,7 +308,10 @@ class RunLoop:
                         reason="busy",
                     )
                     # WALL money / ADR-023: resolve controls and preserve the running model.
-                    raise ParameterWriteViolation("busy")
+                    raise ParameterWriteViolation(
+                        "busy",
+                        public_message="Wait for the answer to finish.",
+                    )
 
             resolution = await self._resolution_for_thread(thread_id)
             if resolution is None:
@@ -347,8 +351,13 @@ class RunLoop:
                         parameter_id=parameter_id,
                         reason="invalid",
                     )
+                    guidance = (
+                        str(exc)
+                        if isinstance(exc, MissingModelContext)
+                        else "This model is unavailable here. Choose another model."
+                    )
                     # WALL money / ADR-023: resolve controls and preserve the running model.
-                    raise ParameterWriteViolation("invalid") from exc
+                    raise ParameterWriteViolation("invalid", public_message=guidance) from exc
 
             async with self._lock:
                 state = self._state_for_locked(thread_id)

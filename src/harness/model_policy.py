@@ -38,6 +38,15 @@ from spine.model_policy import (  # noqa: F401
 from harness.spine_client import SpineClient, SpineClientError
 
 
+class MissingModelContext(NamedModelResolutionError):
+    """The selected subscription model has no known context window."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The tool did not report a context size for this model. Choose another model."
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class StandardConfiguration:
     """FL-202 / FL-154: one token-cost policy and the model it selects from this snapshot."""

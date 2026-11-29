@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import httpx
 import pytest
 from pydantic_ai.messages import BinaryContent
 
 from harness.checkpoints import WorkspaceCheckpoints
+from harness.daemon import create_app
 from harness.envelope import (
     Envelope,
     EnvelopeFactory,
@@ -28,6 +30,7 @@ from harness.envelope import (
     WrongResolution,
 )
 from harness.model_policy import (
+    MissingModelContext,
     ModelCatalogUnavailable,
     ModelPolicyResolver,
     NamedModelResolutionError,
@@ -3013,6 +3016,43 @@ async def test_missing_model_resolution_cannot_apply_a_paid_parameter() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error, reason",
+    [
+        (
+            MissingModelContext(),
+            "The tool did not report a context size for this model. Choose another model.",
+        ),
+        (
+            NamedModelResolutionError("private catalog detail"),
+            "This model is unavailable here. Choose another model.",
+        ),
+    ],
+)
+async def test_unresolvable_model_choice_returns_the_reason_to_the_device(error, reason) -> None:
+    """A-112: a refused model selection must tell the person why and what to choose next."""
+    target = f"subscription:codex/account/{ulid(2)}"
+    current = ThreadModelResolution(model="openrouter:fixture", context_tokens=100, policy="elbow")
+    resolver = RecordingResolver({"thread": current}, {target: error})
+    loop = RunLoop(NeverStartsRunner(), factory(Ids()), model_resolver=resolver)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(run_loop=loop)), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/v1/rack/parameters",
+            json=dict(
+                module_id="model_device",
+                thread_id="thread",
+                parameter_id="model.slug",
+                value=target,
+            ),
+        )
+    assert response.status_code == 422
+    assert response.json()["detail"] == reason
+    await loop.close()
+
+
+@pytest.mark.asyncio
 async def test_refused_named_model_and_legacy_root_preserve_prior_authority(tmp_path: Path) -> None:
     """ADR-023 quotes 'invalid'; A-063 quotes 'thread project context is already fixed'. A
     rejected model and a legacy absolute project must retain their original authority.
@@ -3100,6 +3140,20 @@ async def test_busy_parameter_write_keeps_running_model_unchanged() -> None:
             parameter_id="model.temperature",
             value=0.5,
         )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(run_loop=loop)), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/v1/rack/parameters",
+            json={
+                "module_id": "model_device",
+                "thread_id": "thread",
+                "parameter_id": "model.temperature",
+                "value": 0.5,
+            },
+        )
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Wait for the answer to finish."
     assert loop._threads["thread"].model_resolution == resolution
     control.release.set()
     await _wait_for_done_count(sink, 1)

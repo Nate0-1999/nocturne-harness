@@ -682,7 +682,7 @@ def create_app(
                 code = status.HTTP_403_FORBIDDEN
             raise HTTPException(
                 status_code=code,
-                detail=f"Parameter write refused: {exc.reason}.",
+                detail=exc.public_message or f"Parameter write refused: {exc.reason}.",
             ) from None
 
     @app.post("/v1/rack/attunement-picks", response_model=Envelope)

@@ -201,9 +201,15 @@ class ParameterRegistry:
 class ParameterWriteViolation(ValueError):
     """One stable, journalable registry refusal reason."""
 
-    def __init__(self, reason: Literal["unknown", "unbound", "law_bound", "invalid", "busy"]):
+    def __init__(
+        self,
+        reason: Literal["unknown", "unbound", "law_bound", "invalid", "busy"],
+        *,
+        public_message: str | None = None,
+    ):
         super().__init__(reason)
         self.reason = reason
+        self.public_message = public_message
 
 
 def _validate_value(descriptor: ParameterDescriptor, value: object) -> ParameterValue:

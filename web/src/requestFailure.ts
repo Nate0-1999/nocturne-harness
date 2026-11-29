@@ -60,6 +60,7 @@ const PUBLIC_MESSAGES = new Set([
   'The Palace is still busy. Try again shortly.',
   'The parameter registry is unavailable.',
   'The scheduled occurrence changed.',
+  'The tool did not report a context size for this model. Choose another model.',
   'The turn received invalid data. See the daemon log for details.',
   'The workflow changed. Refresh before saving.',
   'This Palace has no OpenRouter key to reconcile against.',
@@ -67,6 +68,7 @@ const PUBLIC_MESSAGES = new Set([
   'This job is not running here.',
   'This memory changed while you were editing it. Review the latest version and try again.',
   'This memory is not deleted. Refresh and try again.',
+  'This model is unavailable here. Choose another model.',
   'This active memory is no longer available. Refresh and try again.',
   'This attempt has already returned; the judges are reviewing it.',
   'This occurrence was already started.',
@@ -78,6 +80,7 @@ const PUBLIC_MESSAGES = new Set([
   'Tie target does not match its source.',
   'Tie winner is not one of the tied sources.',
   'Worker context is not available.',
+  'Wait for the answer to finish.',
   'Workflow is already running or changed. Refresh it.',
   'Workflow not found.',
 ])

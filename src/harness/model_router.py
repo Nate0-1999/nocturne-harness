@@ -24,6 +24,7 @@ from pydantic_ai.settings import ModelSettings
 
 from harness.config import HarnessSettings
 from harness.model_policy import (
+    MissingModelContext,
     ModelCatalog,
     ModelCatalogLoader,
     ModelCatalogUnavailable,
@@ -436,9 +437,7 @@ class CompletionRouter:
             raise NamedModelResolutionError(str(exc)) from None
         window = window or self.settings.model_context_tokens
         if not window:
-            raise NamedModelResolutionError(
-                "The tool did not report a context size for this model. Choose another model."
-            )
+            raise MissingModelContext()
         levels = (offered.get("thinking") or {}).get("levels", [])
         return ModelRoute(key, window, effort_levels=tuple(levels)), datetime.now(UTC)
 
