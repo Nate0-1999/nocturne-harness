@@ -874,6 +874,16 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   }
 
   const toolbarInert = openGate !== null || dismissibleOverlay !== null
+  const recall = !sheetMode && offscreenModules.length > 0 && (
+    <nav className="stage-recall" aria-label="Off-screen modules" inert={toolbarInert || undefined}>
+      <span>Off-screen</span>
+      {offscreenModules.map((module) => (
+        <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
+          {RACK_MANIFESTS[module.module_id].name}
+        </Button>
+      ))}
+    </nav>
+  )
   const runningProfiles = <ProfileRunList runs={snapshot.profileRuns} current={snapshot.selectedThreadId}
     onOpen={(id) => rackSelectionSurface.select({ kind: 'profile_run', id })} />
   return (
@@ -1147,17 +1157,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             )
           })}
         </div>
+        {phoneStage && recall}
       </div>
-      {!sheetMode && offscreenModules.length > 0 && (
-        <nav className="stage-recall" aria-label="Off-screen modules" inert={openGate !== null || dismissibleOverlay !== null || undefined}>
-          <span>Off-screen</span>
-          {offscreenModules.map((module) => (
-            <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
-              {RACK_MANIFESTS[module.module_id].name}
-            </Button>
-          ))}
-        </nav>
-      )}
+      {!phoneStage && recall}
 
       <div className="rack-stage-strip" data-rack-module="spend_strip" data-open={spendStripOpen || undefined}>
         <Button action={spendStripOpen ? 'collapse' : 'expand'} iconOnly variant="bare"
