@@ -21,6 +21,7 @@ import { color as tslColor, normalView, pass, positionViewDirection, uniform } f
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, PostProcessing, WebGPURenderer } from 'three/webgpu'
 import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
+import { Count, ExactValue, LocalTime } from './ExactValue'
 import { MemoryTrace, SelectedMemoryPanel } from './MemoryPanel'
 import { Button, Select } from './kit'
 import {
@@ -195,11 +196,11 @@ export function PalaceNebula() {
         onSelect={(id) => selection.select({ kind: 'memory', id, as_of: selected?.as_of ?? null })}
       />}
       <div className="palace-nebula__readouts" aria-label="Attuned Palace readouts">
-        <article><span>Constellation</span><strong>{bodies.length} bodies</strong><small>{filaments.length} real filaments</small></article>
-        <article><span>Memory current</span><strong>{memoryEvents.length} events</strong><small>{latestEvent === undefined ? 'Save or edit a memory to record an event.' : `${latestEvent.event_class} · ${latestEvent.memory_label}`}</small></article>
+        <article><span>Constellation</span><strong><Count value={bodies.length} /> bodies</strong><small>{filaments.length} real filaments</small></article>
+        <article><span>Memory current</span><strong><Count value={memoryEvents.length} /> events</strong><small>{latestEvent === undefined ? 'Save or edit a memory to record an event.' : `${latestEvent.event_class} · ${latestEvent.memory_label}`}</small></article>
         <article><span>Creature</span><strong>{families.length} families</strong><small>{splitCount} splits · {mergeCount} merges</small></article>
         <article aria-label="Curator progress"><span>Curator progress</span><strong>{ghosts.length} targets</strong><small>{curatorProgress ? `${curatorProgress.phase} · ${new Date(curatorProgress.ts).toLocaleTimeString()}` : 'A curator pass records its progress here.'}</small></article>
-        {!selected?.as_of && <article><span>Optimization</span><strong>{load.kind === 'ready' ? load.scorer?.active_version ?? 'Unavailable' : 'Waiting'}</strong><small>{learning === undefined ? 'Learning surface unavailable' : `${learning.eligible_dispositions ?? 0} signals · ${(learning.retrain_runs ?? []).length} runs`}</small></article>}
+        {!selected?.as_of && <article><span>Optimization</span><strong>{load.kind === 'ready' ? (load.scorer?.active_version ? <ExactValue raw={load.scorer.active_version}>Current recipe</ExactValue> : 'Unavailable') : 'Waiting'}</strong><small>{learning === undefined ? 'Learning surface unavailable' : `${learning.eligible_dispositions ?? 0} signals · ${(learning.retrain_runs ?? []).length} runs`}</small></article>}
       </div>
       <div className="palace-nebula__event-key" aria-label="Memory event hues">
         {(Object.keys(NEBULA_EVENT_COLORS) as (keyof typeof NEBULA_EVENT_COLORS)[]).map((eventClass) => (
@@ -207,10 +208,8 @@ export function PalaceNebula() {
         ))}
       </div>
       <div className="palace-nebula__telemetry" aria-live="polite">
-        <strong>{fps || '—'} fps</strong>
-        <output aria-label="Rendered triangles">{triangles.toLocaleString()} triangles · {tier}</output>
-        <span>Three r{REVISION} · R3F + TSL · {backend} · {tier}</span>
-        <span>{sceneSnapshot?.as_of ?? 'Reading current reality'}</span>
+        <output aria-label="Rendered triangles"><ExactValue raw={`${fps || '—'} fps · ${triangles} triangles · Three r${REVISION} · R3F + TSL · ${backend} · ${tier}`}>{tier} detail</ExactValue></output>
+        <span>{sceneSnapshot?.as_of ? <LocalTime value={sceneSnapshot.as_of} /> : 'Reading current reality'}</span>
       </div>
       {/* The live reading's notices belong to the present; a scrubbed moment draws its recording. */}
       {!selected?.as_of && load.kind === 'loading' && <p role="status" className="palace-nebula__notice">Reading Palace reality…</p>}

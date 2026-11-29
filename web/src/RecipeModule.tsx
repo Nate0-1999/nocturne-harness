@@ -10,6 +10,7 @@ import {
 import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
 import './assets/recipe.css'
 import { Button } from './kit'
+import { ExactValue } from './ExactValue'
 
 const POLL_INTERVAL_MS = 2_000
 
@@ -201,7 +202,7 @@ export function RecipeModule() {
                 }}
               >
                 <span>Served</span>
-                <strong>{snapshot.packet_id ?? 'Current milestone'}</strong>
+                <strong>{snapshot.packet_id ? <ExactValue raw={snapshot.packet_id}>Milestone {snapshot.packet_id.slice(-4)}</ExactValue> : 'Current milestone'}</strong>
                 <small>{milestoneCopy(completion.milestone_state)}</small>
               </div>
             </div>
@@ -209,7 +210,7 @@ export function RecipeModule() {
           <aside className="recipe-inspector" aria-live="polite">
             {selected === null ? (
               <>
-                <strong>{snapshot.packet_id ?? 'Current recipe'}</strong>
+                <strong>{snapshot.packet_id ? <ExactValue raw={snapshot.packet_id}>Recipe {snapshot.packet_id.slice(-4)}</ExactValue> : 'Current recipe'}</strong>
                 <p>Select a step to see why it exists.</p>
                 {snapshot.bead_id !== null && <small>{snapshot.bead_id}</small>}
               </>

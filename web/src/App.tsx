@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { AssistantMarkdown } from './AssistantMarkdown'
+import { Count, ExactValue } from './ExactValue'
 import { ReplyReader } from './ReplyReader'
 import { failureMessage, RequestFailure, serverMessage } from './requestFailure'
 import { OutLoud } from './OutLoud'
@@ -2766,11 +2767,11 @@ function ChatModule() {
               data-testid="usage"
               data-tooltip-detail={requestLimit === null ? undefined : `Each turn stops after ${requestLimit} model requests; send "continue" to keep going.`}
             >
-              {selectedThread.usage.requests}{requestLimit === null ? '' : ` / ${requestLimit}`} req · {selectedThread.usage.input_tokens} in ·{' '}
-              {selectedThread.usage.output_tokens} out
+              {selectedThread.usage.requests}{requestLimit === null ? '' : ` / ${requestLimit}`} req · <Count value={selectedThread.usage.input_tokens} /> in ·{' '}
+              <Count value={selectedThread.usage.output_tokens} /> out
             </span>
           )}
-          {selectedThreadId !== null && <span>{shortId(selectedThreadId)}</span>}
+          {selectedThreadId !== null && <ExactValue raw={selectedThreadId}>{shortId(selectedThreadId)}</ExactValue>}
         </div>
         <div className="chat-header__context">
           {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (

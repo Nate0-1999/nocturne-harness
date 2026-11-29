@@ -20,6 +20,7 @@ import type {
 import { useContributionMap, useScorerAuditionMap } from './ContributionBars'
 import { MemoryCard, Provenance } from './MemoryCard'
 import { formatHumanScore } from './humanNumbers.ts'
+import { ExactValue, LocalTime } from './ExactValue'
 import { Button, Confirm, TextArea } from './kit'
 import { failureMessage, serverMessage } from './requestFailure'
 import { useRackPlugin, useRackSnapshot } from './rack'
@@ -413,13 +414,13 @@ export function MemoryGate({
               Stage <code>{gate.stage.replace('_', ' ')}</code>
             </span>
             <span>
-              Injection <code>{gate.injection_id}</code>
+              Injection <ExactValue raw={gate.injection_id}>Review {gate.injection_id.slice(-4)}</ExactValue>
             </span>
             <span>
-              Retrieval recipe <code>{gate.scorer_version}</code>
+              Retrieval recipe <ExactValue raw={gate.scorer_version}>View recipe</ExactValue>
             </span>
             <span>
-              Snapshot <time dateTime={gate.snapshot_ts}>{gate.snapshot_ts}</time>
+              Snapshot <LocalTime value={gate.snapshot_ts} />
             </span>
           </div>
         </header>

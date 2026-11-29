@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CatmullRomCurve3, Color, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { DetailTier, Point3 } from './visualization'
+import { ExactValue } from './ExactValue'
 
 export function CameraControls({ distance, width = 0 }: { distance: number; width?: number }) {
   const { camera, gl, invalidate, size } = useThree()
@@ -42,7 +43,7 @@ export function VisualizationScene({ children, tier, distance = 24, width = 0, l
     {children}
     <CameraControls distance={distance} width={width} />
     <SceneStatistics report={setTriangles} />
-  </Canvas><output className="work-viz__primitives" aria-label="Rendered triangles">{triangles.toLocaleString()} triangles · {tier}</output></>
+  </Canvas><output className="work-viz__primitives" aria-label="Rendered triangles"><ExactValue raw={`${triangles} triangles · ${tier}`}>{tier} detail</ExactValue></output></>
 }
 
 export function SceneStatistics({ report }: { report: (triangles: number) => void }) {

@@ -32,8 +32,9 @@ const score = new Intl.NumberFormat(undefined, {
 })
 
 /** PLAN M2ST3 HUMAN NUMBERS is presentation-only; source decimals remain untouched. */
-export function formatHumanUsd(value: string): string {
-  const numeric = decimal(value, 'Money')
+export function formatHumanUsd(value: string | number): string {
+  const numeric = typeof value === 'number' ? finite(value, 'Money') : decimal(value, 'Money')
+  if (numeric !== 0 && Math.abs(numeric) < 0.001) return numeric < 0 ? '>-$0.001' : '<$0.001'
   return Math.abs(numeric) > 0 && Math.abs(numeric) < 0.01
     ? subCentMoney.format(numeric)
     : moneyToCents.format(numeric)
@@ -50,8 +51,13 @@ export function formatHumanQuantity(value: string | number): string {
 }
 
 /** SPEC P2.2 keeps token scale glanceable in Context Bars. */
-export function formatHumanCount(value: number): string {
+export function formatHumanCount(value: string | number): string {
   return compactQuantity.format(finite(value, 'Count'))
+}
+
+const localTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+export function formatLocalTime(value: string): string {
+  return localTime.format(new Date(value))
 }
 
 /** F044 keeps ordinary score readouts compact while exact decimals stay upstream. */

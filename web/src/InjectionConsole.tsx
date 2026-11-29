@@ -3,6 +3,7 @@ import { serverMessage } from './requestFailure'
 
 import { ContributionBars } from './ContributionBars'
 import { formatHumanPercent, formatHumanScore } from './humanNumbers.ts'
+import { ExactValue } from './ExactValue'
 import { projectName } from './projectPath'
 import { CreationScoreboard, ScoreTerrain, FitProgress, LearningSummary, LearningTimeline, type CreationSummary, type CompactionBacktestResult, type TerrainPoint, type FitPoint } from './LearningTelemetry'
 import {
@@ -485,7 +486,7 @@ export function InjectionConsole() {
       )}
       <div className="console-grid">
         <section>
-          <p className="console-active">Current recipe <strong>{data?.active_version}</strong></p>
+          <p className="console-active">{data ? <ExactValue raw={data.active_version}>Current recipe</ExactValue> : 'Current recipe'}</p>
           {activeConfig && activeAccuracy?.status === 'measured' && <p>
             Current {generationAccuracyCopy(activeAccuracy)} · Previous {previousAccuracy(activeConfig, activeAccuracy) === null ? 'not recorded' : formatHumanPercent(previousAccuracy(activeConfig, activeAccuracy)!)} · same held-out decisions
           </p>}

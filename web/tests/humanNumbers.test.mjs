@@ -14,7 +14,11 @@ import {
 test('formats money, percentages, and quantities for a glanceable instrument', () => {
   assert.equal(formatHumanUsd('1200.000000000000'), '$1,200.00')
   assert.equal(formatHumanUsd('-0.084555772000'), '-$0.08')
-  assert.equal(formatHumanUsd('0.000084555772'), '$0.0000846')
+  assert.equal(formatHumanUsd('0'), '$0.00')
+  assert.equal(formatHumanUsd('0.000084555772'), '<$0.001')
+  assert.equal(formatHumanUsd('-0.000000280000'), '>-$0.001')
+  assert.equal(formatHumanUsd('0.001'), '$0.001')
+  assert.equal(formatHumanUsd('0.004'), '$0.004')
   assert.equal(formatHumanPercent('11.1111111111111111'), '11.1%')
   assert.equal(formatHumanQuantity('12.345678'), '12.3')
   assert.equal(formatHumanCount(12_345), '12.3K')

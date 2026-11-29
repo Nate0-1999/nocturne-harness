@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 
 import { formatHumanPercent } from './humanNumbers'
+import { Money } from './ExactValue'
 import { useRackPlugin } from './rack'
 import { SpendLines } from './SpendHistory'
 import { parseSpendTableSnapshot, spendSeries, type SpendTableSnapshot, type SpendWindow } from './spendTable'
-import { dayDrift, formatDayUsd, parseVitalsSnapshot, type ReconciliationSnapshot } from './vitals'
+import { dayDrift, parseVitalsSnapshot, type ReconciliationSnapshot } from './vitals'
 import './assets/spend-history.css'
 
 /** FL-160: the bottom strip — spend per minute for agents, sub-agents, models, memory curation and total. */
@@ -46,12 +47,12 @@ export function SpendStrip() {
     {snapshot === null
       ? <span>{failed ? 'Spend could not be loaded. Reload to try again.' : 'Reading spend…'}</span>
       : <>
-        <span title="Recorded spend since local midnight.">Today {formatDayUsd(today?.sum ?? 0)}</span>
-        <span title="The last full minute's recorded spend.">Last minute {latest?.cost == null ? '—' : formatDayUsd(latest.cost)}</span>
+        <span title="Recorded spend since local midnight.">Today <Money value={today?.sum ?? 0} /></span>
+        <span title="The last full minute's recorded spend.">Last minute {latest?.cost == null ? '—' : <Money value={latest.cost} />}</span>
       </>}
     {day?.drifting && <span className="spend-strip__drift" role="status" data-testid="spend-drift-banner"
       title="Today's ledger (UTC) against OpenRouter's bill for the key. The key may also pay for other Palaces and apps.">
-      Ledger {formatDayUsd(day.ledger)} vs bill {formatDayUsd(day.broker)} today
+      Ledger <Money value={day.ledger} /> vs bill <Money value={day.broker} /> today
       {day.percent === null ? ' · no bill yet' : ` · ${day.percent > 0 ? '+' : ''}${formatHumanPercent(day.percent)} drift`}
     </span>}
   </>

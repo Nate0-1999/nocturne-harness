@@ -3,6 +3,7 @@ import { useRackPlugin, type RackAction } from './rack'
 import type { JsonValue } from './protocol'
 import './assets/jobs.css'
 import { Button } from './kit'
+import { ExactValue, LocalTime, Money } from './ExactValue'
 import { failureMessage, serverMessage } from './requestFailure'
 
 // A-084: a job saved from a bundle folder carries its digest, tools and key names; allow is what it may cross unattended.
@@ -12,9 +13,9 @@ type Job = { job_id: string; definition: Definition; revision: number; enabled: 
 type Run = { run_id: string; job_id: string; thread_id: string; started_at: string; finished_at: string | null; state: string; verdict: string | null; spend_usd: string; unpriced_lines: number }
 type Snapshot = { jobs: Job[]; runs: Run[]; scheduler_error: string | null }
 type Tier = { error?: string; workflows: Record<string, { digest: string | null; verdict: string; attempted_digest?: string; enabled: boolean; proven?: boolean }> }
-// M4VW: every time in the module reads in UTC, the zone its cron schedules are written in.
-const time = (value: string | null) => value ? `${new Date(value).toLocaleString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} UTC` : '—'
-const spend = (runs: Run[]) => `$${runs.reduce((sum, run) => sum + Number(run.spend_usd), 0).toFixed(5)}${runs.some(run => run.unpriced_lines > 0) ? ' + unpriced' : ''}`
+// Cron expressions keep their authored zone. Run timestamps are local, with the source on hover.
+const time = (value: string | null) => value ? <LocalTime value={value} /> : '—'
+const spend = (runs: Run[]) => <><Money value={runs.length === 1 ? runs[0].spend_usd : runs.reduce((sum, run) => sum + Number(run.spend_usd), 0).toFixed(12)} />{runs.some(run => run.unpriced_lines > 0) && ' + unpriced'}</>
 
 export function JobsModule() {
   const { query, events } = useRackPlugin()
@@ -104,9 +105,9 @@ export function JobsModule() {
     {selectedJob && <aside>
       <header><h2>{selectedJob.definition.name}</h2><Button action={selectedJob.enabled ? "pause" : "run"} type="button" data-tooltip-detail="Pause or resume this job's schedule; Run now still works." disabled={busy} onClick={() => void act({ type: 'jobs.save', job_id: selectedJob.job_id, definition: selectedJob.definition, expected_revision: selectedJob.revision, enabled: !selectedJob.enabled })}>{selectedJob.enabled ? 'Pause schedule' : 'Resume schedule'}</Button></header>
       <p>{selectedJob.definition.prompt}</p>
-      <dl>{Object.entries({ Folder: selectedJob.definition.folder, Model: selectedJob.definition.model_policy, Tools: selectedJob.definition.tools, Memory: selectedJob.definition.memory_scope, 'Run budget': `$${selectedJob.definition.budget_usd}`, 'Exit check': selectedJob.definition.exit_condition, ...(selectedJob.definition.bundle ? { Bundle: selectedJob.definition.bundle.digest, 'Bundle tools': selectedJob.definition.bundle.tools.map(tool => `${tool.name} — ${tool.summary}`).join('; ') || '—', 'Vault keys': selectedJob.definition.bundle.keys.join(', ') || '—' } : {}), ...(selectedJob.definition.allow?.length ? { 'Crosses unattended': selectedJob.definition.allow.join(', ') } : {}) }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <dl>{Object.entries({ Folder: selectedJob.definition.folder, Model: <ExactValue raw={selectedJob.definition.model_policy}>{selectedJob.definition.model_policy.replace(/^pinned:(?:openrouter:)?/u, 'Pinned · ')}</ExactValue>, Tools: selectedJob.definition.tools, Memory: selectedJob.definition.memory_scope, 'Run budget': <Money value={selectedJob.definition.budget_usd} />, 'Exit check': selectedJob.definition.exit_condition, ...(selectedJob.definition.bundle ? { Bundle: selectedJob.definition.bundle.digest, 'Bundle tools': selectedJob.definition.bundle.tools.map(tool => `${tool.name} — ${tool.summary}`).join('; ') || '—', 'Vault keys': selectedJob.definition.bundle.keys.join(', ') || '—' } : {}), ...(selectedJob.definition.allow?.length ? { 'Crosses unattended': selectedJob.definition.allow.join(', ') } : {}) }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <ol className="jobs-timeline" aria-label="Run history">{runs.map(run => <li key={run.run_id} data-state={run.state}>
-        <time>{time(run.started_at)}</time><strong>{run.state}</strong><span>{spend([run])}</span><p>{run.verdict ?? 'In progress'}</p>
+        {time(run.started_at)}<strong>{run.state}</strong><span>{spend([run])}</span><p>{run.verdict ?? 'In progress'}</p>
         <Button action="thread" iconOnly type="button" data-tooltip-detail="Open the conversation this run wrote." onClick={() => void act({ type: 'thread.select', thread_id: run.thread_id })} />
         {['running', 'waiting'].includes(run.state) && <Button action="stop" iconOnly variant="danger" type="button" data-tooltip-detail="Stop this run now; its work so far is kept." disabled={busy} onClick={() => void act({ type: 'jobs.stop', run_id: run.run_id })}>Stop run</Button>}
       </li>)}</ol>
