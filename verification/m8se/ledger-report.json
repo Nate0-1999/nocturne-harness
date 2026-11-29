@@ -452,7 +452,9 @@
     "harness/verification/m8se/FL-215.png": "M8SE verification evidence, executable walk or coverage declaration.",
     "harness/verification/m8se/FL-209.png": "M8SE verification evidence, executable walk or coverage declaration.",
     "harness/verification/m8se/FL-192.png": "M8SE verification evidence, executable walk or coverage declaration.",
-    "harness/verification/m8se/FL-111.png": "M8SE verification evidence, executable walk or coverage declaration."
+    "harness/verification/m8se/FL-111.png": "M8SE verification evidence, executable walk or coverage declaration.",
+    "harness/web/dist/assets/index-DqWdns2J.js": "Intermediate web asset from the combined parent build, superseded by the M8SE production build.",
+    "harness/web/dist/assets/index-sYNBmqPD.css": "Intermediate web asset from the combined parent build, superseded by the M8SE production build."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
