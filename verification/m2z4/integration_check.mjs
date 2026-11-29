@@ -83,7 +83,7 @@ try {
   const header = page.frameLocator('iframe[title="Nocturne Header"]')
   await header.getByRole('button', { name: 'Injection', exact: true }).click()
   const consoleFrame = page.frameLocator('iframe[title="Injection Console"]')
-  await consoleFrame.getByRole('heading', { name: 'Injection Console', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Injection Console', exact: true }).waitFor()
   const current = consoleFrame.getByRole('button', { name: 'Current', exact: true })
   await current.click()
   await waitForLocatorAttribute(current, 'aria-pressed', 'true')

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JsonValue } from './protocol'
 import type { CountryFilters, CountryRule, ListedModel } from './modelBrowser'
 import { RACK_MANIFESTS, useRackPlugin, useRackSnapshot } from './rack'
-import { Button, Select, Switch, TextField } from './kit'
+import { Button, Segmented, Select, Switch, TextField } from './kit'
 import { formatHumanCount } from './humanNumbers'
 import { failureMessage, serverMessage } from './requestFailure'
 import { attachModelPinHold } from './modelPinHold'
@@ -566,6 +566,7 @@ export function ModelDevice() {
         <StrategyRail className="model-configs" aria-label="Strategies">
           {subscription && <summary title="Show broker strategies">Broker strategies</summary>}
           <div className="model-row--head" aria-hidden="true"><span>Strategy</span><span>Picks now</span></div>
+          <Segmented className="model-configs__choices" aria-label="Model strategy">
           {browser.configurations.map((configuration) => {
             const entry = browser.models.find((item) => item.model === configuration.model)
             return (
@@ -591,6 +592,7 @@ export function ModelDevice() {
               </Button>
             )
           })}
+          </Segmented>
           {browser.local !== undefined && (
             <Button
               variant="bare"

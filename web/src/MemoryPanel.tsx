@@ -330,7 +330,7 @@ export function MemoryPanel({
           <span>{activeCount === 1 ? ' active unit' : ' active units'}</span>
           {panel.items.length > activeCount && <span> · {panel.items.length - activeCount} retained in context</span>}
         </p>
-        <Button action="refresh"
+        <Button action="refresh" className="kit-button--compact"
           type="button"
           data-testid="memory-refresh"
           data-tooltip-detail="Read this thread's memories again."

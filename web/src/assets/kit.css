@@ -296,7 +296,7 @@ label:has(> .kit-select-wrap, > .kit-field),
   display: inline-flex;
 }
 
-.kit-segmented > button {
+.kit-segmented:not(.model-configs__choices) > button {
   color: var(--muted);
   font: var(--text-sm) var(--data-font);
   text-transform: uppercase;
@@ -336,6 +336,19 @@ label:has(> .kit-select-wrap, > .kit-field),
 .kit-switch[aria-checked="true"]::before {
   --kit-edge: var(--accent);
   --kit-fill: var(--accent);
+}
+
+.kit-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.kit-button--compact {
+  padding-inline: var(--space-2);
+}
+
+@media (pointer: fine) {
+  .kit-button--compact { min-height: 1.75rem; }
 }
 
 :is(.work-viz__scrub, .model-device__history) input[type="range"] {

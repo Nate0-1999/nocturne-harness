@@ -499,6 +499,11 @@
   display: none;
 }
 
+.rack-remote--memory:not([data-drawer-open]) .memory-panel__header,
+.rack-remote--threads:not([data-drawer-open]) .thread-rail__header {
+  display: none;
+}
+
 .rack-module__drag > .rack-module__attunement {
   overflow: hidden;
   margin-left: auto;
@@ -1148,6 +1153,8 @@ button.rack-module__resize-handle--nw {
   grid-template-columns: 1fr;
   margin: 0;
 }
+
+.model-configs__choices { display: grid; }
 
 .model-configs > .model-row--head {
   grid-template-columns: 1fr auto;

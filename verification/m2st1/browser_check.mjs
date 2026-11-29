@@ -43,6 +43,7 @@ try {
   const modes = page.getByRole('group', { name: 'Conversation mode' }).first()
   assertJsonEqual(await modes.getByRole('button').allTextContents(), ['Focused', 'Deck'])
   assertJsonEqual(await modes.getByRole('button', { pressed: true }).count(), 1)
+  assertJsonEqual(await modes.locator('svg.lucide-square:visible, svg.lucide-square-check:visible').count(), 0)
 
   const factoryModules = await mountedModules(page)
   assertJsonEqual(factoryModules, [
