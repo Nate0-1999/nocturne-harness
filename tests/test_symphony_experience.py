@@ -25,6 +25,7 @@ from harness.model_policy import ThreadModelResolution
 from harness.run_loop import RunLoop
 from harness.run_protocol import RunEmitter, TurnOutcome
 from harness.symphony_experience import SymphonyExperience
+from harness.transcript import TranscriptJournal
 
 
 @dataclass
@@ -333,6 +334,39 @@ async def test_a_restart_reshows_every_symphony_and_stops_the_interrupted_one() 
     kept = await again.read(symphony_id)
     assert finished["event_kind"] == "symphony_result"
     assert kept is not None and kept.state == "completed"
+
+
+@pytest.mark.parametrize("state", ["completed", "blocked", "running", None])
+def test_cold_recipe_reads_its_conversation_without_a_turn(tmp_path, state) -> None:
+    """M8RC / SD-139: reopening a journal must retain the plan without reviving a worker."""
+    thread = "recipe-thread"
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    original = SymphonyExperience(id_factory=ids())
+    stack = original._new_stack(thread, launch("00000000000000000000000001"))
+    event = original._state_event(stack.model_copy(update={"state": state})) if state else None
+    journal.append_message(
+        thread,
+        {
+            "message_id": "reply",
+            "role": "assistant",
+            "content": "",
+            "events": [event] if event else [],
+        },
+        parent_id=None,
+    )
+    loop = RunLoop(ForbiddenRunner(), EnvelopeFactory("test"), transcript_journal=journal)
+    reopened = SymphonyExperience(id_factory=ids())
+    reopened.bind(None, loop.publish_symphony_state, stack_events=loop.symphony_stack_events)
+
+    recipe = reopened.recipe_snapshot(thread)
+    if state is None:
+        assert recipe.packet_id is None and recipe.nodes == ()
+    else:
+        assert recipe.packet_id == stack.symphony_id
+        assert {node.state.value for node in recipe.nodes} == {
+            "passed" if state == "completed" else "blocked"
+        }
+    assert reopened.recipe_snapshot("another-thread").nodes == ()
 
 
 @pytest.mark.asyncio

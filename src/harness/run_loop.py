@@ -2185,9 +2185,14 @@ class RunLoop:
                         completed.add(launch["draft_id"])
         return tuple(draft_id for draft_id in opened if draft_id not in completed)
 
-    def symphony_stack_events(self) -> tuple[Mapping[str, object], ...]:
-        """F135 (M3EX-13): every thread's latest Symphony rows, for a restart."""
+    def symphony_stack_events(
+        self, thread_id: str | None = None
+    ) -> tuple[Mapping[str, object], ...]:
+        """Read the latest Symphony rows from the journal-backed conversation history."""
 
+        if thread_id is not None:
+            state = self._threads.get(thread_id)
+            return self._symphony_stack_events(state.messages) if state is not None else ()
         return tuple(
             event
             for state in self._threads.values()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -96,6 +96,7 @@ class SymphonyExperience:
         self._recipe_revision = 0
         self._execution = None
         self._publisher = None
+        self._stack_events = None
         self._tasks: dict[str, asyncio.Task] = {}
         self._recipe_source_digest: str | None = None
         self._recipe_snapshot = RecipeGraphSnapshot(
@@ -108,10 +109,11 @@ class SymphonyExperience:
             ready_node_ids=(),
         )
 
-    def bind(self, execution, publisher) -> None:
+    def bind(self, execution, publisher, *, stack_events=None) -> None:
         """Use the daemon's workspace authority and journal for independent stacks."""
         self._execution = execution
         self._publisher = publisher
+        self._stack_events = stack_events
 
     async def restore(self, events: Sequence[Mapping[str, object]]) -> None:
         """F135 (M3EX-13): a restart re-shows every Symphony from its journaled rows; one that
@@ -331,6 +333,12 @@ class SymphonyExperience:
         if thread_id is None:
             return self._recipe_snapshot
         stacks = [stack for stack in self._stacks.values() if stack.thread_id == thread_id]
+        if not stacks and self._stack_events is not None:
+            stacks = [
+                stack.model_copy(update={"state": "blocked"}) if stack.state == "running" else stack
+                for stack in self._recorded_stacks(self._stack_events(thread_id))
+                if stack.thread_id == thread_id
+            ]
         if stacks:
             return snapshot_from_symphony_stack(
                 max(stacks, key=lambda stack: stack.symphony_id).model_dump(mode="python"),
@@ -618,17 +626,21 @@ class SymphonyExperience:
             raise ValueError("attempt does not belong to the Symphony")
         return tuple(attempts)
 
-    def _hydrate(self, events: Sequence[Mapping[str, object]]) -> None:
-        live_ids = set(self._tasks)
+    @staticmethod
+    def _recorded_stacks(events: Sequence[Mapping[str, object]]) -> Iterator[SymphonyStackRecord]:
         for event in events:
             if event.get("event_kind") not in {"symphony_state", "symphony_result"}:
                 continue
             try:
-                stack = SymphonyStackRecord.model_validate(
+                yield SymphonyStackRecord.model_validate(
                     {key: value for key, value in event.items() if key != "event_kind"}
                 )
             except ValueError:
                 continue
+
+    def _hydrate(self, events: Sequence[Mapping[str, object]]) -> None:
+        live_ids = set(self._tasks)
+        for stack in self._recorded_stacks(events):
             if stack.symphony_id in live_ids:
                 continue
             current = self._stacks.get(stack.symphony_id)
