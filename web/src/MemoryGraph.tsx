@@ -36,12 +36,13 @@ export function MemoryGraph() {
   const requestIsQueryable = memoryGraphRequestIsQueryable(scope, threadId)
   const snapshot = memoryGraphSnapshotForRequest(loadedSnapshot, requestKey)
   const visibleFailure = failure?.requestKey === requestKey ? failure.message : null
-  const [aspect, setAspect] = useState(2)
+  const [canvas, setCanvas] = useState({ width: 2, height: 1 })
+  const aspect = canvas.width / canvas.height
   const measure = useCallback((element: HTMLDivElement | null) => {
     if (element === null) return
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
-      if (width > 0 && height > 0) setAspect(width / height)
+      if (width > 0 && height > 0) setCanvas({ width, height })
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -121,6 +122,9 @@ export function MemoryGraph() {
   })).map((label) => [label.id, label]))
   const viewWidth = 10 + columns * 18
   const viewHeight = 18 + Math.ceil(drawn.length / columns) * 25
+  // SVG font sizes are in viewBox units. Keep labels legible at the phone frame’s actual scale.
+  const scale = Math.min(canvas.width / viewWidth, canvas.height / viewHeight)
+  const phoneLabel = rack.phoneStage ? { fontSize: Math.max(2.1, 11 / scale) } : undefined
   return <section className="instrument instrument--graph">
     <header><h1>Memory Graph</h1></header>
     <label className="graph-search">Find a memory by name
@@ -140,7 +144,7 @@ export function MemoryGraph() {
             {node.memory.pin && <circle className="graph-pin" cx={p.x} cy={p.y} r={r + 2} />}
             <circle cx={p.x} cy={p.y} r={r} data-kind={node.memory.kind} />
           </g>
-          <text className="graph-node-label" x={label?.x ?? p.x} y={label?.y ?? p.y} data-priority={label?.priority} visibility={label === undefined ? 'hidden' : undefined}>{label?.text ?? ''}</text>
+          <text className="graph-node-label" style={phoneLabel} x={label?.x ?? p.x} y={label?.y ?? p.y} data-priority={label?.priority} visibility={label === undefined ? 'hidden' : undefined}>{label?.text ?? ''}</text>
         </g>})}
       </svg></div>
       <aside>{selected === null ? <p>Select a node to inspect its complete memory.</p> : <>

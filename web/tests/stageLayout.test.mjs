@@ -86,7 +86,7 @@ test('whole-stage fit and off-screen classification use the same camera geometry
   assert.equal(moduleIsOffscreen(module, fitted, 1280, 720), false)
 })
 
-/** SD-133 / M8LP: every Library frame fits a phone at native scale without moving the saved module's centre. */
+/** F055, SD-133 and M8LP: every Library frame fits a phone at native scale without moving the saved module's centre. */
 test('every phone frame fits the viewport and the camera recalls its centre', () => {
   const modules = cloneFactoryStageLayout().layers.flatMap(layer => [...layer.modules, ...layer.removed_modules])
   for (const width of [320, 390, 480]) {
