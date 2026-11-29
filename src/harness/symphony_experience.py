@@ -271,7 +271,7 @@ class SymphonyExperience:
                     message_history=message_history,
                     emit=emit,
                 )
-            await self.open_draft(thread_id, SymphonyDraftPlan(), emit)
+            await self.open_draft(thread_id, SymphonyDraftPlan.empty(), emit)
             text = "The Symphony draft is open for your review."
             await emit.text(text)
             return self._local_outcome(message_history, text)

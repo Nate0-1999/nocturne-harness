@@ -165,8 +165,11 @@ class SymphonyDraftStep(BaseModel, extra="forbid"):
 
 
 class SymphonyDraftCharter(BaseModel, extra="forbid"):
-    rubric: tuple[str, ...] = ()
-    evidence_requirements: tuple[str, ...] = ()
+    rubric: tuple[str, ...]
+    evidence_requirements: tuple[str, ...] = Field(
+        description="What this judge should inspect, such as the requested file, diff or result. "
+        "Use an empty list if the conversation supplies no evidence requirement."
+    )
 
 
 class SymphonyDraftLimits(BaseModel, extra="forbid"):
@@ -184,11 +187,16 @@ class SymphonyDraftPlan(BaseModel, extra="forbid"):
     objective: str = ""
     motivation: str = ""
     recipe: tuple[SymphonyDraftStep, ...] = ()
-    motivation_judge: SymphonyDraftCharter = SymphonyDraftCharter()
-    implementation_judge: SymphonyDraftCharter = SymphonyDraftCharter()
-    performance_judge: SymphonyDraftCharter = SymphonyDraftCharter()
+    motivation_judge: SymphonyDraftCharter
+    implementation_judge: SymphonyDraftCharter
+    performance_judge: SymphonyDraftCharter
     performance_metrics: tuple[str, ...] = ()
     limits: SymphonyDraftLimits = SymphonyDraftLimits()
+
+    @classmethod
+    def empty(cls) -> "SymphonyDraftPlan":
+        blank = SymphonyDraftCharter(rubric=(), evidence_requirements=())
+        return cls(motivation_judge=blank, implementation_judge=blank, performance_judge=blank)
 
 
 class SymphonyRecipeStepPayload(BaseModel):
