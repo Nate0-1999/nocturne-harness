@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "c3cecd49f907e4a790177ffb14358edc0dce16dd"
+      "head": "1d96a40f72ce2c8b4151bdd2d4c66d51cc476dac"
     }
   ],
   "unmapped": {
@@ -34,6 +34,7 @@
     "harness/verification/m2st1/browser_check.mjs": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/verification/m2st2/browser_check.mjs": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/verification/m2st3/browser_check.mjs": "Packet record, test or captured evidence. No product feature is implemented at this path.",
+    "harness/verification/m2st3/exact_values.fixture.tsx": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/verification/m2ux1/browser_check.mjs": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/verification/m3fp/browser_check.mjs": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/verification/m8fv/FL-009.png": "Packet record, test or captured evidence. No product feature is implemented at this path.",
@@ -738,12 +739,15 @@
     "harness/verification/m8ts/rules-control.txt": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/verification/sym13/browser_check.mjs": "Packet record, test or captured evidence. No product feature is implemented at this path.",
     "harness/web/dist/assets/index-Ba3n3wOi.js": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
-    "harness/web/dist/assets/index-DCx5g9Fh.css": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
-    "harness/web/dist/assets/index-DFx_ngJK.js": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
     "harness/web/dist/assets/index-Dl5jRwi1.css": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
+    "harness/web/dist/assets/index-_ylEIGQ-.css": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
+    "harness/web/dist/assets/index-qYAQY4Rk.js": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
     "harness/web/dist/index.html": "Generated bundled asset. Its source presentation changes and the hashes of served assets are recorded in report 369.",
+    "harness/web/package.json": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
+    "harness/web/tests/exactValues.browser.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/humanNumbers.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/layoutAudit.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
+    "harness/web/tests/memoryGraphLabels.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/profileRunList.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/rackBridge.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/rackModuleTemplate.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
@@ -753,6 +757,10 @@
     "harness/web/tests/symphonyDeckSource.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/symphonyExperienceSource.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
     "harness/web/tests/visualization.test.mjs": "UI source, configured build or test in the product comparison. Report 369 distinguishes the desktop changes from inherited work.",
+    "harness/web/dist/assets/index-BDq2LjxI.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
+    "harness/web/dist/assets/index-DAxAyC2-.css": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
+    "harness/web/dist/assets/index-DCx5g9Fh.css": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
+    "harness/web/dist/assets/index-DFx_ngJK.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
     "harness/web/dist/assets/index-C6I3WD-S.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
     "harness/web/dist/assets/index-C8zC5s0M.css": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
     "harness/web/dist/assets/index-CUvD8sED.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
@@ -760,7 +768,14 @@
     "harness/web/dist/assets/index-BXRAh23O.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
     "harness/web/dist/assets/index-DR46t3Tt.css": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
     "harness/web/dist/assets/index-BAkeo-o4.css": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
-    "harness/web/dist/assets/index-x2AZ7g1G.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build."
+    "harness/web/dist/assets/index-x2AZ7g1G.js": "Packet-authored change, including intermediate build assets. The report records its purpose or its replacement in the final build.",
+    "harness/verification/m8lq/FL-013.png": "Packet verification artifact. No product behavior.",
+    "harness/verification/m8lq/FL-022.png": "Packet verification artifact. No product behavior.",
+    "harness/verification/m8lq/FL-057.png": "Packet verification artifact. No product behavior.",
+    "harness/verification/m8lq/FL-043.png": "Packet verification artifact. No product behavior.",
+    "harness/verification/m8lq/FL-121.png": "Packet verification artifact. No product behavior.",
+    "harness/verification/m8lq/FL-051.png": "Packet verification artifact. No product behavior.",
+    "harness/verification/m8lq/FL-052.png": "Packet verification artifact. No product behavior."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -833,6 +848,15 @@
       "protected": true,
       "verdict": "FAIL",
       "screenshot": "FL-020.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened gate. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
+    "FL-022": {
+      "label": "After the first prompt the user can still see and remove injected memories mid-thread, ad hoc, without being prompted.",
+      "walk": "Mid-thread, remove a memory from the panel; the next turn omits it.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-022.png",
       "flag": "F086",
       "observed": "The desktop walk opened gate. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
     },
@@ -962,6 +986,15 @@
       "flag": "F086",
       "observed": "The desktop walk opened gate. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
     },
+    "FL-043": {
+      "label": "Constitution: A marker on a memory superseded after injection instead of yanking it mid-thread (gate-day).",
+      "walk": "Supersede an injected memory mid-thread; the panel shows a superseded marker on it, not a removal.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-043.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened gate. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
     "FL-044": {
       "label": "At compaction the summarizing agent turns anything important but not needed for the next few build steps into a memory through the normal memory creation path, and compaction waits for those memories to land before dropping the rest.",
       "walk": "Cross a compaction on a main thread: every fact a continuing agent would want lands as its own self-contained memory (no count cap; shorten one over-long claim, split only independent claims), a curator pass follows and merges them with what the Palace already holds, the last share of the conversation is still there word for word, the next prompt's injection can draw on the new facts, and the whole original chat is still on record beside the facts drawn from it (owner, 2026-10-05, v2.133; M5RM).",
@@ -971,6 +1004,24 @@
       "flag": "F086",
       "observed": "The desktop walk opened conversation. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
     },
+    "FL-051": {
+      "label": "A performance score for the memory system, back-tested on the history of manual adds and removes plus successful injections; a new set of weights is accepted only if it scores better than the previous generation.",
+      "walk": "M3WF fixture (harness/verification/m3wf/README.md): Force retrain; the scoreboard shows the new weights' back-test score beside the previous generation's, and the update lands only if it is higher.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-051.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened injection console. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
+    "FL-052": {
+      "label": "The scoreboard counts right and wrong injection decisions, injected or not, with no arbitrary scoring.",
+      "walk": "Open the scoreboard; it shows separate integer counts of right and wrong decisions (the weighted-disagreement figures are the tuner's trigger, not a score on a memory).",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-052.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened injection console. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
     "FL-053": {
       "label": "Every feature's weight labeled and shown normalized to a decimal.",
       "walk": "Open the Injection Console; each feature's weight is labeled and shown as a decimal.",
@@ -979,6 +1030,15 @@
       "screenshot": "FL-053.png",
       "flag": "F086",
       "observed": "The desktop walk opened conversation. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
+    "FL-057": {
+      "label": "Deleting a memory from the Palace feeds a training loop that tunes memory creation.",
+      "walk": "Delete a memory; the memory-creation loop's ledger records the deletion.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-057.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened palace nebula. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
     },
     "FL-062": {
       "label": "Constitution: The audition: a proposed scorer runs as a visible shadow beside the incumbent before acceptance (gate-day).",
@@ -1592,6 +1652,15 @@
       "flag": "F086",
       "observed": "The desktop walk opened injection console. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
     },
+    "FL-013": {
+      "label": "Delete a memory from the palace, with an are-you-sure popup.",
+      "walk": "Press ×! on a memory; a small confirmation asks yes or no to permanently delete, honest about what permanent means here (a tombstone with restore); yes removes it from the palace.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-013.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened palace nebula. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
     "FL-021": {
       "label": "The memory visualizer shows the hyperparameters and lets the user go in and tweak memories.",
       "walk": "Open the memory visualizer; the hyperparameters are displayed and a memory can be edited from there.",
@@ -1697,6 +1766,15 @@
       "protected": false,
       "verdict": "FAIL",
       "screenshot": "FL-118.png",
+      "flag": "F086",
+      "observed": "The desktop walk opened conversation. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
+    },
+    "FL-121": {
+      "label": "In the memory module, the edit-body and pin buttons become icons and a delete-memory button is added with an are-you-sure pop-up.",
+      "walk": "Press delete on a memory in the memory module; an are-you-sure pop-up appears, and edit and pin are icons.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-121.png",
       "flag": "F086",
       "observed": "The desktop walk opened conversation. The attached frame supplies context only. This packet did not verify the full separate walk specified for this row."
     },
@@ -1950,24 +2028,18 @@
     "FL-005": "outside diff",
     "FL-008": "outside diff",
     "FL-011": "outside diff",
-    "FL-013": "outside diff",
     "FL-016": "outside diff",
-    "FL-022": "outside diff",
     "FL-024": "outside diff",
     "FL-025": "outside diff",
     "FL-026": "outside diff",
     "FL-040": "dropped",
-    "FL-043": "outside diff",
     "FL-045": "outside diff",
     "FL-047": "outside diff",
     "FL-048": "outside diff",
     "FL-049": "outside diff",
     "FL-050": "outside diff",
-    "FL-051": "outside diff",
-    "FL-052": "outside diff",
     "FL-055": "outside diff",
     "FL-056": "outside diff",
-    "FL-057": "outside diff",
     "FL-058": "outside diff",
     "FL-059": "outside diff",
     "FL-060": "outside diff",
@@ -1994,7 +2066,6 @@
     "FL-097": "outside diff",
     "FL-099": "outside diff",
     "FL-101": "unverified",
-    "FL-121": "outside diff",
     "FL-128": "dropped",
     "FL-135": "dropped",
     "FL-136": "horizon",
