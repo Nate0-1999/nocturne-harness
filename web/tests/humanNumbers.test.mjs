@@ -8,6 +8,7 @@ import {
   formatHumanQuantity,
   formatHumanScore,
   formatHumanUsd,
+  formatLocalTime,
 } from '../src/humanNumbers.ts'
 
 /** PLAN M2ST3 and SPEC P2.4 require human display precision without changing exact accounting inputs. */
@@ -22,6 +23,9 @@ test('formats money, percentages, and quantities for a glanceable instrument', (
   assert.equal(formatHumanPercent('11.1111111111111111'), '11.1%')
   assert.equal(formatHumanQuantity('12.345678'), '12.3')
   assert.equal(formatHumanCount(12_345), '12.3K')
+  assert.equal(formatHumanCount('-12345'), '-12.3K')
+  assert.equal(formatHumanCount(0), '0')
+  assert.equal(formatLocalTime('2026-11-28T18:00:00Z'), formatLocalTime('2026-11-28T12:00:00-06:00'))
   assert.equal(formatHumanScore('0.0990035746257907776'), '0.099')
   assert.equal(formatHumanScore('-0.0000000028618296346'), '-2.86e-9')
 })

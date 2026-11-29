@@ -3,7 +3,7 @@ import { serverMessage } from './requestFailure'
 
 import { ContributionBars } from './ContributionBars'
 import { formatHumanPercent, formatHumanScore } from './humanNumbers.ts'
-import { ExactValue } from './ExactValue'
+import { ExactValue, LocalTime } from './ExactValue'
 import { projectName } from './projectPath'
 import { CreationScoreboard, ScoreTerrain, FitProgress, LearningSummary, LearningTimeline, type CreationSummary, type CompactionBacktestResult, type TerrainPoint, type FitPoint } from './LearningTelemetry'
 import {
@@ -699,7 +699,7 @@ export function InjectionConsole() {
                     {comparison
                       ? `Current ${formatHumanScore(comparison.incumbent_score)} · Proposed ${formatHumanScore(comparison.preview_score)} · #${comparison.preview_rank} ${comparison.disposition.replaceAll('_', ' ')}`
                       : point
-                        ? `${formatHumanScore(point.score)} · #${point.rank} ${point.shown_as}`
+                        ? `${formatHumanScore(point.score)} · #${point.rank} ${point.shown_as.replaceAll('_', ' ')}`
                         : 'Not measured yet'}
                   </span>
                 </header>
@@ -715,7 +715,7 @@ export function InjectionConsole() {
         <table aria-label="Injection back-test history"><thead><tr><th>Time</th><th>Memory</th><th>Decision</th><th>Score</th></tr></thead>
           <tbody>{(data?.candidates ?? []).flatMap((candidate) => candidate.points.filter((point) => point.outcome !== null).map((point) => ({ ...point, label: candidate.label })))
             .sort((left, right) => left.ts.localeCompare(right.ts) || left.event_uid.localeCompare(right.event_uid)).map((point) =>
-              <tr key={point.event_uid}><td>{point.ts}</td><th>{point.label}</th><td>{point.outcome?.replaceAll('_', ' ').replace(':', ' · ')}</td><td>{formatHumanScore(point.score)}</td></tr>)}</tbody>
+              <tr key={point.event_uid}><td><LocalTime value={point.ts} /></td><th>{point.label}</th><td>{point.outcome?.replaceAll('_', ' ').replace(':', ' · ')}</td><td>{formatHumanScore(point.score)}</td></tr>)}</tbody>
         </table>
       </section>
       {data && <CreationScoreboard data={data.creation?.sources ? data.creation : undefined}

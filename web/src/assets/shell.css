@@ -704,8 +704,15 @@
   padding: clamp(1.4rem, 4vw, 3.5rem) clamp(1rem, 3vw, 2rem) 2rem;
 }
 
-.rack-remote--conversation .transcript { scroll-snap-type: y proximity; }
-.rack-remote--conversation .message--user { scroll-snap-align: start; }
+.rack-remote--conversation:not([data-phone-stage]) .chat-header__context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.rack-remote--conversation:not([data-phone-stage]) .chat-header__context > .model-switch {
+  grid-area: 2 / 1 / auto / -1;
+}
+.rack-remote--conversation:not([data-phone-stage]) .transcript { scroll-snap-type: y proximity; }
+.rack-remote--conversation:not([data-phone-stage]) .message--user { scroll-snap-align: start; }
 
 .thread-empty {
   display: grid;

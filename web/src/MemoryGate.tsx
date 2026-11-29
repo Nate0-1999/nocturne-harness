@@ -61,7 +61,7 @@ export function MemoryGate({
 }: MemoryGateProps) {
   const wrongUnit =
     gate.stage === 'wrong_resolution' ? (gate.wrong_removed[0] ?? null) : null
-  const localCopy = gate.local_copy_as_of === undefined ? null : clockTime(gate.local_copy_as_of)
+  const localCopy = gate.local_copy_as_of ?? null
   const dialogRef = useRef<HTMLDialogElement>(null)
   const longPressTimerRef = useRef<number | null>(null)
   const longPressStartRef = useRef<{
@@ -389,7 +389,7 @@ export function MemoryGate({
                 ? 'Wrong memory resolution'
                 : localCopy === null
                   ? 'First-turn memory check'
-                  : `First-turn memory check · from the local copy, as of ${localCopy}`}
+                  : <>First-turn memory check · from the local copy, as of <LocalTime value={localCopy} /></>}
             </p>
             <h2 id="memory-gate-title">
               {gate.stage === 'review'
@@ -848,9 +848,6 @@ function MemoryCardFrame({ card, tone, status, action, prompt }: MemoryCardFrame
   )
 }
 
-function clockTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
-}
 
 function GateAudition({ injectionId }: { injectionId: string }) {
   const { query, events } = useRackPlugin()

@@ -89,7 +89,7 @@ export function VisualizationToolbar({ data, loading, moduleId, tier, setTier }:
       onLostPointerCapture={(event) => letGo(Number(event.currentTarget.value))} /></label>
     <Button type="button" data-tooltip-detail="Return to the present." aria-pressed={!selected?.as_of} onClick={() => scrub(null)}>Live</Button>
     {data ? <LocalTime value={data.as_of} /> : 'Waiting for first observation'}
-    {loading && data && <span role="status">Loading {selected?.as_of ? new Date(selected.as_of).toLocaleTimeString() : 'the present'}…</span>}
+    {loading && data && <span role="status">Loading {selected?.as_of ? <LocalTime value={selected.as_of} /> : 'the present'}…</span>}
   </div>
 }
 

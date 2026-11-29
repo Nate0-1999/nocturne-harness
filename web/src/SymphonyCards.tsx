@@ -11,7 +11,7 @@ import type {
 } from './protocol'
 import { useRackPlugin } from './rack'
 import { Button, TextArea, TextField, Toggle } from './kit'
-import { formatHumanUsd } from './humanNumbers'
+import { Money } from './ExactValue'
 import type { DeckStack } from './SymphonyDeck'
 
 type DraftAuthority = Omit<SymphonyAuthority, 'signed'> & { signed: boolean }
@@ -330,7 +330,7 @@ export function SymphonyStatusCard({ stack }: { stack: DeckStack }) {
     <section className="symphony-card symphony-status" data-state={stack.state} aria-label="Symphony status" data-testid="symphony-status">
       <header className="symphony-card__header">
         <div><span className="symphony-card__eyebrow">Symphony</span><h3>{blocked ? 'Blocked' : 'Running'}</h3></div>
-        <span>{formatHumanUsd(stack.spend_usd)} of {formatHumanUsd(stack.launch.authority.spend_wall_usd)}</span>
+        <span><Money value={stack.spend_usd} /> of <Money value={stack.launch.authority.spend_wall_usd} /></span>
       </header>
       <p role={blocked ? 'alert' : 'status'}>{blocked
         ? stack.blocked_reason ?? 'The run stopped.'

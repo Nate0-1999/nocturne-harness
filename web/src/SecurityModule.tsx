@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 
 import type { JsonValue } from './protocol'
 import { useRackPlugin, useRackSnapshot } from './rack'
-import { formatHumanCount, formatHumanPercent } from './humanNumbers'
+import { formatHumanPercent } from './humanNumbers'
+import { Count, LocalTime } from './ExactValue'
 import './assets/security.css'
 
 type Scope = 'GLOBAL' | 'ATTUNED'
@@ -66,7 +67,7 @@ export function SecurityModule() {
               <dt>Share</dt>
               <dd title="One query or sub-agent return may take this much of the compaction limit">
                 {share
-                  ? `${formatHumanPercent(share.percent)} · ${formatHumanCount(share.tokens)} of ${formatHumanCount(share.limit_tokens)}`
+                  ? <>{formatHumanPercent(share.percent)} · <Count value={share.tokens} /> of <Count value={share.limit_tokens} /></>
                   : `${formatHumanPercent(snapshot.bounds.default_percent)} default`}
               </dd>
             </div>
@@ -91,15 +92,15 @@ export function SecurityModule() {
                 ? <tr><td colSpan={6} className="security-empty">Run a tool or sub-agent to record any context cuts here.</td></tr>
                 : cuts.map((cut, index) => (
                   <tr key={index} data-action={cut.action}>
-                    <td>{new Date(cut.at).toLocaleTimeString()}</td>
+                    <td><LocalTime value={cut.at} /></td>
                     <td>{cut.kind === 'query' ? 'Query' : 'Sub-agent'}</td>
                     <td title={cut.agent_id}>{cut.source}</td>
-                    <td>{formatHumanCount(cut.size_tokens)}</td>
-                    <td>{formatHumanCount(cut.share.tokens)} · {formatHumanPercent(cut.share.percent)}</td>
+                    <td><Count value={cut.size_tokens} /></td>
+                    <td><Count value={cut.share.tokens} /> · {formatHumanPercent(cut.share.percent)}</td>
                     <td>
                       {cut.action === 'cut'
                         ? 'Cut · head delivered'
-                        : `Sent back ×${cut.attempt} · shorten by ${formatHumanCount(cut.shorten_by ?? 0)}`}
+                        : <>Sent back ×{cut.attempt} · shorten by <Count value={cut.shorten_by ?? 0} /></>}
                     </td>
                   </tr>
                 ))}

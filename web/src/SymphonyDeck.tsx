@@ -17,7 +17,7 @@ import { WorkerContext } from './WorkerContext'
 import { OutLoud } from './OutLoud'
 import { ReplyReader } from './ReplyReader'
 import { Button, ConfirmButton, Select, TextArea, TextField, Toggle } from './kit'
-import { ExactValue, Money } from './ExactValue'
+import { ExactValue, LocalTime, Money } from './ExactValue'
 import { useSeenProposals } from './deckSeen'
 import { attemptOutcome, deckCount, deckEvidence, record, type PendingLessons } from './deckCards'
 import { agentColor } from './visualization'
@@ -468,7 +468,7 @@ function ProposedResponseCardView({
           <h2>{card.thread_title}</h2>
           {marks !== null && <p className="deck-proposal__marks" data-testid="deck-marks">{marks}</p>}
         </div>
-        <time dateTime={card.created_at}>{new Date(card.created_at).toLocaleTimeString()}</time>
+        <LocalTime value={card.created_at} />
       </header>
       <p className="deck-proposal__answer">{card.assistant_text}</p>
       <ReplyReader id={`deck:${card.proposal_run_id}`} text={card.assistant_text} />
@@ -635,15 +635,15 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
       )}
       {(stack.forked_from !== null || stack.forked_to !== null) && (
         <dl className="deck-lineage">
-          {stack.forked_from !== null && <div><dt>Forked from</dt><dd>{stack.forked_from}</dd></div>}
-          {stack.forked_to !== null && <div><dt>Continue in</dt><dd>{stack.forked_to}</dd></div>}
+          {stack.forked_from !== null && <div><dt>Forked from</dt><dd><ExactValue raw={stack.forked_from}>Parent run</ExactValue></dd></div>}
+          {stack.forked_to !== null && <div><dt>Continue in</dt><dd><ExactValue raw={stack.forked_to}>Child run</ExactValue></dd></div>}
         </dl>
       )}
       {stack.state === 'blocked' && (
         <aside className="deck-demand" role="alert">
           <strong>Owner demand</strong>
           <p>{stack.blocked_reason}</p>
-          {stack.forked_to !== null && <p>The signed parent is append-only. Continue in {stack.forked_to}.</p>}
+          {stack.forked_to !== null && <p>The signed parent is append-only. Continue in <ExactValue raw={stack.forked_to}>the child run</ExactValue>.</p>}
         </aside>
       )}
       <div className="deck-attempts">

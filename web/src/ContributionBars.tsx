@@ -13,7 +13,7 @@ export function ContributionBars({ values }: { values?: Record<string, string | 
         return <div className="contribution-row" key={key}>
           <span>{key}</span>
           <i><b style={{ width: `${Math.abs(value) / maximum * 100}%` }} data-negative={value < 0 || undefined} /></i>
-          <output>{values[key] === null ? '—' : formatHumanScore(values[key] ?? 0)}</output>
+          <output>{values[key] === null ? '—' : <ExactValue raw={values[key] ?? 0}>{Math.abs(value) > 0 && Math.abs(value) < 0.001 ? (value < 0 ? '>−0.001' : '<0.001') : formatHumanScore(value)}</ExactValue>}</output>
         </div>
       })}
     </div>
@@ -62,4 +62,5 @@ export function useScorerAuditionMap(): Record<string, ScorerPreviewMark> {
 }
 import { useEffect, useState } from 'react'
 import { formatHumanScore } from './humanNumbers.ts'
+import { ExactValue } from './ExactValue'
 import { useRackPlugin, useRackSnapshot } from './rack'

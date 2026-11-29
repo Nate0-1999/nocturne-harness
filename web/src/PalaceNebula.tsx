@@ -199,7 +199,7 @@ export function PalaceNebula() {
         <article><span>Constellation</span><strong><Count value={bodies.length} /> bodies</strong><small>{filaments.length} real filaments</small></article>
         <article><span>Memory current</span><strong><Count value={memoryEvents.length} /> events</strong><small>{latestEvent === undefined ? 'Save or edit a memory to record an event.' : `${latestEvent.event_class} · ${latestEvent.memory_label}`}</small></article>
         <article><span>Creature</span><strong>{families.length} families</strong><small>{splitCount} splits · {mergeCount} merges</small></article>
-        <article aria-label="Curator progress"><span>Curator progress</span><strong>{ghosts.length} targets</strong><small>{curatorProgress ? `${curatorProgress.phase} · ${new Date(curatorProgress.ts).toLocaleTimeString()}` : 'A curator pass records its progress here.'}</small></article>
+        <article aria-label="Curator progress"><span>Curator progress</span><strong><Count value={ghosts.length} /> targets</strong><small>{curatorProgress ? <>{curatorProgress.phase} · <LocalTime value={curatorProgress.ts} /></> : 'A curator pass records its progress here.'}</small></article>
         {!selected?.as_of && <article><span>Optimization</span><strong>{load.kind === 'ready' ? (load.scorer?.active_version ? <ExactValue raw={load.scorer.active_version}>Current recipe</ExactValue> : 'Unavailable') : 'Waiting'}</strong><small>{learning === undefined ? 'Learning surface unavailable' : `${learning.eligible_dispositions ?? 0} signals · ${(learning.retrain_runs ?? []).length} runs`}</small></article>}
       </div>
       <div className="palace-nebula__event-key" aria-label="Memory event hues">
