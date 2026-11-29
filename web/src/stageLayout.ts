@@ -408,11 +408,14 @@ export function addStageModuleInstance(
   }))
 }
 
+export function stageModulesOverlap(module: StageModuleLayout, other: StageModuleLayout) {
+  return module.x < other.x + other.width &&
+    other.x < module.x + module.width && module.y < other.y + other.height && other.y < module.y + module.height
+}
+
 /** M3EX-28: a module added from the Library lands beside the layer's modules, never on top. */
 function clearOfOthers(module: StageModuleLayout, others: readonly StageModuleLayout[]): StageModuleLayout {
-  const overlaps = (other: StageModuleLayout) => module.x < other.x + other.width &&
-    other.x < module.x + module.width && module.y < other.y + other.height && other.y < module.y + module.height
-  if (!others.some(overlaps)) return module
+  if (!others.some(other => stageModulesOverlap(module, other))) return module
   const right = Math.max(...others.map((other) => other.x + other.width)) + 2
   if (right + module.width <= STAGE_COLUMNS) {
     return { ...module, x: right, y: Math.min(...others.map((other) => other.y)) }
