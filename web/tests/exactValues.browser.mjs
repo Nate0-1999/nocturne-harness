@@ -33,6 +33,8 @@ try {
   await inspect('$0.005', '0.005280000000')
   await inspect('1.2M', '1234567')
   await inspect('≈0', '-0.0000000222')
+  const bar = page.locator('.contribution-row').filter({ hasText: 'bias' }).locator('b')
+  assert.ok(await bar.evaluate(el => parseFloat(el.style.width) < 1))
   const time = await inspect('—', 'invalid')
   await time.click()
   assert.equal(await page.title(), '')

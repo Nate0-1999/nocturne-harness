@@ -63,9 +63,10 @@ try {
   for (const expected of ['1.2K', '400', '72', '180', '$0.08', '$0.01', 'Price not reported']) {
     if (!vitalsText.includes(expected)) throw new Error(`human Vitals copy missing: ${expected}`)
   }
-  const count = vitals.locator('.exact-value').filter({ hasText: /^1\.2K$/u }).first()
-  await count.hover()
+  const count = vitals.locator('.exact-value').filter({ hasText: /^1\.2K/u }).first()
+  await count.focus()
   if (await count.getByRole('tooltip').innerText() !== '1200.5') throw new Error('the original token count is unavailable')
+  await count.blur()
   const cellCollisions = await vitals.locator('tr').evaluateAll((rows) => rows.flatMap((row, rowIndex) => {
     const cells = [...row.querySelectorAll('th,td')]
     return cells.slice(1).flatMap((cell, cellIndex) => {
@@ -95,12 +96,12 @@ try {
   await consoleFrame.locator('.contribution-row output').first().waitFor()
   const contributionCopy = await consoleFrame.locator('.contribution-row output').allInnerTexts()
   const bias = consoleFrame.locator('.contribution-row').filter({ hasText: 'bias' }).locator('.exact-value').first()
-  await bias.hover()
+  await bias.focus()
   const sourceScore = await bias.getByRole('tooltip').innerText()
   if (!contributionCopy.includes('0.099') || !contributionCopy.includes('≈0') || sourceScore !== '-0.0000000028618296346') {
     throw new Error(`ordinary contribution cards did not use human numbers: ${JSON.stringify(contributionCopy)}`)
   }
-  await page.mouse.move(0, 0)
+  await bias.blur()
   observations.card_contributions = contributionCopy
   observations.card_human_number_scan = await assertNoPrecisionLeaks(page, 'ordinary-memory-cards')
 

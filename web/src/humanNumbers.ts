@@ -32,7 +32,7 @@ const score = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 3,
 })
 
-const DISPLAY_FLOOR = 0.001
+export const DISPLAY_FLOOR = 0.001
 
 /** ADR-024. Sum the ledger's decimal strings before any conversion to graph coordinates. */
 export function sumUsd(values: readonly (string | null)[]): string {

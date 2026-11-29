@@ -5,7 +5,7 @@ const FEATURES = [
 export function ContributionBars({ values }: { values?: Record<string, string | null> | null }) {
   if (values == null) return <p className="contribution-empty">Not scored yet.</p>
   const features = [...new Set([...FEATURES, ...Object.keys(values)])]
-  const maximum = Math.max(...features.map((key) => Math.abs(Number(values[key] ?? 0)))) || 1
+  const maximum = Math.max(...features.map((key) => Math.abs(Number(values[key] ?? 0))), DISPLAY_FLOOR)
   return (
     <div className="contribution-bars" aria-label="Weighted score contributions">
       {features.map((key) => {
@@ -62,4 +62,5 @@ export function useScorerAuditionMap(): Record<string, ScorerPreviewMark> {
 }
 import { useEffect, useState } from 'react'
 import { Score } from './ExactValue'
+import { DISPLAY_FLOOR } from './humanNumbers'
 import { useRackPlugin, useRackSnapshot } from './rack'
