@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -19,14 +18,13 @@ from harness.envelope import (
     SymphonyCharterForkPayload,
     SymphonyClarificationPayload,
     SymphonyCompletePayload,
+    SymphonyDraftPlan,
+    SymphonyDraftStep,
     SymphonyInterventionPayload,
     SymphonyLaunchPayload,
 )
 from harness.recipe_graph import RecipeGraphSnapshot, snapshot_from_symphony_stack
 from harness.run_protocol import RunEmitter, TurnOutcome, UsageSnapshot
-
-# M3W5B-09: the phrase opens the deliberation anywhere in a message, not only alone.
-_TRIGGER = re.compile(r"\btake this to a symphony\b", re.IGNORECASE)
 
 
 class SymphonyAttemptRecord(BaseModel):
@@ -225,23 +223,19 @@ class SymphonyExperience:
                 },
             )
 
-    @staticmethod
-    def is_trigger(prompt: str) -> bool:
-        """Recognize the explicit owner phrase without stealing ordinary conversation."""
-
-        return _TRIGGER.search(prompt) is not None
-
     def handles(self, thread_id: str, prompt: str) -> bool:
-        """The trigger, or chat typed while a Symphony launched in this thread runs
-        (M3W5B-10); slash commands stay commands."""
+        """Chat steers the running Symphony in this thread. Slash commands stay commands."""
 
-        return self.is_trigger(prompt) or (
-            not prompt.lstrip().startswith("/")
-            and any(
-                stack.thread_id == thread_id and stack.state == "running"
-                for stack in self._stacks.values()
-            )
+        return not prompt.lstrip().startswith("/") and any(
+            stack.thread_id == thread_id and stack.state == "running"
+            for stack in self._stacks.values()
         )
+
+    async def open_draft(self, thread_id: str, plan: SymphonyDraftPlan, emit: RunEmitter) -> None:
+        draft_id = self._id_factory()
+        async with self._lock:
+            self._draft_threads[draft_id] = thread_id
+        await emit.event(self._draft_event(draft_id, plan))
 
     async def run(
         self,
@@ -249,6 +243,7 @@ class SymphonyExperience:
         thread_id: str,
         prompt: str,
         launch: SymphonyLaunchPayload | None,
+        compose: bool = False,
         intervention: SymphonyInterventionPayload | None = None,
         message_history: Sequence[object],
         emit: RunEmitter,
@@ -269,24 +264,15 @@ class SymphonyExperience:
             )
 
         if launch is None:
-            if not self.is_trigger(prompt):
+            if not compose:
                 return await self._steer(
                     thread_id=thread_id,
                     instruction=prompt.strip(),
                     message_history=message_history,
                     emit=emit,
                 )
-            if self._execution is not None:
-                self._execution.preflight(thread_id)
-            draft_id = self._id_factory()
-            async with self._lock:
-                self._draft_threads[draft_id] = thread_id
-            await emit.event(self._draft_event(draft_id))
-            text = (
-                "Let’s fix the recipe, search marks, judge charters, metrics, and real authority "
-                "walls here before anything launches. I have left every acceptance field for "
-                "you to ratify."
-            )
+            await self.open_draft(thread_id, SymphonyDraftPlan(), emit)
+            text = "The Symphony draft is open for your review."
             await emit.text(text)
             return self._local_outcome(message_history, text)
 
@@ -668,47 +654,31 @@ class SymphonyExperience:
         )
 
     @staticmethod
-    def _draft_event(draft_id: str) -> Mapping[str, object]:
+    def _draft_event(draft_id: str, plan: SymphonyDraftPlan) -> Mapping[str, object]:
+        charters = (
+            ("motivation", plan.motivation_judge),
+            ("implementation", plan.implementation_judge),
+            ("performance", plan.performance_judge),
+        )
         return {
             "event_kind": "symphony_deliberation",
             "draft_id": draft_id,
-            "objective": "",
-            "motivation": "",
+            "objective": plan.objective,
+            "motivation": plan.motivation,
             "recipe": [
-                {
-                    "step_id": "step-1",
-                    "title": "",
-                    "done_when": "",
-                    "search": True,
-                }
+                {"step_id": f"step-{i}", **step.model_dump(mode="json")}
+                for i, step in enumerate(plan.recipe or (SymphonyDraftStep(),), start=1)
             ],
             "judge_charters": [
                 {
-                    "seat": "motivation",
-                    "rubric": [""],
-                    "evidence_requirements": [""],
-                    "metrics": [],
-                },
-                {
-                    "seat": "implementation",
-                    "rubric": [""],
-                    "evidence_requirements": [""],
-                    "metrics": [],
-                },
-                {
-                    "seat": "performance",
-                    "rubric": [""],
-                    "evidence_requirements": [""],
-                    "metrics": [""],
-                },
+                    "seat": seat,
+                    "rubric": list(charter.rubric) or [""],
+                    "evidence_requirements": list(charter.evidence_requirements) or [""],
+                    "metrics": (list(plan.performance_metrics) or [""])
+                    if seat == "performance"
+                    else [],
+                }
+                for seat, charter in charters
             ],
-            "authority": {
-                "attempts": 3,
-                "spend_wall_usd": "10",
-                "max_rounds": 3,
-                "depth_cap": 2,
-                "children_per_attempt": 4,
-                "duration_minutes": 30,
-                "signed": False,
-            },
+            "authority": {**plan.limits.model_dump(mode="json"), "signed": False},
         }

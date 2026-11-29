@@ -44,6 +44,7 @@ from harness.envelope import (
     RunStartedPayload,
     RunUsagePayload,
     StopReason,
+    SymphonyDraftPlan,
     SymphonyInterventionPayload,
     SymphonyLaunchPayload,
     ThreadSnapshotResponsePayload,
@@ -104,6 +105,7 @@ class _Turn:
     image_view: ImageView | None = None
     model_target: str | None = None
     symphony: SymphonyLaunchPayload | None = None
+    compose_symphony: bool = False
     symphony_intervention: SymphonyInterventionPayload | None = None
     open_symphony_draft_ids: tuple[str, ...] = ()
     accepted_symphony_stack_events: tuple[Mapping[str, object], ...] = ()
@@ -193,6 +195,12 @@ class _Emitter(RunEmitter):
 
     async def event(self, value: Mapping[str, object]) -> None:
         await self._loop._emit_event(self._thread_id, self._active, value)
+
+    async def open_symphony_draft(self, plan: SymphonyDraftPlan) -> None:
+        experience = self._loop._symphony_experience
+        if experience is None:
+            raise ValueError("Symphony is unavailable in this conversation.")
+        await experience.open_draft(self._thread_id, plan, self)
 
     async def usage(self, value: UsageSnapshot) -> None:
         await self._loop._emit_usage(self._thread_id, self._active, value)
@@ -685,6 +693,7 @@ class RunLoop:
         prompt: str,
         image: ImageInput | None = None,
         symphony: SymphonyLaunchPayload | None = None,
+        compose_symphony: bool = False,
         symphony_intervention: SymphonyInterventionPayload | None = None,
         proposed_response: ProposedResponseFirePayload | None = None,
         sink: EnvelopeSink | None = None,
@@ -725,6 +734,7 @@ class RunLoop:
             model_target=model_target,
             symphony=symphony,
             symphony_intervention=symphony_intervention,
+            compose_symphony=compose_symphony,
         )
         async with self._lock:
             self._require_open()
@@ -775,9 +785,7 @@ class RunLoop:
                 async with self._lock:
                     self._require_open()
                 local_symphony = self._symphony_experience is not None and (
-                    symphony is not None
-                    or symphony_intervention is not None
-                    or self._symphony_experience.is_trigger(prompt)
+                    symphony is not None or symphony_intervention is not None or compose_symphony
                 )
                 model_resolution = (
                     None if local_symphony else await self._resolution_for_thread(thread_id)
@@ -1122,6 +1130,7 @@ class RunLoop:
             if self._symphony_experience is not None and (
                 active.turn.symphony is not None
                 or active.turn.symphony_intervention is not None
+                or active.turn.compose_symphony
                 or self._symphony_experience.handles(thread_id, active.turn.prompt)
             ):
                 outcome = await self._symphony_experience.run(
@@ -1129,6 +1138,7 @@ class RunLoop:
                     prompt=active.turn.prompt,
                     launch=active.turn.symphony,
                     intervention=active.turn.symphony_intervention,
+                    compose=active.turn.compose_symphony,
                     accepted_draft_ids=active.turn.open_symphony_draft_ids,
                     accepted_stack_events=active.turn.accepted_symphony_stack_events,
                     message_history=history,

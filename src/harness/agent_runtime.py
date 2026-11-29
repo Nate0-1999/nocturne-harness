@@ -77,6 +77,7 @@ from harness.pydantic_ai_adapter import (
     FinishFactCheck,
     FinishWhatWasAsked,
     PendingSteering,
+    SymphonyDraftCapability,
     TurnBudgetNotice,
     WorkerStepsCapability,
 )
@@ -711,6 +712,11 @@ class PydanticAITurnRunner:
                         FinishWhatWasAsked(),
                         FinishFactCheck(account),
                         *self._agent.tool_capabilities(context),
+                        *(
+                            [SymphonyDraftCapability(open_draft)]
+                            if (open_draft := getattr(emit, "open_symphony_draft", None))
+                            else []
+                        ),
                         *(
                             [DelegateCapability()]
                             if compaction is not None and context.toolset_enabled

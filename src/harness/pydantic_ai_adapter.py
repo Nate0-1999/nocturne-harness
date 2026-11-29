@@ -1,7 +1,7 @@
 """The single adapter from harness capabilities to pydantic-ai v2."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +17,7 @@ from spine.tokens import cl100k_token_count
 
 from harness.capability import CapabilityHandler, CapabilityTool, HarnessCapability
 from harness.context_window import ContextCut, cut_notice
+from harness.envelope import SymphonyDraftPlan
 from harness.memory_capability import DEFAULT_MEMORY_FEATURE
 from harness.pydantic_harness_adapter import adopted_skills, message_tokens
 from harness.tools_memory import MemoryToolContext
@@ -534,6 +535,22 @@ class WorkspaceCapability(Capability[MemoryToolContext]):
             tools=[
                 Tool(function, sequential=function in BROWSER_TOOLS) for function in WORKSPACE_TOOLS
             ],
+        )
+
+
+class SymphonyDraftCapability(Capability[MemoryToolContext]):
+    def __init__(self, open_draft: Callable[[SymphonyDraftPlan], Awaitable[None]]) -> None:
+        async def open_symphony_draft(plan: SymphonyDraftPlan) -> str:
+            """Open an editable plan when the owner asks for a Symphony or for parallel attempts
+            with judges. A mention, question or discussion alone is not a request. Use the whole
+            conversation for the goal, reason, steps, search marks, charters, measures and limits.
+            Leave unspecified details empty and tell the owner which are missing. Never invent a
+            measure or budget. The owner edits and signs the plan on the card."""
+            await open_draft(plan)
+            return "Unsigned Symphony draft opened for the owner."
+
+        super().__init__(
+            id="symphony_draft", tools=[Tool(open_symphony_draft)], defer_loading=False
         )
 
 

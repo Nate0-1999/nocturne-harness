@@ -1123,11 +1123,12 @@ def test_dev_app_serves_the_real_symphony_recipe_through_the_live_rack_endpoint(
         with client.websocket_connect("/ws") as websocket:
             websocket.send_json(
                 frame(
-                    "prompt.submit",
-                    {"prompt": "take this to a symphony"},
+                    "thread.snapshot",
+                    {"request": True},
                     thread_id=thread_id,
                 )
             )
+            assert client.post(f"/v1/threads/{thread_id}/symphony/draft").is_success
             opening: list[dict[str, object]] = []
             while True:
                 message = websocket.receive_json()

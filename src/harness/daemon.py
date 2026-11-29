@@ -1855,6 +1855,16 @@ def create_dev_app(
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
 
+        @app.post("/v1/threads/{thread_id}/symphony/draft")
+        async def compose_symphony(thread_id: UUID):
+            run_id = await loop.submit(
+                thread_id=str(thread_id),
+                prompt_id=factory.new_id(),
+                prompt="Compose Symphony",
+                compose_symphony=True,
+            )
+            return {"run_id": run_id}
+
         @app.post("/v1/threads/{thread_id}/boundary")
         async def decide_thread_boundary(thread_id: UUID, body: BoundaryDecisionRequest):
             try:
