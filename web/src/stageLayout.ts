@@ -656,7 +656,9 @@ export function focusStageModule(
  * the layout restored on a larger screen all keep the same world coordinates. */
 export function phoneStageFrame(module: StageModuleLayout, viewportWidth: number, viewportHeight: number, zoom: number) {
   const width = Math.min(module.width, Math.max(1, viewportWidth - 2 * STAGE_RECOVERY_INSET) / (STAGE_UNIT_WIDTH * zoom))
-  const height = Math.min(module.height, Math.max(1, (viewportHeight - 96) / (STAGE_UNIT_HEIGHT * zoom)))
+  const height = module.conversation_mode === 'stack'
+    ? Math.max(1, viewportHeight - 2 * STAGE_RECOVERY_INSET) / (STAGE_UNIT_HEIGHT * zoom)
+    : Math.min(module.height, Math.max(1, (viewportHeight - 96) / (STAGE_UNIT_HEIGHT * zoom)))
   return { ...module, width, height, x: module.x + (module.width - width) / 2, y: module.y + (module.height - height) / 2 }
 }
 

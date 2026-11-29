@@ -18,6 +18,11 @@ def check(url: str, chromium: str, profile: Path) -> None:
             viewport = page.get_by_test_id("stage-viewport")
             expect(viewport).to_be_visible()
             failures = []
+            tabs = page.get_by_role("tablist", name="Stage layers")
+            assert tabs.get_by_role("tab").count() >= 3
+            library = page.get_by_test_id("stage-library-toggle").bounding_box()
+            if library["x"] < 0 or library["x"] + library["width"] > 390:
+                failures.append(f"Library extends outside the phone: {library}")
             for name in ("Recipe", "Farm", "Conversation"):
                 recall = page.get_by_role("navigation", name="Off-screen modules")
                 button = recall.get_by_role("button", name=name, exact=True)
@@ -31,6 +36,10 @@ def check(url: str, chromium: str, profile: Path) -> None:
                 box = frame.bounding_box()
                 if box is None or box["width"] > 390:
                     failures.append(f"{name} exceeds the viewport: {box}")
+                bar = recall.bounding_box()
+                stage = viewport.bounding_box()
+                if bar and bar["y"] < stage["y"] + stage["height"] - 0.5:
+                    failures.append(f"Off-screen bar overlaps the Stage while viewing {name}")
             for mode in ("Focused", "Deck"):
                 frame.get_by_role("button", name=mode, exact=True).tap()
                 choice = "stack" if mode == "Deck" else "focused"
@@ -38,7 +47,30 @@ def check(url: str, chromium: str, profile: Path) -> None:
                 ready = ".symphony-deck" if mode == "Deck" else ".chat-header"
                 expect(inner.locator(ready)).to_be_attached()
                 if mode == "Deck":
-                    expect(inner.locator(".symphony-deck")).to_be_visible()
+                    card = inner.locator(".deck-proposal").first
+                    expect(card).to_be_visible()
+                    box = frame.bounding_box()
+                    top, bottom = box["y"], box["y"] + box["height"]
+                    left, right = box["x"], box["x"] + box["width"]
+                    for control in [card, *card.get_by_role("button").all()]:
+                        bounds = control.bounding_box()
+                        if not bounds or not (
+                            top <= bounds["y"] and bounds["y"] + bounds["height"] <= bottom
+                            and left <= bounds["x"] and bounds["x"] + bounds["width"] <= right
+                        ):
+                            failures.append(f"Waiting card or answer control is cut off: {bounds}")
+                        if bounds and control != card and not control.evaluate(
+                            """e => { const r = e.getBoundingClientRect();
+                            const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+                            return e.contains(hit); }"""
+                        ):
+                            failures.append("A waiting card button is clipped inside the Deck")
+                    reply = card.get_by_role("textbox")
+                    draft = reply.input_value()
+                    reply.fill("Please verify the shelf total.")
+                    expect(card.get_by_role("button", name="Send reply")).to_be_enabled()
+                    reply.fill(draft)
+                    continue
                 transcript = inner.get_by_test_id("transcript")
                 height = transcript.bounding_box()["height"] if transcript.count() else 0
                 frame_height = frame.bounding_box()["height"]

@@ -52,6 +52,22 @@ test('retains separated labels with non-overlapping boxes inside the graph viewb
   }
 })
 
+/** SPEC P2.3 and SD-133: enlarged labels in a populated phone graph must not overlap. */
+test('reserves the rendered phone font size across several rows of memories', () => {
+  const nodes = Array.from({ length: 12 }, (_, i) =>
+    candidate(String(i), 'Cycle shop memory', 14 + (i % 4) * 18, { y: 18 + Math.floor(i / 4) * 25 }))
+  const fontSize = 4
+  const labels = declutterGraphLabels(nodes, { width: 82, height: 93, fontSize })
+  assert.ok(labels.length >= 2)
+  for (const [i, label] of labels.entries()) {
+    const { box } = label
+    assert.ok(box.right - box.left >= label.text.length * fontSize * .65)
+    assert.ok(box.bottom - box.top >= fontSize)
+    assert.ok(box.left >= 0 && box.right <= 82)
+    assert.ok(labels.slice(i + 1).every(other => !overlap(box, other.box)))
+  }
+})
+
 function candidate(id, label, x, overrides = {}) {
   return {
     id, label, x, y: 18, radius: 3,
