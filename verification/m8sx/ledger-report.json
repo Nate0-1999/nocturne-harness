@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "0e9f2597e662ba2e7932631d345b5a4c5510e913"
+      "head": "7ec7108b950f679a0d9fb0d7501993c50916db6f"
     }
   ],
   "unmapped": {
@@ -15,6 +15,7 @@
     "harness/src/harness/t3_sources.py": "Reads the selected subscription tool’s published window. The stock selection and both native catalogues are covered in the packet walk.",
     "harness/src/harness/t3_turn.py": "Carries completed request usage to the existing context recorder. The stock walk checks the resulting Context Bars.",
     "harness/tests/test_model_router.py": "Regression proof for stock selection and positive native windows.",
+    "harness/tests/test_run_loop.py": "Regression coverage of model resolution and busy refusals through the parameter HTTP endpoint.",
     "harness/tests/test_t3_client.py": "Regression proof for completed usage from the active provider attempt.",
     "harness/verification/m8sx/FL-009.png": "M8SX verification evidence or its integrity record. Changes no runtime behavior.",
     "harness/verification/m8sx/FL-067.png": "M8SX verification evidence or its integrity record. Changes no runtime behavior.",
@@ -48,13 +49,51 @@
     "harness/verification/m8sx/checks.txt": "M8SX verification evidence or its integrity record. Changes no runtime behavior.",
     "harness/verification/m8sx/ledger-report.json": "M8SX verification evidence or its integrity record. Changes no runtime behavior.",
     "harness/web/dist/assets/index-B5ZMXFJZ.js": "Generated JavaScript for Model Device subscription discovery.",
+    "harness/web/dist/assets/index-B7mo6Tlz.js": "Compiled Model Device controls and their public refusal text.",
     "harness/web/dist/assets/index-Ba3n3wOi.js": "Generated JavaScript for the Model Device retry text, including replacement of its previous content hash.",
     "harness/web/dist/assets/index-COcc37-2.js": "Generated JavaScript for the Model Device retry text, including replacement of its previous content hash.",
     "harness/web/dist/index.html": "Generated entry point for the tested Model Device build.",
-    "harness/web/tests/modelBrowser.test.mjs": "Regression coverage for subscription statuses and automatic inventory refresh."
+    "harness/web/tests/modelBrowser.test.mjs": "Regression coverage for subscription statuses and automatic inventory refresh.",
+    "harness/web/tests/requestFailure.test.mjs": "Regression coverage of the public text shown for a refused model change."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
+    "FL-017": {
+      "label": "Every prompt is intercepted and relevant memories are added to the context before the model runs.",
+      "walk": "Send a prompt in a thread with memories; the Injection Console shows the memories added before the model ran.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-017.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Send a prompt in a thread with memories; the Injection Console shows the memories added before the model ran."
+    },
+    "FL-018": {
+      "label": "A hard pause on a thread's first prompt where the user scans and removes injected memories before the model starts; afterwards removal is ad hoc with no pause.",
+      "walk": "New thread, first prompt; the gate opens with the memories and waits; the second prompt does not pause.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-018.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: New thread, first prompt; the gate opens with the memories and waits; the second prompt does not pause."
+    },
+    "FL-039": {
+      "label": "Agents make no memories until compaction; the explicit /remember command is the other way.",
+      "walk": "Run an agent thread through a turn; no memory is created mid-turn, only at compaction or by /remember. A /remember of a fact the user states is saved — checked and repaired before the Palace, never a bare refusal.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-039.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Run an agent thread through a turn; no memory is created mid-turn, only at compaction or by /remember. A /remember of a fact the user states is saved — checked and repaired before the Palace, never a bare refusal."
+    },
+    "FL-044": {
+      "label": "At compaction the summarizing agent turns anything important but not needed for the next few build steps into a memory through the normal memory creation path, and compaction waits for those memories to land before dropping the rest.",
+      "walk": "Cross a compaction on a main thread: every fact a continuing agent would want lands as its own self-contained memory (no count cap; shorten one over-long claim, split only independent claims), a curator pass follows and merges them with what the Palace already holds, the last share of the conversation is still there word for word, the next prompt's injection can draw on the new facts, and the whole original chat is still on record beside the facts drawn from it (owner, 2026-10-05, v2.133; M5RM).",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-044.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Cross a compaction on a main thread: every fact a continuing agent would want lands as its own self-contained memory (no count cap; shorten one over-long claim, split only independent claims), a curator pass follows and merges them with what the Palace already holds, the last share of the conversation is still there word for word, the next prompt's injection can draw on the new facts, and the whole original chat is still on record beside the facts drawn from it (owner, 2026-10-05, v2.133; M5RM)."
+    },
     "FL-067": {
       "label": "Agents move through the file structure of the machine they live in, and the interface shows where every agent is.",
       "walk": "Ask the agent to move to another folder; the interface shows its new location.",
@@ -81,6 +120,24 @@
       "screenshot": "FL-074.png",
       "flag": "F086",
       "observed": "The screenshot documents the stock subscription walk only. Full-row proof remains outstanding for the separate walk: Start a new thread from inside a subfolder of a repository: the thread shows the repository root as its project and the subfolder as WHERE (v2.125: the project is the git root; the folder is the location); outside any repository the folder itself is the project."
+    },
+    "FL-075": {
+      "label": "Queuing prompts and interjecting or steering a running agent, like the modern harnesses do.",
+      "walk": "Queue a prompt during a run and interject once; the queued prompt runs after and the interjection steers the run.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-075.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Queue a prompt during a run and interject once; the queued prompt runs after and the interjection steers the run."
+    },
+    "FL-076": {
+      "label": "Commit every turn; one-click rewind of chat and code together to any earlier turn.",
+      "walk": "Rewind to turn 2; chat and files both revert.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-076.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Rewind to turn 2; chat and files both revert."
     },
     "FL-106": {
       "label": "Switching the model on command in a thread; markdown rendering in chat.",
@@ -135,6 +192,15 @@
       "screenshot": "FL-154.png",
       "flag": "F086",
       "observed": "The screenshot documents the stock subscription walk only. Full-row proof remains outstanding for the separate walk: Open the agent-type config; each type (agent, sub-agent, curator) has its own token-cost policy set to one of pinned, max, elbow or floor."
+    },
+    "FL-157": {
+      "label": "Constitution: spend walls, soft budgets per run or day that pause the work at the wall for the judge (symphony budget law).",
+      "walk": "Start a symphony with a small budget; when spend reaches the wall the run pauses and a boundary card appears on the Deck for the judge.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-157.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Start a symphony with a small budget; when spend reaches the wall the run pauses and a boundary card appears on the Deck for the judge."
     },
     "FL-158": {
       "label": "Switch models on command through the same path automatic routing uses; an off-switch to run on a single token or credit.",
@@ -306,6 +372,15 @@
       "screenshot": "FL-206.png",
       "flag": "F086",
       "observed": "Opened the device from the conversation and selected the subscription. Full-row proof remains outstanding for the separate walk: Open the Model Device from the conversation's model chip: the strategies (Pinned, Max, Elbow, Floor, Budget once the ledger has a burn, Local when offline) stand beside the ranked model list, each with what it means and the model it picks now, the one in force marked; the model in use has one paragraph naming its price in and out (the price the chip quotes), context, rank, thinking level, which strategy chose it and why, and since when. Click Elbow; a new thread's header chip, thread-list row, conversation configuration legend and spend-module model row all read 'Elbow · <model>'. Pick Floor and Budget from the rail the same way."
+    },
+    "FL-215": {
+      "label": "A button says what it does and one symbol means one thing: one word per action and one icon per meaning, held in two tables in the kit; a confirmation names the action, the thing and what is lost and answers Yes or No. Errors name the failure and a next step while preserving authored guidance; an empty state says what fills it; long instructions and legends open on demand.",
+      "walk": "Open the app. Sending is Send; X removes or closes; Deny wears the barred circle and Approve the check. Archive a thread, Reset a layout and delete a memory: each question names what is lost and offers bare Yes/No. Archiving… stays visible while busy. Import malformed recipe/plugin JSON and interrupt a read: the message names the failure and recovery, never diagnostics. Preserve an authored refusal and a repeated /remember response. Inspect empty modules for one line saying what fills them; open Roots' Legend and the creation scoring legend. Continue, Wrong and Never remain owner-pending under F240.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-215.png",
+      "flag": "F086",
+      "observed": "The Model Device refusal was walked with a local runner. This row's separate walk was outside the packet: Open the app. Sending is Send; X removes or closes; Deny wears the barred circle and Approve the check. Archive a thread, Reset a layout and delete a memory: each question names what is lost and offers bare Yes/No. Archiving… stays visible while busy. Import malformed recipe/plugin JSON and interrupt a read: the message names the failure and recovery, never diagnostics. Preserve an authored refusal and a repeated /remember response. Inspect empty modules for one line saying what fills them; open Roots' Legend and the creation scoring legend. Continue, Wrong and Never remain owner-pending under F240."
     }
   },
   "not_run": {
@@ -324,8 +399,6 @@
     "FL-014": "outside diff",
     "FL-015": "outside diff",
     "FL-016": "outside diff",
-    "FL-017": "outside diff",
-    "FL-018": "outside diff",
     "FL-019": "outside diff",
     "FL-020": "outside diff",
     "FL-021": "outside diff",
@@ -346,12 +419,10 @@
     "FL-036": "outside diff",
     "FL-037": "outside diff",
     "FL-038": "outside diff",
-    "FL-039": "outside diff",
     "FL-040": "dropped",
     "FL-041": "outside diff",
     "FL-042": "outside diff",
     "FL-043": "outside diff",
-    "FL-044": "outside diff",
     "FL-045": "outside diff",
     "FL-046": "outside diff",
     "FL-047": "outside diff",
@@ -379,8 +450,6 @@
     "FL-071": "outside diff",
     "FL-072": "outside diff",
     "FL-073": "outside diff",
-    "FL-075": "outside diff",
-    "FL-076": "outside diff",
     "FL-077": "horizon",
     "FL-078": "outside diff",
     "FL-079": "outside diff",
@@ -453,7 +522,6 @@
     "FL-150": "unverified",
     "FL-155": "outside diff",
     "FL-156": "outside diff",
-    "FL-157": "outside diff",
     "FL-159": "outside diff",
     "FL-197": "outside diff",
     "FL-160": "outside diff",
@@ -494,7 +562,6 @@
     "FL-211": "outside diff",
     "FL-212": "outside diff",
     "FL-213": "outside diff",
-    "FL-214": "outside diff",
-    "FL-215": "outside diff"
+    "FL-214": "outside diff"
   }
 }
