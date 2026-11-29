@@ -170,7 +170,7 @@ import {
   type AttunementTarget,
   type StickyAttunementPick,
 } from './attunement'
-import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, Select, TextField, Toggle } from './kit'
+import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, EmptyLine, Segmented, Select, TextField, Toggle } from './kit'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 /** SD-129: the modules the Off-screen bar draws as their emblem; any other keeps its name (T3). */
@@ -1192,7 +1192,6 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             <strong>Stage library</strong>
             <Button action="close" iconOnly variant="bare" type="button" aria-label="Close stage library" onClick={() => setLibraryOpen(false)} />
           </header>
-          <RackPluginUpload onInstalled={(id) => setLayout((current) => restoreStageModule(current, id))} />
           <ul>
             {STAGE_MODULE_IDS.map((moduleId) => {
               const present = layer.modules.some((module) => module.module_id === moduleId)
@@ -1221,6 +1220,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
               )
             })}
           </ul>
+          <RackPluginUpload onInstalled={(id) => setLayout((current) => restoreStageModule(current, id))} />
           {layer.removed_modules.length > 0 && (
             <>
               <h2>Removed instruments</h2>
@@ -1603,6 +1603,7 @@ function RackModuleFrame({
     >
       {usesTemplate && (
         <div className="rack-module__chrome">
+          <div role="heading" aria-level={2} aria-label={manifest.name} className="rack-module__heading">
           <div
             className="rack-module__drag"
             role={sheetMode ? undefined : 'button'}
@@ -1617,13 +1618,15 @@ function RackModuleFrame({
             <strong>{manifest.name}</strong>
             {manifest.id !== 't3' && <span
               className="rack-module__attunement"
+              hidden={scope === 'ATTUNED' && attunement?.source_instance_id === instanceId && attunement.name === manifest.name}
               data-testid={`attunement-${instanceId}`}
             >
               {attunementBadge(scope, attunement)}
             </span>}
           </div>
+          </div>
           {manifest.id === 'conversation' && conversationMode !== undefined && (
-            <div className="conversation-mode" role="group" aria-label="Conversation mode">
+            <Segmented className="conversation-mode" aria-label="Conversation mode">
               {(['focused', 'stack'] as const).map((mode) => (
                 <Button variant="bare"
                   key={mode}
@@ -1635,7 +1638,7 @@ function RackModuleFrame({
                   {mode === 'focused' ? 'Focused' : 'Deck'}
                 </Button>
               ))}
-            </div>
+            </Segmented>
           )}
           {/* T3's screen reads nothing from the rack, so it has no scope to show or set. */}
           {manifest.id !== 't3' && <RackSettingsControl
@@ -2167,9 +2170,8 @@ function ThreadsModule() {
   }
 
   return (
-    <aside className="thread-rail" aria-labelledby="thread-rail-title">
+    <aside className="thread-rail" aria-label="Threads">
       <div className="thread-rail__header">
-        <h2 id="thread-rail-title">Threads</h2>
         <Button action="close" iconOnly variant="bare"
           className="rail-close"
           type="button"
@@ -3140,7 +3142,8 @@ function ThreadEndModule({ inline = false }: { inline?: boolean }) {
     <div className="thread-end-module">
       {cards.length === 0 ? (inline ? null : (
         <section className="thread-end-card thread-end-card--empty">
-          <p title="Duplicate lessons are folded out; only durable candidates need review.">Archive a thread to review the memories it suggests.</p>
+          <h2>Thread memory review</h2>
+          <EmptyLine title="Duplicate lessons are folded out; only durable candidates need review.">No suggested memories to review.</EmptyLine>
         </section>
       )) : (
         <ThreadEndCard

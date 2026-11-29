@@ -3,6 +3,7 @@
 .symphony-deck__header p, .symphony-deck__header h1, .deck-stack h2, .deck-stack p { margin: 0; }
 .symphony-deck__header p, .deck-stack header span, .deck-lineage dt { color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-size: var(--text-md); }
 .symphony-deck__header h1 { font: 600 var(--text-xl)/1.05 var(--display-font); }
+.symphony-deck__header { flex-wrap: wrap; overflow-wrap: normal; }
 .symphony-deck .symphony-deck__header > span { --kit-fill: transparent; padding: .35rem .65rem; }
 .symphony-deck__rule { color: var(--muted); max-width: 52rem; }
 .symphony-deck .symphony-deck__empty { --kit-edge: var(--line); --kit-fill: transparent; padding: 2rem; color: var(--muted); }

@@ -446,6 +446,13 @@
     var(--seam-ff82f9842fa7);
 }
 
+.rack-module__heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
 .rack-module__drag {
   display: flex;
   align-items: center;
@@ -486,6 +493,10 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rack-remote--memory .memory-panel__header h2 {
+  display: none;
 }
 
 .rack-module__drag > .rack-module__attunement {

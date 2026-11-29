@@ -432,7 +432,6 @@ export function InjectionConsole() {
   return (
     <section className="instrument instrument--console">
       <header>
-        <h1>Injection Console</h1>
         {scope === 'ATTUNED' && rack.attunement?.kind === 'stack' && (
           <label>Conversation for preview
             <Select aria-label="Conversation for preview" data-tooltip-detail="Choose the thread whose gate the console reads." value={consoleThreadId ?? ''} onChange={(event) => {
