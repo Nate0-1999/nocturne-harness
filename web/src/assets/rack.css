@@ -4089,10 +4089,18 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
   background: var(--surface-deep);
   cursor: pointer;
 }
-.rack-remote[data-phone-stage] .chat-panel[data-deck] {
-  grid-template-rows: auto auto minmax(0, 1fr) 37%;
+.rack-remote[data-phone-stage] .symphony-deck { padding: .5rem; }
+.rack-remote[data-phone-stage]:has(> .chat-setup) { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.rack-remote[data-phone-stage] .deck-proposal-queue { max-height: none; margin-top: .4rem; padding: 0; }
+.rack-remote[data-phone-stage] .deck-proposal { padding: .55rem; }
+.rack-remote[data-phone-stage] .deck-proposal > :is(header, footer) { gap: .35rem; }
+.rack-remote[data-phone-stage] .deck-proposal > footer {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  small { grid-column: 1 / -1; grid-row: 2; }
 }
-.chat-panel[data-deck] > .symphony-deck { grid-row: 4; }
+.rack-remote[data-phone-stage] .deck-proposal__answer { max-height: 3.5rem; margin: .4rem 0; }
 
 .rack-remote[data-phone-stage] :is(.work-viz__header, .work-viz__project, .palace-nebula__controls) {
   flex-wrap: wrap;
@@ -4111,25 +4119,46 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
 
 @media (max-width: 480px) {
   .rack-shell--stage:has(.stage-viewport:not(.stage-viewport--sheet)) {
+    grid-template-rows: 3.25rem auto auto minmax(0, 1fr) auto auto;
     .stage-toolbar {
       flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: thin;
     }
-    .stage-layers { flex: 1 0 5rem; }
+    .stage-toolbar .stage-layers {
+      flex: 1 1 0;
+      touch-action: pan-x;
+      scrollbar-width: auto;
+      mask-image: linear-gradient(to right, black calc(100% - .5rem), transparent);
+    }
+    .stage-layers::-webkit-scrollbar { height: 3px; }
+    .stage-layers::-webkit-scrollbar-track { background: var(--surface-deep); }
+    .stage-layers::-webkit-scrollbar-thumb { background: var(--muted); }
+    .stage-layer-tab button:first-child { padding-inline: .4rem; }
     .stage-toolbar > :not(.stage-layers) { flex-shrink: 0; }
+    .stage-toolbar :is(.stage-layer-create, .stage-library-toggle, .stage-camera-controls button) {
+      min-width: 0;
+      width: 2rem;
+      padding-inline: .25rem;
+    }
     .stage-camera-controls button[data-testid="stage-fit"] { display: inline-flex; }
     .stage-recall {
-      left: .42rem;
-      right: .42rem;
+      position: static;
+      grid-row: 5;
+      margin: .15rem .42rem;
       max-width: none;
       justify-content: flex-start;
       touch-action: pan-x;
     }
-    .rack-stage-strip { display: block; }
+    .rack-stage-strip { display: block; grid-row: 6; }
+    > .profiler-live-runs { position: static; grid-row: 3; }
+    &:has(> .profiler-live-runs) .rack-overlay-module[data-open] {
+      top: 2.25rem;
+      > .rack-module__settings { position: absolute; }
+    }
+    &:has(.rack-overlay-module[data-open], .rack-overlay-module--dismissible) > .profiler-live-runs { position: absolute; }
     .rack-module__chrome { min-width: 0; }
     .stage-canvas > .rack-module { isolation: isolate; }
     .rack-module[data-phone-front] { z-index: 1; }
+    .rack-module[data-phone-obscured] { visibility: hidden; }
   }
   .rack-remote--header[data-phone-stage] .topbar {
     display: flex;
@@ -4161,11 +4190,11 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
   position: static;
   padding: .4rem .7rem;
 }
-.rack-remote[data-phone-stage] :is(.jobs-scroll, .security-scroll):has(td[data-label]) {
+.rack-remote[data-phone-stage] :is(.jobs-scroll:has(td[data-label]), .security-scroll) {
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table, tbody, tr { display: block; }
   tr { padding-block: .4rem; border-block-end: 1px solid var(--line); }
-  td {
+  td[data-label] {
     display: grid;
     grid-template-columns: 6rem minmax(0, 1fr);
     align-items: baseline;
@@ -4174,7 +4203,8 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
     border: 0;
     overflow-wrap: anywhere;
   }
-  td::before { content: attr(data-label); color: var(--muted); }
+  td[data-label]::before { content: attr(data-label); color: var(--muted); }
+  .security-empty { display: block; padding: .5rem; }
   td > small { grid-column: 2; margin: 0; }
   td > button { justify-self: start; }
 }

@@ -502,9 +502,11 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
     module, viewportSize.width, viewportSize.height, layer.camera.zoom,
   )) : layer.modules
   const front = phoneStage ? frames.find(frame => frame.instance_id === recalledPhoneFrame) : undefined
+  const behindFront = (frame: StageModuleLayout) =>
+    front !== undefined && front !== frame && stageModulesOverlap(front, frame)
   const offscreenModules = frames.filter(module => phoneStage
     ? !moduleFitsViewport(module, layer.camera, viewportSize.width, viewportSize.height, 0) ||
-      (front !== undefined && front !== module && stageModulesOverlap(front, module))
+      behindFront(module)
     : moduleIsOffscreen(module, layer.camera, viewportSize.width, viewportSize.height))
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
@@ -776,6 +778,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       : 'Edited set'
 
   function changeCamera(camera: StageCamera) {
+    setRecalledPhoneFrame(null)
     setLayout((current) => updateStageCamera(current, camera))
   }
 
@@ -880,6 +883,16 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const toolbarInert = openGate !== null || dismissibleOverlay !== null
   const runningProfiles = <ProfileRunList runs={snapshot.profileRuns} current={snapshot.selectedThreadId}
     onOpen={(id) => rackSelectionSurface.select({ kind: 'profile_run', id })} />
+  const recallBar = !sheetMode && offscreenModules.length > 0 && (
+    <nav className="stage-recall" aria-label="Off-screen modules" inert={toolbarInert || undefined}>
+      <span>Off-screen</span>
+      {offscreenModules.map((module) => (
+        <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
+          {RACK_MANIFESTS[module.module_id].name}
+        </Button>
+      ))}
+    </nav>
+  )
   return (
     <PhoneStageContext.Provider value={phoneStage}>
     <div
@@ -1072,8 +1085,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         >
           Library
         </Button>
-        <div className="stage-running-profiles">{!toolbarInert && runningProfiles}</div>
+        {!phoneStage && <div className="stage-running-profiles">{!toolbarInert && runningProfiles}</div>}
       </div>
+      {phoneStage && !toolbarInert && runningProfiles}
 
       <div
         ref={viewportRef}
@@ -1103,6 +1117,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
               instanceId={module.instance_id}
               frame={frames[index]!}
               phoneFront={front?.instance_id === module.instance_id}
+              phoneObscured={behindFront(frames[index]!)}
               manifest={RACK_MANIFESTS[module.module_id]}
               sheetMode={sheetMode}
               x={module.x}
@@ -1152,17 +1167,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             )
           })}
         </div>
-        {!sheetMode && offscreenModules.length > 0 && (
-          <nav className="stage-recall" aria-label="Off-screen modules">
-            <span>Off-screen</span>
-            {offscreenModules.map((module) => (
-              <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
-                {RACK_MANIFESTS[module.module_id].name}
-              </Button>
-            ))}
-          </nav>
-        )}
+        {!phoneStage && recallBar}
       </div>
+      {phoneStage && recallBar}
 
       <div className="rack-stage-strip" data-rack-module="spend_strip" data-open={spendStripOpen || undefined}>
         <Button action={spendStripOpen ? 'collapse' : 'expand'} iconOnly variant="bare"
@@ -1351,6 +1358,7 @@ function DismissibleRackOverlay({
 
 interface RackModuleFrameProps {
   phoneFront: boolean
+  phoneObscured: boolean
   frame: StageModuleLayout
   sheetMode?: boolean
   instanceId: string
@@ -1388,6 +1396,7 @@ interface RackModuleFrameProps {
 function RackModuleFrame({
   frame,
   phoneFront,
+  phoneObscured,
   sheetMode = false,
   instanceId,
   manifest,
@@ -1583,6 +1592,7 @@ function RackModuleFrame({
       data-rack-instance={instanceId}
       data-testid={`rack-module-${instanceId}`}
       data-phone-front={phoneFront || undefined}
+      data-phone-obscured={phoneObscured || undefined}
       data-grid-x={x}
       data-grid-y={y}
       data-grid-width={width}
@@ -1876,7 +1886,9 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'threads' ? (
         <ThreadsModule />
       ) : moduleId === 'conversation' ? (
-        conversationMode === 'stack' ? (phoneStage ? <ChatModule deck /> : <SymphonyDeck />) : <ChatModuleSlot />
+        conversationMode === 'stack' ? (
+          <>{phoneStage && <ChatModule setupOnly />}<SymphonyDeck /></>
+        ) : <ChatModuleSlot />
       ) : moduleId === 'memory' ? (
         <MemoryModule />
       ) : moduleId === 'vitals' ? (
@@ -2443,7 +2455,7 @@ function ThreadWorkspaceContext({
   )
 }
 
-function ChatModule({ deck = false }: { deck?: boolean }) {
+function ChatModule({ setupOnly = false }: { setupOnly?: boolean }) {
   const snapshot = useRackSnapshot()
   const rackSelection = useRackSelection()
   const { events, selection } = useRackPlugin()
@@ -2828,14 +2840,16 @@ function ChatModule({ deck = false }: { deck?: boolean }) {
       </header>
   )
 
+  const controls = snapshot.phoneStage ? (
+    <details className="chat-setup">
+      <summary>Conversation setup · {orchestration}</summary>
+      {setup}
+    </details>
+  ) : setup
+  if (setupOnly) return controls
   return (
-    <main className="chat-panel" aria-labelledby="thread-title" data-deck={deck || undefined}>
-      {snapshot.phoneStage ? (
-        <details className="chat-setup">
-          <summary>Conversation setup · {orchestration}</summary>
-          {setup}
-        </details>
-      ) : setup}
+    <main className="chat-panel" aria-labelledby="thread-title">
+      {controls}
 
       {(snapshot.globalError !== null || selectedThread?.lastError !== null) && (
         <div className="error-line" role="status" data-testid="error-line">
@@ -2898,7 +2912,7 @@ function ChatModule({ deck = false }: { deck?: boolean }) {
         </Button>
       )}
 
-      {deck ? <SymphonyDeck /> : <form className="composer" onSubmit={submitPrompt} aria-label="Prompt composer">
+      <form className="composer" onSubmit={submitPrompt} aria-label="Prompt composer">
         {/* SD-096 (d): the question takes the composer's full width; the action column is too narrow for it. */}
         {archiveAsking !== null && archiveAsking === selectedThreadId && <Confirm question="Archive this thread?" lost="The thread closes and leaves the list; its memories go to your review."
           onYes={() => { setArchiveAsking(null); archiveThread() }} onNo={() => setArchiveAsking(null)} />}
@@ -3060,7 +3074,7 @@ function ChatModule({ deck = false }: { deck?: boolean }) {
             {activeRun === null ? 'Send' : 'Queue'}
           </Button>
         </div>
-      </form>}
+      </form>
     </main>
   )
 }

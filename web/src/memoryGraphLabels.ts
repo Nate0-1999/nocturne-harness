@@ -29,6 +29,7 @@ const COLLISION_GAP = 1.5
 /** PLAN M2ST3 finding 7a: higher-signal graph labels win; colliding labels stay hidden. */
 export function declutterGraphLabels(
   candidates: readonly GraphLabelCandidate[],
+  phone?: { fontSize: number; width: number; height: number },
 ): VisibleGraphLabel[] {
   const accepted: VisibleGraphLabel[] = []
   const ordered = [...candidates].sort((left, right) => (
@@ -36,18 +37,23 @@ export function declutterGraphLabels(
   ))
 
   // The graph grows a row at a time; the lowest row's labels still fit below their nodes.
-  const bottom = Math.max(VIEWBOX_HEIGHT, ...candidates.map((candidate) => candidate.y + candidate.radius + 6))
+  const bottom = phone?.height ?? Math.max(VIEWBOX_HEIGHT, ...candidates.map((candidate) => candidate.y + candidate.radius + 6))
+  const viewWidth = phone?.width ?? VIEWBOX_WIDTH
+  const maxCharacters = phone ? Math.min(MAX_CHARACTERS, Math.floor((viewWidth - 2) / phone.fontSize)) : MAX_CHARACTERS
+  if (maxCharacters < 1) return []
   for (const candidate of ordered) {
-    const text = compactLabel(candidate.label)
-    const width = Math.min(18, Math.max(4, text.length * CHARACTER_WIDTH))
-    const below = candidate.y + candidate.radius + 4
+    const text = compactLabel(candidate.label, maxCharacters)
+    const width = phone ? text.length * phone.fontSize : Math.min(18, Math.max(4, text.length * CHARACTER_WIDTH))
+    const height = phone ? phone.fontSize * 1.2 : LABEL_HEIGHT
+    const descent = phone ? phone.fontSize * .3 : .6
+    const below = candidate.y + candidate.radius + Math.max(4, height)
     const above = candidate.y - candidate.radius - 2
-    const x = clamp(candidate.x, width / 2 + 1, VIEWBOX_WIDTH - width / 2 - 1)
+    const x = clamp(candidate.x, width / 2 + 1, viewWidth - width / 2 - 1)
     // TASTE-06: a label that collides below its node tries above before it stays hidden.
     const placed = (below + 1 > bottom ? [above] : [below, above]).map((y) => ({
       y,
-      box: { left: x - width / 2, right: x + width / 2, top: y - LABEL_HEIGHT, bottom: y + 0.6 },
-    })).find(({ box }) => box.top >= 0 && !accepted.some((label) => boxesOverlap(box, label.box)))
+      box: { left: x - width / 2, right: x + width / 2, top: y - height, bottom: y + descent },
+    })).find(({ box }) => box.top >= 0 && (!phone || box.bottom <= bottom) && !accepted.some((label) => boxesOverlap(box, label.box)))
     if (placed === undefined) {
       continue
     }
@@ -57,11 +63,11 @@ export function declutterGraphLabels(
   return accepted.sort((left, right) => left.id.localeCompare(right.id))
 }
 
-function compactLabel(value: string): string {
+function compactLabel(value: string, maxCharacters: number): string {
   const normalized = value.trim().replace(/\s+/g, ' ')
-  return normalized.length <= MAX_CHARACTERS
+  return normalized.length <= maxCharacters
     ? normalized
-    : `${normalized.slice(0, MAX_CHARACTERS - 1).trimEnd()}…`
+    : `${normalized.slice(0, maxCharacters - 1).trimEnd()}…`
 }
 
 function priority(candidate: GraphLabelCandidate): number {
