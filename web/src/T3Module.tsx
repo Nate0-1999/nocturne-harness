@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './kit'
 import { createHostPluginApi, getRackSnapshot, RACK_MANIFESTS, RackApiProvider, useRackHostSnapshot } from './rack'
-import { BoundaryCards } from './SymphonyDeck'
+import { BoundaryCards, latestDeckStacks } from './SymphonyDeck'
+import { SymphonyDeliberationCard, SymphonyResultCard } from './SymphonyCards'
 
 // `load` counts the addresses sent to the frame: the same address again is still a fresh load.
 type Screen = { url: string, load: number } | { line: string } | null
@@ -14,7 +15,10 @@ const api = { ...host, events: { ...host.events, getSnapshot: getRackSnapshot } 
  * so the host page frames it directly; a rack frame's address would be refused.
  * SD-124: it stays in step with the Stage's open thread, both ways. */
 export function T3Module() {
-  const open = useRackHostSnapshot().selectedThreadId
+  const snapshot = useRackHostSnapshot()
+  const open = snapshot.selectedThreadId
+  const messages = (open && snapshot.threads[open]?.messages || []).filter((message) => message.role === 'assistant')
+  const stacks = latestDeckStacks(messages)
   const [screen, setScreen] = useState<Screen>(null)
   const [attempt, setAttempt] = useState(0)
   const [unanswered, setUnanswered] = useState('')
@@ -92,6 +96,18 @@ export function T3Module() {
       <div className="t3-module__crossing" data-testid="t3-module-crossing">
         <RackApiProvider api={api}>
           <BoundaryCards onFailure={setUnanswered} />
+          {messages.flatMap((message) => message.events.map((event) => {
+            if (event.event_kind === 'symphony_result') return (
+              <details key={String(event.symphony_id)}>
+                <summary>Symphony result</summary><SymphonyResultCard event={event} />
+              </details>
+            )
+            if (event.event_kind !== 'symphony_deliberation') return null
+            const stack = stacks.find((item) => item.launch.draft_id === event.draft_id)
+            return (!stack || stack.state === 'blocked') && (
+              <SymphonyDeliberationCard key={String(event.draft_id)} event={event} launched={stack} />
+            )
+          }))}
         </RackApiProvider>
         {unanswered !== '' && <p role="status">{unanswered}</p>}
       </div>

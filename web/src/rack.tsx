@@ -134,6 +134,7 @@ export type RackAction =
       symphony?: SymphonyLaunch
       proposed_response?: { proposal_run_id: string }
     }
+  | { type: 'symphony.compose' }
   | { type: 'symphony.intervene'; intervention: SymphonyIntervention }
   | { type: 'run.cancel'; run_id?: Ulid }
   | { type: 'thread.archive'; thread_id?: string }
@@ -344,7 +345,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
     streams: ['thread.snapshot', 'run.*', 'error', 'parameter.change', 'model.change'],
     actions: [
       'project.select', 'prompt.submit', 'prompt.interject', 'boundary.decide', 'draft.update', 'run.cancel', 'thread.archive',
-      'queue.load', 'queue.decide', 'thread.select', 'symphony.intervene', 'thread.rename_project',
+      'queue.load', 'queue.decide', 'symphony.compose', 'thread.select', 'symphony.intervene', 'thread.rename_project',
       'thread.rewind', 'thread.compactions',
       'symphony.context', 'symphony.memory',
       'symphony.result',
@@ -533,7 +534,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
   // to and answers a crossing asked for from T3; it reads nothing else from the rack.
   t3: {
     id: 't3', name: 'T3', version: '1.0.0', class: 'control', slot: 'panel',
-    streams: [], actions: ['thread.select', 'boundary.decide'],
+    streams: [], actions: ['thread.select', 'boundary.decide', 'prompt.submit'],
     bounds: stageGridBounds({ w: 20, h: 20 }), movable: true,
     law_bound: false, default_scope: 'GLOBAL',
   },
@@ -705,6 +706,13 @@ function dispatchRackAction<Action extends RackAction>(
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ memory_id: action.memory_id, added: action.added }),
         }) as Promise<RackActionResult<Action>>
+      case 'symphony.compose': {
+        const threadId = getRackSnapshot().selectedThreadId
+        if (threadId === null) throw new Error('Select a thread first.')
+        return threadOpened(threadId).then(() => fetchJson(
+          `/v1/threads/${encodeURIComponent(threadId)}/symphony/draft`, { method: 'POST' },
+        )) as Promise<RackActionResult<Action>>
+      }
       case 'symphony.intervene':
         return harnessClient.submitPrompt(
           'Steer this symphony.',

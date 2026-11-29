@@ -14,10 +14,10 @@ import { Button, TextArea, TextField, Toggle } from './kit'
 import { formatHumanUsd } from './humanNumbers'
 import type { DeckStack } from './SymphonyDeck'
 
-type DraftAuthority = Omit<SymphonyAuthority, 'signed'> & { signed: boolean }
+type DraftAuthority = { [K in keyof Omit<SymphonyAuthority, 'signed'>]: SymphonyAuthority[K] | '' } & { signed: boolean }
 
-function counted(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`
+function counted(count: number | '', one: string, many = `${one}s`): string {
+  return `${count === '' ? '—' : count} ${count === 1 ? one : many}`
 }
 
 interface SymphonyDraft {
@@ -93,12 +93,12 @@ function parseCharter(value: unknown): SymphonyJudgeCharter | null {
 function parseAuthority(value: unknown): DraftAuthority | null {
   const item = record(value)
   if (item === null) return null
-  const attempts = integer(item.attempts)
-  const maxRounds = integer(item.max_rounds)
-  const depthCap = integer(item.depth_cap)
-  const children = integer(item.children_per_attempt)
-  const minutes = integer(item.duration_minutes)
-  const spend = text(item.spend_wall_usd)
+  const attempts = item.attempts === null ? '' : integer(item.attempts)
+  const maxRounds = item.max_rounds === null ? '' : integer(item.max_rounds)
+  const depthCap = item.depth_cap === null ? '' : integer(item.depth_cap)
+  const children = item.children_per_attempt === null ? '' : integer(item.children_per_attempt)
+  const minutes = item.duration_minutes === null ? '' : integer(item.duration_minutes)
+  const spend = item.spend_wall_usd === null ? '' : text(item.spend_wall_usd)
   if (
     attempts === null || maxRounds === null || depthCap === null || children === null ||
     minutes === null || spend === null || typeof item.signed !== 'boolean'
@@ -186,18 +186,17 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
   if (draft === null || authority === null) return null
   const draftId = draft.draft_id
   const currentAuthority = authority
-  const complete = objective.trim() !== '' && motivation.trim() !== '' &&
-    recipe.every((step) => step.title.trim() !== '' && step.done_when.trim() !== '') &&
-    charters.every((charter) =>
-      charter.rubric.every((item) => item.trim() !== '') &&
-      charter.evidence_requirements.every((item) => item.trim() !== '') &&
-      (charter.seat !== 'performance' || charter.metrics.every((item) => item.trim() !== ''))
-    ) && authority.signed
+  const limitsReady = [authority.attempts, authority.max_rounds, authority.duration_minutes]
+    .every((n) => typeof n === 'number' && Number.isInteger(n) && n > 0)
+    && [authority.depth_cap, authority.children_per_attempt]
+      .every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)
+    && Number(authority.spend_wall_usd) > 0 && Number.isFinite(Number(authority.spend_wall_usd))
   const waitingFor = objective.trim() === '' ? 'Enter the desired outcome.'
     : motivation.trim() === '' ? 'Say why this needs a Symphony.'
     : recipe.some((step) => !step.title.trim() || !step.done_when.trim()) ? 'Fill in each recipe step and its done condition.'
     : charters.some((charter) => charter.rubric.some((item) => !item.trim()) || charter.evidence_requirements.some((item) => !item.trim()) || (charter.seat === 'performance' && charter.metrics.some((item) => !item.trim()))) ? 'Fill in every judge rubric, evidence requirement and performance metric.'
-    : !authority.signed ? 'Authorize the limits before signing.' : null
+    : !limitsReady ? 'Fill in the missing or invalid limits.' : !authority.signed ? 'Authorize the limits before signing.' : null
+  const complete = waitingFor === null
 
   function updateStep(index: number, update: Partial<SymphonyRecipeStep>) {
     setRecipe((current) => replaceAt(current, index, { ...current[index]!, ...update }))
@@ -206,7 +205,7 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
   function updateCharter(index: number, field: 'rubric' | 'evidence_requirements' | 'metrics', value: string) {
     setCharters((current) => replaceAt(current, index, {
       ...current[index]!,
-      [field]: [value],
+      [field]: value.split('\n'),
     }))
   }
 
@@ -230,7 +229,12 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
         evidence_requirements: charter.evidence_requirements.map((item) => item.trim()),
         metrics: charter.metrics.map((item) => item.trim()),
       })),
-      authority: { ...currentAuthority, signed: true },
+      authority: {
+        attempts: Number(currentAuthority.attempts), max_rounds: Number(currentAuthority.max_rounds),
+        depth_cap: Number(currentAuthority.depth_cap), children_per_attempt: Number(currentAuthority.children_per_attempt),
+        duration_minutes: Number(currentAuthority.duration_minutes), spend_wall_usd: currentAuthority.spend_wall_usd,
+        signed: true,
+      },
       hold_for_steering: false,
     }
     try {
@@ -273,19 +277,19 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
       <fieldset><legend>Fixed judge charters</legend>
         {charters.map((charter, index) => <div className="symphony-judge" key={charter.seat}>
           <strong>{charter.seat}</strong>
-          <label>Rubric<TextField value={charter.rubric[0]} onChange={(event) => updateCharter(index, 'rubric', event.target.value)} /></label>
-          <label>Required evidence<TextField value={charter.evidence_requirements[0]} onChange={(event) => updateCharter(index, 'evidence_requirements', event.target.value)} /></label>
-          {charter.seat === 'performance' && <label>Precalculated metric<TextField value={charter.metrics[0]} onChange={(event) => updateCharter(index, 'metrics', event.target.value)} /></label>}
+          <label>Rubric<TextArea value={charter.rubric.join('\n')} onChange={(event) => updateCharter(index, 'rubric', event.target.value)} /></label>
+          <label>Required evidence<TextArea value={charter.evidence_requirements.join('\n')} onChange={(event) => updateCharter(index, 'evidence_requirements', event.target.value)} /></label>
+          {charter.seat === 'performance' && <label>Precalculated metric<TextArea value={charter.metrics.join('\n')} onChange={(event) => updateCharter(index, 'metrics', event.target.value)} /></label>}
         </div>)}
       </fieldset>
       <fieldset><legend>T2 AUTHORITY — real walls</legend>
         <div className="symphony-authority">
-          <label>Attempts<TextField type="number" min="1" value={authority.attempts} onChange={(event) => setAuthority({ ...authority, attempts: event.target.valueAsNumber })} /></label>
+          <label>Attempts<TextField type="number" min="1" value={authority.attempts} onChange={(event) => setAuthority({ ...authority, attempts: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
           <label>Spend USD<TextField type="number" min="0.01" step="0.01" value={authority.spend_wall_usd} onChange={(event) => setAuthority({ ...authority, spend_wall_usd: event.target.value })} /></label>
-          <label>Rounds<TextField type="number" min="1" value={authority.max_rounds} onChange={(event) => setAuthority({ ...authority, max_rounds: event.target.valueAsNumber })} /></label>
-          <label>Depth<TextField type="number" min="0" value={authority.depth_cap} onChange={(event) => setAuthority({ ...authority, depth_cap: event.target.valueAsNumber })} /></label>
-          <label>Children / attempt<TextField type="number" min="0" value={authority.children_per_attempt} onChange={(event) => setAuthority({ ...authority, children_per_attempt: event.target.valueAsNumber })} /></label>
-          <label>Minutes<TextField type="number" min="1" value={authority.duration_minutes} onChange={(event) => setAuthority({ ...authority, duration_minutes: event.target.valueAsNumber })} /></label>
+          <label>Rounds<TextField type="number" min="1" value={authority.max_rounds} onChange={(event) => setAuthority({ ...authority, max_rounds: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
+          <label>Depth<TextField type="number" min="0" value={authority.depth_cap} onChange={(event) => setAuthority({ ...authority, depth_cap: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
+          <label>Children / attempt<TextField type="number" min="0" value={authority.children_per_attempt} onChange={(event) => setAuthority({ ...authority, children_per_attempt: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
+          <label>Minutes<TextField type="number" min="1" value={authority.duration_minutes} onChange={(event) => setAuthority({ ...authority, duration_minutes: event.target.value === '' ? '' : event.target.valueAsNumber })} /></label>
         </div>
         <label className="symphony-check symphony-sign"><Toggle checked={locked || authority.signed} onChange={(event) => setAuthority({ ...authority, signed: event.target.checked })} /> I authorize up to {counted(authority.attempts, 'attempt')}, ${authority.spend_wall_usd}, {counted(authority.max_rounds, 'round')}, depth {authority.depth_cap}, {counted(authority.children_per_attempt, 'child', 'children')} per attempt, and {counted(authority.duration_minutes, 'minute')}.</label>
       </fieldset>
