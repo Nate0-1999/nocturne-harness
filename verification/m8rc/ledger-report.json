@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "d2ff65cf2ed0122f4b81b189468a2d523ef756c8"
+      "head": "7fd48e61dcd25a1df43fa764f4d1dcc8c739a243"
     }
   ],
   "unmapped": {
@@ -15,7 +15,7 @@
     "harness/src/harness/symphony_context.py": "Inherited from the Symphony parent. M8RC made no change to this path.",
     "harness/src/harness/symphony_result.py": "Inherited from the Symphony parent. M8RC made no change to this path.",
     "harness/tests/test_agent.py": "Inherited from the Symphony parent. M8RC made no change to this path.",
-    "harness/tests/test_symphony_experience.py": "Regression coverage for journal-only reads and stale steering history.",
+    "harness/tests/test_symphony_experience.py": "Reopen real journals through app startup, including a stale running snapshot after progress.",
     "harness/tests/test_symphony_runtime.py": "Inherited from the Symphony parent. M8RC made no change to this path.",
     "harness/tests/test_symphony_worker.py": "Inherited from the Symphony parent. M8RC made no change to this path.",
     "harness/tests/test_worktree_retention.py": "Inherited from the Symphony parent. M8RC made no change to this path.",
