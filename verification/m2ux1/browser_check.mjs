@@ -210,7 +210,10 @@ async function openModule(targetPage, moduleId) {
   } else if (moduleId === 'injection_console') {
     await targetPage.getByRole('tab', { name: 'Injection' }).click()
   } else if (moduleId === 'model_device') {
-    const modelControl = frame(targetPage, 'conversation').locator('button[aria-label^="Active model:"]')
+    const conversation = frame(targetPage, 'conversation')
+    const closedSetup = conversation.locator('.chat-setup:not([open]) > summary')
+    if (await closedSetup.count()) await closedSetup.evaluate(element => element.click())
+    const modelControl = conversation.locator('button[aria-label^="Active model:"]')
     await modelControl.waitFor()
     await modelControl.evaluate((element) => element.click())
     // SD-101: the box opens the pinned-model list; its last row opens the device.
