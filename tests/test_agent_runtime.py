@@ -469,6 +469,7 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         assert draft["authority"]["signed"] is False
         assert "performance measures" in str(outcome.message_history)
         assert "performance judge evidence" in str(outcome.message_history)
+        assert "Signing is unavailable" in str(outcome.message_history)
     assert not any(e.get("event_kind") == "symphony_started" for e in emitter.events)
 
 

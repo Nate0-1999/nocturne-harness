@@ -190,7 +190,11 @@ class SymphonyDraftPlan(BaseModel, extra="forbid"):
     motivation_judge: SymphonyDraftCharter
     implementation_judge: SymphonyDraftCharter
     performance_judge: SymphonyDraftCharter
-    performance_metrics: tuple[str, ...] = ()
+    performance_metrics: tuple[str, ...] = Field(
+        default=(),
+        description="The performance judge’s measures, including targets and units supplied by "
+        "the owner. Leave empty if the conversation supplies no measure.",
+    )
     limits: SymphonyDraftLimits = SymphonyDraftLimits()
 
     @classmethod

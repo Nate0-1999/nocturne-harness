@@ -572,7 +572,9 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
                     missing.append(f"{seat} judge evidence")
             missing.extend(key for key, value in plan.limits.model_dump().items() if value is None)
             return "Unsigned draft opened. Only the owner can sign on the card." + (
-                " Tell the owner which fields are blank: " + ", ".join(missing) if missing else ""
+                " Signing is unavailable. Tell the owner to complete: " + ", ".join(missing)
+                if missing
+                else ""
             )
 
         super().__init__(
