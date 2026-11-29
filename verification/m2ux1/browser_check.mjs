@@ -129,20 +129,15 @@ async function checkResultReview(browser, message) {
   try {
     await phone.goto(baseUrl)
     await waitForRack(phone)
-    await waitForSavedFrame(phone)
-    const recallConversation = phone.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name: 'Conversation', exact: true })
-    if (await recallConversation.isVisible()) await recallConversation.tap()
+    // At native phone zoom, a touch inside the iframe lands on the same CSS pixel as its label.
+    await phone.getByRole('button', { name: 'Zoom out', exact: true }).tap()
+    const recall = phone.getByRole('navigation', { name: 'Off-screen modules' })
+      .getByRole('button', { name: 'Conversation', exact: true })
+    await recall.tap()
     await phone.getByRole('button', { name: 'Deck', exact: true }).first().tap()
     const result = frame(phone, 'conversation').getByRole('region', { name: 'Project result' })
     const review = result.getByRole('button', { name: 'Review result for project' })
-    // Chromium reports child-frame tap coordinates before the Stage camera scales them.
-    await review.scrollIntoViewIfNeeded()
-    const center = await review.evaluate(button => {
-      const rect = button.getBoundingClientRect()
-      return { x: (rect.left + rect.width / 2) / innerWidth, y: (rect.top + rect.height / 2) / innerHeight }
-    })
-    const box = await phone.getByTestId('rack-plugin-frame-conversation').boundingBox()
-    await phone.touchscreen.tap(box.x + box.width * center.x, box.y + box.height * center.y)
+    await review.tap()
     if (message) {
       await fullyInView(result.getByRole('status').filter({ hasText: message }))
     } else {
@@ -217,14 +212,13 @@ async function openModule(targetPage, moduleId) {
     }
   } else if (moduleId === 'memory_graph') {
     await targetPage.getByRole('tab', { name: 'Graph' }).click()
-    const recall = targetPage.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name: 'Memory Graph', exact: true })
-    if (await recall.isVisible()) await recall.click()
   } else if (moduleId === 'injection_console') {
     await targetPage.getByRole('tab', { name: 'Injection' }).click()
   } else if (moduleId === 'model_device') {
     const conversation = frame(targetPage, 'conversation')
-    const closedSetup = conversation.locator('.chat-setup:not([open]) > summary')
-    if (await closedSetup.count()) await closedSetup.evaluate(element => element.click())
+    if (targetPage.viewportSize().width <= 480) {
+      await conversation.locator('.chat-setup > summary').evaluate((summary) => summary.click())
+    }
     const modelControl = conversation.locator('button[aria-label^="Active model:"]')
     await modelControl.waitFor()
     await modelControl.evaluate((element) => element.click())
@@ -240,6 +234,13 @@ async function openModule(targetPage, moduleId) {
     await frame(targetPage, 'threads').locator('.thread-item--selected')
       .getByRole('button', { name: 'Yes', exact: true })
       .evaluate((element) => element.click())
+  }
+  if (targetPage.viewportSize().width <= 480) {
+    const name = { palace_queue: 'Memory Ingest', memory_graph: 'Memory Graph', injection_console: 'Injection Console' }[moduleId]
+    if (name) {
+      const recall = targetPage.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name, exact: true })
+      if (await recall.count()) await recall.click()
+    }
   }
   await targetPage.getByTestId(`rack-plugin-frame-${moduleId}`).waitFor()
 }
@@ -310,18 +311,7 @@ async function collectNodes(targetPage) {
     ))
   }
   nodes.push(...await collectCanvasTextNodes(targetPage))
-  // Audit the visible stage. A foreground module can fully cover a background widget.
-  return targetPage.evaluate(nodes => {
-    if (!document.querySelector('.rack-overlay-module--dismissible')) return nodes
-    return nodes.filter(node => {
-      if (node.overlayControl) return true
-      const { x, y, width, height } = node.rect
-      return ![[0.05, 0.05], [0.95, 0.05], [0.5, 0.5], [0.05, 0.95], [0.95, 0.95]].every(([dx, dy]) => {
-        const front = document.elementFromPoint(x + width * dx, y + height * dy)?.closest('.rack-overlay-module--dismissible')
-        return front && front.dataset.rackModule !== node.scope
-      })
-    })
-  }, nodes)
+  return nodes
 }
 
 async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1) {
@@ -374,6 +364,14 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
     return candidates.filter(visible).flatMap((element, index) => {
       const rect = clippedRect(element)
       if (rect === null) return []
+      // The phone Stage has a Spend strip. Count its shell controls only where a tap can
+      // reach them, including while a full-width overlay is open above the Stage.
+      if (options.scope === 'shell' && innerWidth <= 480 && element.closest('.rack-stage-strip')) {
+        const covered = [rect.left + 1, rect.right - 1].every(x =>
+          [rect.top + 1, rect.bottom - 1].every(y =>
+            document.elementFromPoint(x, y)?.closest('.rack-overlay-module')))
+        if (covered) return []
+      }
       const label = (
         element.getAttribute('aria-label') ??
         element.getAttribute('data-testid') ??
@@ -384,7 +382,6 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
         id: `${options.scope}-${index}`,
         label,
         scope: options.scope,
-        overlayControl: Boolean(element.closest('.rack-overlay-module')),
         rect: {
           x: rect.left * options.scaleX + options.offsetX,
           y: rect.top * options.scaleY + options.offsetY,
