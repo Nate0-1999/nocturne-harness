@@ -129,6 +129,7 @@ try {
   await phonePage.goto(fixtureUrl, { waitUntil: 'domcontentloaded' })
   const library = phonePage.getByTestId('stage-library-toggle')
   await library.waitFor()
+  await library.scrollIntoViewIfNeeded()
   const libraryBox = await library.boundingBox()
   const finger = await phone.newCDPSession(phonePage)
   const point = { x: Math.round(libraryBox.x + libraryBox.width / 2), y: Math.round(libraryBox.y + libraryBox.height / 2) }

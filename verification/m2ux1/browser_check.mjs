@@ -287,6 +287,12 @@ async function collectNodes(targetPage) {
     const box = await frameElement.boundingBox()
     const inert = await frameElement.evaluate((element) => Boolean(element.closest('[inert]')))
     if (box === null || inert) continue
+    const behindOverlay = await frameElement.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      return !element.closest('.rack-overlay-module') && [box.left + 1, box.right - 1].every(x =>
+        [box.top + 1, box.bottom - 1].every(y => document.elementFromPoint(x, y)?.closest('.rack-overlay-module')))
+    })
+    if (behindOverlay) continue
     const frameSize = await frameElement.evaluate((element) => ({
       width: element.clientWidth,
       height: element.clientHeight,
