@@ -4736,4 +4736,4 @@ A loopback front attests admission on every request, including socket upgrades. 
 
 ### M8PN · One phone on the Mac (P3, SD-133, A-118 draft)
 
-The running daemon owns foreground Serve and remembers one stable device ID in its private home. The front checks the exact authority and Serve’s device address against a recent status reply. A full 2.5-second reply window for the next poll bounds admission to five seconds from the previous sample’s start. Its proof stays in memory. On 2026-11-29 the gate ruled that an owner-created second forward into the front’s loopback port is outside this boundary. The owner is informed and may overrule it.
+The running daemon owns foreground Serve and remembers one stable device ID in its private home. The front checks the exact authority and Serve’s device address against a recent status reply. A full 2.5-second reply window for the next poll bounds admission to five seconds from the previous sample’s start. Its proof stays in memory. On 2026-11-28 the gate ruled that an owner-created second forward into the front’s loopback port is outside this boundary. The owner is informed and may overrule it.

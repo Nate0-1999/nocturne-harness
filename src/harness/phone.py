@@ -25,6 +25,11 @@ from harness.phone_front import PhoneFront
 _DNS = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+")
 _POLL_INTERVAL = 0.85
 _REPLY_WINDOW = 2.5
+_DAMAGED = object()
+_REPAIR = (
+    "Phone entry closed. phone-device.json is damaged. "
+    "Run nocturne phone off, then nocturne phone on."
+)
 
 
 class Tailnet:
@@ -217,6 +222,20 @@ def _save(path, value):
     _atomic_write_config(path, json.dumps(value) + "\n")
 
 
+def _read_choice(path):
+    try:
+        choice = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        return _DAMAGED
+    if not isinstance(choice, dict) or not choice.get("revision"):
+        return _DAMAGED
+    if choice.get("id") and not choice.get("name"):
+        return _DAMAGED
+    return choice
+
+
 class PhoneService:
     """The packaged daemon watches the Mac owner's private approval file."""
 
@@ -258,13 +277,17 @@ class PhoneService:
         session = previous = None
         try:
             while True:
-                choice = _read(self.choice)
+                choice = _read_choice(self.choice)
                 if choice != previous:
                     if session:
                         session.cancel()
                         await asyncio.gather(session, return_exceptions=True)
                     self.clear()
-                    session = asyncio.create_task(self.run(choice)) if choice else None
+                    session = (
+                        asyncio.create_task(self.run(choice))
+                        if choice and choice is not _DAMAGED
+                        else None
+                    )
                     previous = choice
                 await asyncio.sleep(0.1)
         finally:
@@ -304,7 +327,7 @@ class PhoneService:
                 addresses = await asyncio.to_thread(tailnet.addresses, device) if device else set()
                 received = time.monotonic()
                 next_poll = max(sampled + _POLL_INTERVAL, received)
-                if _read(self.choice) != choice:
+                if _read_choice(self.choice) != choice:
                     return
                 if expiry:
                     expiry.cancel()
@@ -359,9 +382,16 @@ def _running(home):
 def phone_nocturne(config, stdout, action="status", stdin=None):
     home = config.home
     choice_path = home / "phone-device.json"
-    choice = _read(choice_path)
+    choice = _read_choice(choice_path)
     state_path = home / "phone-state.json"
     running = _running(home)
+    if choice is _DAMAGED:
+        if action == "on":
+            raise OnboardingError(_REPAIR)
+        if action == "status":
+            print(_REPAIR, file=stdout)
+            return
+        choice = None
     if action == "status" or (action == "on" and choice and choice.get("id")):
         state = _read(state_path)
         if not choice:
@@ -384,6 +414,8 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
             message += f" Approved {choice['name']} ({choice['id']})."
         if choice and choice.get("address") and choice["address"] not in message:
             message += f" Configured address: {choice['address']}"
+        if action == "on":
+            message += " To change phones, run nocturne phone revoke, then nocturne phone on."
         print(message, file=stdout)
         return
     if action == "on":
@@ -421,20 +453,23 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
     else:
         deadline = time.monotonic() + 110
         while _running(home) and time.monotonic() < deadline:
-            if _read(choice_path) != choice:
+            if _read_choice(choice_path) != choice:
                 raise OnboardingError("Another phone command changed the switch.")
             state = _read(state_path)
             if not choice and not state and not (home / "private-origin").exists():
                 break
-            if choice and state and state[0] == choice["revision"] and state[1] is not None:
-                if not state[1]:
-                    raise OnboardingError(state[2])
-                print(state[2], file=stdout)
-                return
+            if choice and state and state[0] == choice["revision"]:
+                if action == "revoke":
+                    break  # The previous session has ended, even if Serve cannot restart.
+                if state[1] is not None:
+                    if not state[1]:
+                        raise OnboardingError(state[2])
+                    print(state[2], file=stdout)
+                    return
             time.sleep(0.05)
         else:
             raise OnboardingError("Check the phone switch with nocturne phone status.")
-    print("Phone link off." if not choice else "Phone shut out.", file=stdout)
+    print("Phone shut out." if action == "revoke" else "Phone link off.", file=stdout)
 
 
 if __name__ == "__main__":

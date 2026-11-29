@@ -45,6 +45,52 @@ def test_external_document_navigation_opens_only_the_local_page(entry):
         assert client.get("/", headers={**headers, "sec-fetch-mode": "no-cors"}).status_code == 403
 
 
+def test_external_link_opens_only_the_proven_private_page(entry):
+    """A-118: tapping a link on the phone grants only the top-level Stage navigation."""
+    home, client = entry
+    (home / "private-origin").write_text(ORIGIN)
+    proof = home / "private-device-proof.sha256"
+    proof.write_text(sha256(PROOF.encode()).hexdigest())
+    headers = {
+        "host": "phone.example.test:9443",
+        "x-nocturne-device-proof": PROOF,
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": "document",
+    }
+    for site in ("cross-site", "same-site"):
+        headers["sec-fetch-site"] = site
+        page = client.get("/", headers=headers)
+        assert (page.status_code, page.text) == (200, "stage")
+        for path in ("/?thread=1", "/v1/rack/query"):
+            assert client.get(path, headers=headers).status_code == 403
+        assert client.post("/", headers=headers).status_code == 403
+        for field, value in (
+            ("sec-fetch-dest", "iframe"),
+            ("sec-fetch-dest", "script"),
+            ("sec-fetch-mode", "cors"),
+            ("origin", "https://mail.example.test"),
+            ("host", "other.example.test"),
+        ):
+            assert client.get("/", headers={**headers, field: value}).status_code == 403
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws", headers={**headers, "origin": ORIGIN}):
+                pytest.fail("external socket opened")
+    proof.unlink()
+    assert client.get("/", headers=headers).status_code == 403
+
+
+def test_packaged_lifespan_owns_phone_service(entry):
+    """A-118: a daemon restart must clear stale proof and release the home on exit."""
+    from harness.phone import _running
+
+    home, client = entry
+    verifier = home / "private-device-proof.sha256"
+    verifier.touch()
+    with client:
+        assert _running(home) and not verifier.exists()
+    assert not _running(home)
+
+
 def test_admission_covers_html_api_and_socket_and_can_be_removed(entry):
     """A-118: the extra origin must never act as the owner without proof."""
     home, client = entry

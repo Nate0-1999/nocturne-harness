@@ -46,22 +46,22 @@ class PrivateEntry:
             and peer[0] in {"127.0.0.1", "::1"}
             and not any(name == "forwarded" or name.startswith("x-forwarded-") for name in headers)
         )
+        page_navigation = (
+            local != "rack.localhost"
+            and scope.get("method") == "GET"
+            and scope["path"] == "/"
+            and not scope.get("query_string")
+            and headers.get("sec-fetch-mode") == "navigate"
+            and headers.get("sec-fetch-dest") == "document"
+        )
+        external = headers.get("sec-fetch-site") in {"cross-site", "same-site"}
         if direct and local in _LOCAL and _AUTHORITY.fullmatch(host):
-            page_navigation = (
-                local != "rack.localhost"
-                and scope.get("method") == "GET"
-                and scope["path"] == "/"
-                and not scope.get("query_string")
-                and headers.get("sec-fetch-mode") == "navigate"
-                and headers.get("sec-fetch-dest") == "document"
-            )
             rack_navigation = (
                 local == "rack.localhost"
                 and scope["path"] == "/"
                 and headers.get("sec-fetch-dest") == "iframe"
                 and scope.get("method") == "GET"
             )
-            external = headers.get("sec-fetch-site") in {"cross-site", "same-site"}
             if (
                 not proofs
                 and (not external or page_navigation or rack_navigation)
@@ -73,7 +73,11 @@ class PrivateEntry:
             origin = "https://" + host
             configured = _read(self.origin)
             same_site = headers.get("sec-fetch-site") in {None, "none", "same-origin"}
-            if same_site and configured == origin and (not origins or origins == [origin]):
+            if (
+                (same_site or (external and page_navigation))
+                and configured == origin
+                and (not origins or origins == [origin])
+            ):
                 expected = _read(self.proof)
                 if (
                     len(proofs) == 1

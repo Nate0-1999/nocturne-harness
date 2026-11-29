@@ -10,23 +10,246 @@ import ssl
 import subprocess
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import uvicorn
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
-from starlette.websockets import WebSocket
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from harness.phone import PhoneService, Tailnet, phone_nocturne
+from harness import cli, phone
+from harness.onboarding import OnboardingError
+from harness.phone import PhoneService, Tailnet, phone_nocturne, private_mapping
+from harness.phone_front import PhoneFront
 from harness.private_link import PrivateEntry
 
 FIXTURE = Path(__file__).parent / "fixtures/phone"
 AUTHORITY = "studio.tail-example.ts.net"
+
+
+@pytest.fixture
+def admitted_front():
+    front = PhoneFront(AUTHORITY, 1)
+    front.addresses = {"192.0.2.1"}
+    front.proof = "fixture"
+    front.valid_until = time.monotonic() + 30
+    return front, {
+        "host": AUTHORITY,
+        "x-forwarded-host": AUTHORITY,
+        "x-forwarded-proto": "https",
+        "x-forwarded-for": "192.0.2.1",
+        "tailscale-user-login": "owner@example.test",
+        "origin": "https://" + AUTHORITY,
+        "sec-fetch-site": "same-origin",
+    }
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("x-forwarded-host", "other.example.test"),
+        ("x-forwarded-proto", "http"),
+        ("tailscale-user-login", ""),
+        ("origin", "https://other.example.test"),
+        ("connection", "Sec-Fetch-Site"),
+    ],
+)
+def test_front_refuses_inconsistent_request_metadata(admitted_front, field, value):
+    """A-118: Serve identity and browser metadata must agree before the socket opens."""
+    front, headers = admitted_front
+    front.socket = AsyncMock(side_effect=AssertionError("unexpected upstream call"))
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with TestClient(front).websocket_connect("/ws", headers={**headers, field: value}):
+            pytest.fail("unexpected upgrade")
+    assert refused.value.code == 1008
+    front.socket.assert_not_awaited()
+
+
+def test_front_strips_forwarding_metadata_before_dispatch(admitted_front):
+    """A-118: the private daemon must receive only the adapter's proof of admission."""
+    front, headers = admitted_front
+    forwarded = []
+
+    async def upstream(socket, path, fields):
+        forwarded.extend(fields)
+        await socket.accept()
+        await socket.close()
+
+    front.socket = upstream
+    with TestClient(front).websocket_connect("/ws", headers={**headers, "Forwarded": "fixture"}):
+        pass
+    observed = Headers(raw=forwarded)
+    assert observed["host"] == AUTHORITY
+    assert "forwarded" not in observed
+
+
+@pytest.mark.asyncio
+async def test_front_revoke_ends_active_request_and_socket(admitted_front, monkeypatch):
+    """A-118: revocation interrupts both transports even when the daemon is still waiting."""
+    front, headers = admitted_front
+    waiting = {kind: asyncio.Event() for kind in ("http", "websocket")}
+    held = asyncio.Event()
+
+    async def upstream_http(request):
+        waiting["http"].set()
+        await held.wait()
+
+    async def upstream_socket(socket, path, fields):
+        await socket.accept()
+        waiting["websocket"].set()
+        await held.wait()
+
+    front.socket = upstream_socket
+    transport = httpx.MockTransport(upstream_http)
+    monkeypatch.setattr(httpx, "AsyncClient", partial(httpx.AsyncClient, transport=transport))
+    sent, tasks = {}, []
+    try:
+        for kind in waiting:
+            scope = {
+                "type": kind,
+                "method": "GET",
+                "path": "/",
+                "raw_path": b"/",
+                "query_string": b"",
+                "headers": Headers(headers).raw,
+            }
+            sent[kind] = AsyncMock()
+            receive = AsyncMock(
+                return_value={"type": kind + (".request" if kind == "http" else ".connect")}
+            )
+            tasks.append(asyncio.create_task(front(scope, receive, sent[kind])))
+        async with asyncio.timeout(2):
+            await asyncio.gather(*(event.wait() for event in waiting.values()))
+            front.revoke()
+            done, _ = await asyncio.wait(tasks, timeout=1)
+            assert len(done) == 2
+            await asyncio.gather(*tasks)
+        assert sent["http"].await_args_list[0].args[0]["status"] == 403
+        assert sent["websocket"].await_args.args[0] == {"type": "websocket.close", "code": 1008}
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def test_phone_status_from_the_command_line(tmp_path, monkeypatch):
+    """A-118: the owner must be able to read the actual switch state from the Mac."""
+    output = io.StringIO()
+    monkeypatch.setattr(cli, "load_config", lambda: SimpleNamespace(home=tmp_path))
+    assert cli.main(["phone", "status"], stdout=output) == 0
+    assert output.getvalue().strip() == "Phone link off."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configuration", ["occupied", "public before start", "public on mapping"])
+async def test_private_mapping_refuses_occupied_or_public_https(configuration, monkeypatch):
+    """A-118: a private phone link may never replace an existing listener or accept public Serve."""
+    target = None
+    name = AUTHORITY + ":443"
+
+    def serve_status(*args):
+        if configuration == "occupied":
+            return {"Foreground": {"other": {"TCP": {"443": {"HTTPS": True}}}}}
+        if configuration == "public before start":
+            return {"AllowFunnel": {name: True}}
+        if target:
+            return {
+                "Foreground": {
+                    "ours": {
+                        "TCP": {"443": {"HTTPS": True}},
+                        "AllowFunnel": {name: True},
+                        "Web": {name: {"Handlers": {"/": {"Proxy": target}}}},
+                    }
+                }
+            }
+        return {}
+
+    async def start(*args, **kwargs):
+        nonlocal target
+        assert configuration == "public on mapping", "existing configuration was replaced"
+        target = args[-1]
+        return SimpleNamespace(returncode=None, stdin=io.BytesIO(), wait=AsyncMock())
+
+    status = json.loads((FIXTURE / "status.json").read_text())
+    monkeypatch.setattr(
+        phone,
+        "Tailnet",
+        lambda: SimpleNamespace(status=lambda: status, read=serve_status, cli="fixture"),
+    )
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    dial = AsyncMock(side_effect=AssertionError("unsafe mapping reached HTTPS probe"))
+    reason = "private HTTPS" if configuration == "public on mapping" else "443 is already in use"
+    with pytest.raises(OnboardingError, match=reason):
+        async with private_mapping(1, dial):
+            pytest.fail("unsafe mapping offered")
+    dial.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_failed_session_clears_previous_proof(tmp_path, monkeypatch):
+    """A-118: a failed mapping must clear a previous verifier even after daemon startup."""
+    service = PhoneService(tmp_path, 1)
+    service.verifier.touch()
+    service.origin.touch()
+
+    def unavailable():
+        raise OnboardingError("fixture unavailable")
+
+    monkeypatch.setattr(phone, "Tailnet", unavailable)
+    session = asyncio.create_task(service.run({"revision": "fixture"}))
+    try:
+        async with asyncio.timeout(2):
+            while not service.state.exists() or json.loads(service.state.read_text())[1] is None:
+                await asyncio.sleep(0.01)
+        assert not service.verifier.exists() and not service.origin.exists()
+    finally:
+        session.cancel()
+        await asyncio.gather(session, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_damaged_approval_closes_entry_and_watcher_recovers(tmp_path, monkeypatch):
+    """A-118: a damaged owner choice must clear live admission and allow later repair."""
+    service = PhoneService(tmp_path, 1)
+    config = SimpleNamespace(home=tmp_path)
+
+    async def active(choice):
+        service.verifier.touch()
+        service.origin.touch()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(service, "run", active)
+    await service.start()
+    try:
+        for damaged in ("{", "null", "[]"):
+            service.choice.write_text(
+                json.dumps({"revision": "fixture", "id": "one", "name": "phone"})
+            )
+            async with asyncio.timeout(2):
+                while not service.verifier.exists():
+                    await asyncio.sleep(0.01)
+                service.choice.write_text(damaged)
+                while service.verifier.exists():
+                    await asyncio.sleep(0.01)
+            state = io.StringIO()
+            phone_nocturne(config, state)
+            assert "damaged" in state.getvalue()
+            assert (
+                "nocturne phone off" in state.getvalue() and "nocturne phone on" in state.getvalue()
+            )
+            assert not service.origin.exists() and not service.task.done()
+            await asyncio.to_thread(phone_nocturne, config, state, "off")
+            assert not service.choice.exists()
+    finally:
+        await service.stop()
 
 
 @pytest.mark.asyncio
@@ -62,6 +285,14 @@ async def test_unavailable_private_network_opens_nothing(tmp_path, monkeypatch, 
         ] in state.getvalue()
         assert not list(tmp_path.glob("private-*"))
         assert not (tmp_path / "mapping.json").exists()
+        for action, message in (("revoke", "Phone shut out."), ("off", "Phone link off.")):
+            output = io.StringIO()
+            await asyncio.to_thread(phone_nocturne, SimpleNamespace(home=tmp_path), output, action)
+            assert output.getvalue().strip() == message
+            assert not list(tmp_path.glob("private-*"))
+            if service.choice.exists():
+                assert "id" not in json.loads(service.choice.read_text())
+        assert not service.choice.exists()
     finally:
         await service.stop()
 
@@ -151,6 +382,9 @@ async def test_one_phone_all_transports_revoke_and_off(tmp_path, monkeypatch, ca
         try:
             await command("on")
             assert "Approved phone." in outputs.getvalue()
+            again = io.StringIO()
+            phone_nocturne(SimpleNamespace(home=tmp_path), again, "on", io.StringIO())
+            assert "nocturne phone revoke, then nocturne phone on" in again.getvalue()
             first_digest = service.verifier.read_bytes()
             assert service.choice.stat().st_mode & 0o777 == 0o600
             await service.stop()
