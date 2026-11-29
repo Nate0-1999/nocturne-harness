@@ -2218,6 +2218,11 @@ class RunLoop:
                     continue
                 symphony_id = event.get("symphony_id")
                 if isinstance(symphony_id, str):
+                    # A later steering message can carry a pre-verdict snapshot.
+                    if event.get("state") == "running" and latest.get(symphony_id, {}).get(
+                        "state"
+                    ) in {"completed", "blocked"}:
+                        continue
                     latest[symphony_id] = event
         return tuple(latest.values())
 

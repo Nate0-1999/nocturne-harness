@@ -354,6 +354,17 @@ def test_cold_recipe_reads_its_conversation_without_a_turn(tmp_path, state) -> N
         },
         parent_id=None,
     )
+    if state in {"completed", "blocked"}:
+        journal.append_message(
+            thread,
+            {
+                "message_id": "steering",
+                "role": "assistant",
+                "content": "",
+                "events": [original._state_event(stack)],
+            },
+            parent_id="reply",
+        )
     loop = RunLoop(ForbiddenRunner(), EnvelopeFactory("test"), transcript_journal=journal)
     reopened = SymphonyExperience(id_factory=ids())
     reopened.bind(None, loop.publish_symphony_state, stack_events=loop.symphony_stack_events)
@@ -366,6 +377,7 @@ def test_cold_recipe_reads_its_conversation_without_a_turn(tmp_path, state) -> N
         assert {node.state.value for node in recipe.nodes} == {
             "passed" if state == "completed" else "blocked"
         }
+        assert loop.symphony_stack_events()[0]["state"] == state
     assert reopened.recipe_snapshot("another-thread").nodes == ()
 
 
