@@ -129,6 +129,8 @@ async function checkResultReview(browser, message) {
   try {
     await phone.goto(baseUrl)
     await waitForRack(phone)
+    await phone.getByRole('navigation', { name: 'Off-screen modules' })
+      .getByRole('button', { name: 'Conversation', exact: true }).tap()
     await phone.getByRole('button', { name: 'Deck', exact: true }).first().tap()
     const result = frame(phone, 'conversation').getByRole('region', { name: 'Project result' })
     const review = result.getByRole('button', { name: 'Review result for project' })
