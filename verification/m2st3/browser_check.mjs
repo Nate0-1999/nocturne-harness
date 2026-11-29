@@ -60,9 +60,11 @@ try {
   for (const forbidden of ['0.084555772000', '11.1111111111111111%', 'Not recorded yet', 'Awaiting price']) {
     if (vitalsText.includes(forbidden)) throw new Error(`raw Vitals copy leaked: ${forbidden}`)
   }
-  for (const expected of ['1,200.5', '400', '72', '180', '$0.08', '$0.01', 'Price not reported']) {
+  for (const expected of ['1.2K', '400', '72', '180', '$0.08', '$0.01', 'Price not reported']) {
     if (!vitalsText.includes(expected)) throw new Error(`human Vitals copy missing: ${expected}`)
   }
+  const sourceCounts = await vitals.locator('[role="tooltip"]').allTextContents()
+  if (!sourceCounts.includes('1200.5')) throw new Error('the original token count is unavailable')
   const cellCollisions = await vitals.locator('tr').evaluateAll((rows) => rows.flatMap((row, rowIndex) => {
     const cells = [...row.querySelectorAll('th,td')]
     return cells.slice(1).flatMap((cell, cellIndex) => {
@@ -90,8 +92,9 @@ try {
     consoleFrame = frame(page, 'injection_console')
   }
   await consoleFrame.locator('.contribution-row output').first().waitFor()
-  const contributionCopy = await consoleFrame.locator('.contribution-row output').allTextContents()
-  if (!contributionCopy.includes('0.099') || !contributionCopy.includes('-2.86e-9')) {
+  const contributionCopy = await consoleFrame.locator('.contribution-row output').allInnerTexts()
+  const sourceScores = await consoleFrame.locator('.contribution-row [role="tooltip"]').allTextContents()
+  if (!contributionCopy.includes('0.099') || !contributionCopy.includes('>−0.001') || !sourceScores.includes('-0.0000000028618296346')) {
     throw new Error(`ordinary contribution cards did not use human numbers: ${JSON.stringify(contributionCopy)}`)
   }
   observations.card_contributions = contributionCopy
