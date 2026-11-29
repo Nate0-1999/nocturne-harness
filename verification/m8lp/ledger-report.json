@@ -32,7 +32,7 @@
     "harness/tests/test_visualization.py": "Inherited from the published shared look base. No M8LP feature claim for this path.",
     "harness/tests/test_worktree_retention.py": "Inherited from the published shared look base. No M8LP feature claim for this path.",
     "harness/verification/m2st1/browser_check.mjs": "Inherited from the published shared look base. No M8LP feature claim for this path.",
-    "harness/verification/m2st2/browser_check.mjs": "Inherited from the published shared look base. No M8LP feature claim for this path.",
+    "harness/verification/m2st2/browser_check.mjs": "Scroll Library into the visible toolbar row before measuring its coordinates. The long-press and quick-tap assertions are unchanged.",
     "harness/verification/m2ux1/browser_check.mjs": "Rendered phone regression opens folded setup, recalls the measured module and hit-tests the Stage underneath overlays. Result-review and layout assertions remain in force.",
     "harness/verification/m3fp/browser_check.mjs": "Inherited from the published shared look base. No M8LP feature claim for this path.",
     "harness/verification/m8fv/FL-009.png": "Inherited from the published shared look base. No M8LP feature claim for this path.",
