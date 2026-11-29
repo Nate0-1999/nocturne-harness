@@ -338,7 +338,7 @@ async def test_a_restart_reshows_every_symphony_and_stops_the_interrupted_one() 
 
 @pytest.mark.parametrize("state", ["completed", "blocked", "running", None])
 def test_cold_recipe_reads_its_conversation_without_a_turn(tmp_path, state) -> None:
-    """M8RC / SD-139: reopening a journal must retain the plan without reviving a worker."""
+    """F135 / SD-139: reopening a journal must retain the plan without reviving a worker."""
     thread = "recipe-thread"
     journal = TranscriptJournal(tmp_path / "transcripts")
     original = SymphonyExperience(id_factory=ids())
