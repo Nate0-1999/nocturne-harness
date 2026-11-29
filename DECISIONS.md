@@ -4751,3 +4751,7 @@ drawing units that zoom and are outside the floor. nocturne-look step 3 forbids 
 emblem as written; its new wording waits for the owner's yes (report 353).
 
 M8PA (P2, P3; SD-098, A-103). The catalog poll already reaches every Stage. It lists the IDs of turns currently executing, including a Symphony's launch turn while its workers continue. The scheduler supplies the workflow name. A tap opens the existing Profiler over the Stage and leaves the conversation selected. The module still reads one thread's profile at a time.
+
+## M8RG · Country selection (P4)
+
+SD-100 and draft A-111. Show the reported maker, provider headquarters and datacenters in the Model Device. Check the current home policy again while preparing the broker request so changing a filter also binds a running conversation's next request.
