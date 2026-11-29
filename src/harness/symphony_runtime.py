@@ -139,9 +139,14 @@ class SymphonyExecution:
 
     def preflight(self, thread_id: str) -> Path:
         root = self.context_factory(thread_id).toolset.location().workspace_root
-        _git(root, "rev-parse", "HEAD")
+        try:
+            _git(root, "rev-parse", "HEAD")
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("Choose a Git project folder with at least one commit.") from exc
         if _git(root, "status", "--porcelain"):
-            raise ValueError("Commit or save this folder's changes before signing a Symphony.")
+            raise ValueError(
+                "This project has uncommitted changes. Commit them or choose a clean folder."
+            )
         return root
 
     async def run(self, stack, update):

@@ -388,10 +388,12 @@ class RecordingEmitter:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action", ["request", "mention", "sign"])
-async def test_owner_chat_can_only_propose_a_symphony(action) -> None:
+@pytest.mark.parametrize("action", ["request", "mention", "sign", "tools off", "dirty folder"])
+async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
     """ADR-012: a provider can emit an editable draft, never spend its owner's signature."""
     from harness.symphony_experience import SymphonyExperience
+    from harness.symphony_runtime import SymphonyExecution
+    from tests.test_symphony_runtime import _repo
 
     plan = {
         "objective": "Compare the marker implementations",
@@ -403,6 +405,8 @@ async def test_owner_chat_can_only_propose_a_symphony(action) -> None:
     }
     if action == "sign":
         plan["limits"] = {"signed": True}
+    plan["performance_metrics"] = [" "]
+    plan["performance_judge"]["evidence_requirements"] = [""]
 
     calls = 0
 
@@ -411,20 +415,36 @@ async def test_owner_chat_can_only_propose_a_symphony(action) -> None:
         calls += 1
         names = {tool.name for tool in info.function_tools}
         if calls == 1:
-            assert "open_symphony_draft" in names
+            assert ("open_symphony_draft" in names) == (action != "tools off")
         elif action == "request":
             assert not names
         assert not any("launch" in name or "sign" in name for name in names)
-        if action == "mention" or calls > 1:
+        if action in ("mention", "tools off") or calls > 1:
             yield "Review the plan on the card." if action == "request" else "Understood."
         else:
             yield {0: DeltaToolCall(name="open_symphony_draft", json_args=json.dumps(plan))}
 
+    ctx = replace(context(), toolset_enabled=action != "tools off")
     exp = SymphonyExperience(id_factory=lambda: "draft")
+    if action == "dirty folder":
+        from types import SimpleNamespace
+
+        root = tmp_path / "project"
+        _repo(root, ".venv/\n")
+        (root / "unsaved.txt").write_text("keep my edit")
+        location = SimpleNamespace(workspace_root=root)
+        project = SimpleNamespace(toolset=SimpleNamespace(location=lambda: location))
+        execution = SymphonyExecution(
+            settings=settings(),
+            home=tmp_path,
+            context_factory=lambda _: project,
+            model_context=None,
+        )
+        exp.bind(execution, None)
     emitter = RecordingEmitter()
     emitter.open_symphony_draft = lambda plan: exp.open_draft("thread", plan, emitter)
     agent = HarnessAgent(settings(), model=FunctionModel(stream_function=stream))
-    runner = PydanticAITurnRunner(agent, lambda _: context())
+    runner = PydanticAITurnRunner(agent, lambda _: ctx)
     prompt = (
         "What does ‘take this to a symphony’ mean?"
         if action == "mention"
@@ -433,7 +453,11 @@ async def test_owner_chat_can_only_propose_a_symphony(action) -> None:
     outcome = await runner.run(
         thread_id=str(THREAD_UUID), prompt=prompt, message_history=(), emit=emitter
     )
-    assert outcome.stop_reason is StopReason.END_TURN
+    if action == "dirty folder":
+        assert "uncommitted changes" in (outcome.error_message or "")
+        assert (root / "unsaved.txt").read_text() == "keep my edit"
+    else:
+        assert outcome.stop_reason is StopReason.END_TURN
     drafts = [
         event for event in emitter.events if event.get("event_kind") == "symphony_deliberation"
     ]
@@ -442,9 +466,10 @@ async def test_owner_chat_can_only_propose_a_symphony(action) -> None:
         draft = drafts[0]
         assert draft["objective"] == plan["objective"]
         assert draft["recipe"][0]["done_when"] == "Diff contains marker"
-        assert draft["judge_charters"][-1]["metrics"] == [""]
+        assert draft["judge_charters"][-1]["metrics"] == [" "]
         assert draft["authority"]["signed"] is False
         assert "performance measures" in str(outcome.message_history)
+        assert "performance judge evidence" in str(outcome.message_history)
     assert not any(e.get("event_kind") == "symphony_started" for e in emitter.events)
 
 

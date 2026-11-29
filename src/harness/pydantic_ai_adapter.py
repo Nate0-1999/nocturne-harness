@@ -552,20 +552,22 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
             self.opened = True
             missing = []
             for label, value in (
-                ("goal", plan.objective),
-                ("why", plan.motivation),
+                ("goal", plan.objective.strip()),
+                ("why", plan.motivation.strip()),
                 ("recipe", plan.recipe),
-                ("performance measures", plan.performance_metrics),
+                ("performance measures", any(item.strip() for item in plan.performance_metrics)),
             ):
                 if not value:
                     missing.append(label)
             for index, step in enumerate(plan.recipe, 1):
-                if not step.title or not step.done_when:
+                if not step.title.strip() or not step.done_when.strip():
                     missing.append(f"step {index} title or done condition")
             for seat in ("motivation", "implementation", "performance"):
                 charter = getattr(plan, f"{seat}_judge")
-                if not charter.rubric or not charter.evidence_requirements:
-                    missing.append(f"{seat} judge rubric or evidence")
+                if not any(item.strip() for item in charter.rubric):
+                    missing.append(f"{seat} judge rubric")
+                if not any(item.strip() for item in charter.evidence_requirements):
+                    missing.append(f"{seat} judge evidence")
             missing.extend(key for key, value in plan.limits.model_dump().items() if value is None)
             return "Unsigned draft opened. Only the owner can sign on the card." + (
                 " Tell the owner which fields are blank: " + ", ".join(missing) if missing else ""
@@ -575,8 +577,9 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
             id="symphony_draft",
             tools=[Tool(open_symphony_draft)],
             instructions=[
-                "When the owner requests a Symphony, draft it from the conversation before doing "
-                "the proposed work. Leave implementation for the owner's signed launch."
+                "When the owner requests a Symphony, call open_symphony_draft first, using the "
+                "conversation alone. Leave file edits, commands and delegation for the owner's "
+                "signed launch. If the project is not ready, tell the owner how to fix it."
             ],
             defer_loading=False,
         )

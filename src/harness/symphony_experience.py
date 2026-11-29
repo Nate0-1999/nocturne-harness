@@ -232,6 +232,8 @@ class SymphonyExperience:
         )
 
     async def open_draft(self, thread_id: str, plan: SymphonyDraftPlan, emit: RunEmitter) -> None:
+        if self._execution is not None:
+            self._execution.preflight(thread_id)
         draft_id = self._id_factory()
         async with self._lock:
             self._draft_threads[draft_id] = thread_id

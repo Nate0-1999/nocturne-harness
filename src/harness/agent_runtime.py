@@ -714,7 +714,8 @@ class PydanticAITurnRunner:
                         *self._agent.tool_capabilities(context),
                         *(
                             [SymphonyDraftCapability(open_draft)]
-                            if (open_draft := getattr(emit, "open_symphony_draft", None))
+                            if context.toolset_enabled
+                            and (open_draft := getattr(emit, "open_symphony_draft", None))
                             else []
                         ),
                         *(
