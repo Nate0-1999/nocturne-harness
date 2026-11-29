@@ -6,8 +6,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from test_daemon import FailingPrepareSpine
 
+from harness.config import HarnessSettings
+from harness.daemon import create_dev_app
 from harness.envelope import (
     Envelope,
     EnvelopeFactory,
@@ -20,6 +24,7 @@ from harness.envelope import (
     SymphonyClarificationPayload,
     SymphonyCompletePayload,
     SymphonyLaunchPayload,
+    generate_ulid,
 )
 from harness.model_policy import ThreadModelResolution
 from harness.run_loop import RunLoop
@@ -336,49 +341,46 @@ async def test_a_restart_reshows_every_symphony_and_stops_the_interrupted_one() 
     assert kept is not None and kept.state == "completed"
 
 
-@pytest.mark.parametrize("state", ["completed", "blocked", "running", None])
-def test_cold_recipe_reads_its_conversation_without_a_turn(tmp_path, state) -> None:
-    """F135 / SD-139: reopening a journal must retain the plan without reviving a worker."""
-    thread = "recipe-thread"
+@pytest.mark.parametrize("state", ["completed", "blocked", "running"])
+def test_startup_restores_progress_before_a_steering_replay(tmp_path, state) -> None:
+    """F135 / SD-139: restarting keeps finished work, even in an interrupted Symphony."""
+    thread = "12345678-1234-5678-1234-567812345678"
+    ordinary = "22345678-1234-5678-1234-567812345678"
     journal = TranscriptJournal(tmp_path / "transcripts")
     original = SymphonyExperience(id_factory=ids())
     stack = original._new_stack(thread, launch("00000000000000000000000001"))
-    event = original._state_event(stack.model_copy(update={"state": state})) if state else None
-    journal.append_message(
-        thread,
-        {
-            "message_id": "reply",
-            "role": "assistant",
-            "content": "",
-            "events": [event] if event else [],
-        },
-        parent_id=None,
-    )
-    if state in {"completed", "blocked"}:
+    timeline = stack.timeline if state == "completed" else (*stack.timeline, "proof:passed")
+    progressed = stack.model_copy(update={"state": state, "timeline": timeline})
+    reply, steering = generate_ulid(), generate_ulid()
+    for message_id, parent, record in ((reply, None, progressed), (steering, reply, stack)):
         journal.append_message(
             thread,
             {
-                "message_id": "steering",
+                "message_id": message_id,
                 "role": "assistant",
                 "content": "",
-                "events": [original._state_event(stack)],
+                "events": [original._state_event(record)],
             },
-            parent_id="reply",
+            parent_id=parent,
         )
-    loop = RunLoop(ForbiddenRunner(), EnvelopeFactory("test"), transcript_journal=journal)
-    reopened = SymphonyExperience(id_factory=ids())
-    reopened.bind(None, loop.publish_symphony_state, stack_events=loop.symphony_stack_events)
+    journal.append_message(
+        ordinary,
+        {"message_id": generate_ulid(), "role": "user", "content": "Hello"},
+        parent_id=None,
+    )
 
-    recipe = reopened.recipe_snapshot(thread)
-    if state is None:
-        assert recipe.packet_id is None and recipe.nodes == ()
-    else:
-        assert recipe.packet_id == stack.symphony_id
-        assert {node.state.value for node in recipe.nodes} == {
-            "passed" if state == "completed" else "blocked"
-        }
-        assert loop.symphony_stack_events()[0]["state"] == state
-    assert reopened.recipe_snapshot("another-thread").nodes == ()
+    settings = HarnessSettings(_env_file=None, nocturne_home=tmp_path)
+    app = create_dev_app(settings=settings, spine=FailingPrepareSpine())
+    with TestClient(app) as client:
+        restored = client.get(f"/v1/symphonies/{stack.symphony_id}").json()
+        assert restored["state"] == ("blocked" if state == "running" else state)
+        if state == "running":
+            assert "Nocturne restarted" in restored["blocked_reason"]
+        query = "/v1/rack/query?resource=recipe_graph&as_of=now&thread_id="
+        recipe = client.get(query + thread).json()["data"]
+        assert recipe["packet_id"] == stack.symphony_id
+        assert {node["state"] for node in recipe["nodes"]} == {"passed"}
+        assert client.get(query + ordinary).json()["data"]["nodes"] == []
 
 
 @pytest.mark.asyncio

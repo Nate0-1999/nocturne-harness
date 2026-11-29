@@ -1450,9 +1450,7 @@ def create_dev_app(
             worktree_removals.add(task)
             task.add_done_callback(worktree_removals.discard)
 
-    owned_symphony_experience.bind(
-        execution, publish_symphony_state, stack_events=loop.symphony_stack_events
-    )
+    owned_symphony_experience.bind(execution, publish_symphony_state)
 
     async def restore_symphonies() -> None:
         await owned_symphony_experience.restore(loop.symphony_stack_events())
