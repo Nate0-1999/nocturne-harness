@@ -1396,6 +1396,12 @@ def create_dev_app(
             ),
         )
 
+    async def check_import(binding, location):
+        try:
+            await check_original(t3, binding, location)
+        except (TimeoutError, OSError):
+            raise T3Error("The original subscription server is unavailable.") from None
+
     loop = RunLoop(
         WorkflowTurnRunner(runner, workflow_definitions),
         factory,
@@ -1411,7 +1417,7 @@ def create_dev_app(
         symphony_experience=owned_symphony_experience,
         spend_walls=spend_walls,
         checkpoints=WorkspaceCheckpoints(home / "checkpoints"),
-        check_import=lambda binding, location: check_original(t3, binding, location),
+        check_import=check_import,
     )
 
     async def palace_busy(state: str) -> None:

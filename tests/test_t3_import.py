@@ -1,5 +1,6 @@
-import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -11,6 +12,52 @@ from harness.run_loop import RunLoop
 from harness.t3_client import T3Error
 from harness.t3_import import check_original, history
 from harness.transcript import TranscriptJournal
+
+
+@pytest.mark.asyncio
+async def test_blank_title_preserves_import_binding_and_never_dispatches_history(tmp_path):
+    """A-095, SD-130: even an untitled import must keep its model and open as history."""
+    from harness.t3_front import FrontServer
+
+    tid = str(uuid4())
+    source = "subscription:codex/fixture"
+    journal = TranscriptJournal(tmp_path / "journal")
+    item = dict(
+        type="user_message",
+        text="Historical prompt",
+        runId=None,
+        startedAt="2026-11-28T00:00:00Z",
+        messageId="native-prompt",
+    )
+    # A settled exchange is eligible for ordinary front sync.
+    reply = {
+        **item,
+        "type": "assistant_message",
+        "text": "Historical reply",
+        "messageId": "native-reply",
+    }
+    journal.adopt_subscription(
+        tid,
+        {"location": str(tmp_path), "source": source},
+        str(tmp_path),
+        "",
+        history([item, reply]),
+    )
+    restored = journal.current_thread(tid)
+    assert restored.imported_title == "" and restored.resolved_model == source
+    front = FrontServer(tmp_path, None, journal, tmp_path)
+    client = AsyncMock(environment_id="front")
+    client.call.side_effect = [{"threadId": "front-thread"}, {"thread": {"title": ""}, "runs": []}]
+    transcripts = iter(({"items": [{"item": item}, {"item": reply}]}, {"items": []}))
+
+    def read_transcript(path):
+        assert path == "threads/front-thread/transcript", "Untitled import opened as a fresh thread"
+        return next(transcripts)
+
+    client.orchestration_get.side_effect = read_transcript
+    assert not await front.sync_thread(client, journal.catalog()[0])
+    assert client.call.await_args_list[0].args[0] == "server.importAcpRegistrySession"
+    client.message.assert_not_awaited()
 
 
 def test_reopening_an_imported_thread_reads_memory_scores_without_embedding(tmp_path):
@@ -107,31 +154,52 @@ def test_raced_and_restarted_adoptions_keep_only_visible_history(tmp_path):
         "Old prompt",
         "Old reply",
     ]
-    assert RunLoop._rehydrate_model_history(transcript) == ()
+    assert all(m.get("imported") is True for m in transcript.messages)
     assert "permission" not in restarted.subscription_binding(tid)
     assert b"allowed_thread" not in before and b"subscription.turn" not in before
+    # The leading omission notice shifts pair boundaries unless display history is filtered.
+    from harness.envelope import generate_ulid
+
+    parent = transcript.messages[-1]["message_id"]
+    for role, text in (("user", "Local question"), ("assistant", "Local answer")):
+        mid = generate_ulid()
+        restarted.append_message(
+            tid,
+            {
+                "message_id": mid,
+                "role": role,
+                "content": text,
+                "state": "end_turn",
+                "partial": False,
+            },
+            parent_id=parent,
+        )
+        parent = mid
+    model_history = RunLoop._rehydrate_model_history(restarted.current_thread(tid))
+    assert [part.content for message in model_history for part in message.parts] == [
+        "Local question",
+        "Local answer",
+    ]
 
 
-@pytest.mark.asyncio
-async def test_first_new_prompt_waits_for_review_after_an_import(tmp_path):
-    """A-095, SD-130: the first new prompt must pause before any provider receives it."""
-    from test_memory_gate import (
-        THREAD_ID,
-        RecordingDelegate,
-        RecordingEmitter,
-        RecordingSpine,
-        context_factory,
-        decision,
-    )
+def test_first_new_prompt_waits_for_review_after_an_import(tmp_path):
+    """A-095, SD-130: imported messages cannot consume the first review or enter model input."""
+    from fastapi.testclient import TestClient
+    from test_daemon import frame, receive_until
+    from test_memory_gate import THREAD_ID, RecordingSpine, context_factory
 
+    from harness.daemon import create_app
+    from harness.envelope import EnvelopeFactory, StopReason, generate_ulid
     from harness.memory_gate import MemoryGateTurnRunner
+    from harness.run_protocol import TurnOutcome
 
     journal = TranscriptJournal(tmp_path / "journal")
-    messages = history(
+    # A truncated native transcript need not consist of prompt/reply pairs.
+    old = history(
         [
             dict(
                 type="user_message",
-                text="Before adoption",
+                text="Historical question",
                 runId=None,
                 startedAt="2026-11-28T00:00:00Z",
             )
@@ -142,26 +210,64 @@ async def test_first_new_prompt_waits_for_review_after_an_import(tmp_path):
         {"location": str(tmp_path), "source": "subscription:codex/fixture"},
         str(tmp_path),
         "Old conversation",
-        messages,
+        old,
     )
-    history_for_model = RunLoop._rehydrate_model_history(journal.current_thread(THREAD_ID))
-    spine, delegate, emitter = RecordingSpine(), RecordingDelegate(), RecordingEmitter()
+
+    async def answer(*, emit, message_history, **kwargs):
+        await emit.text("New reply")
+        return TurnOutcome(StopReason.END_TURN, tuple(message_history), assistant_text="New reply")
+
+    spine = RecordingSpine()
+    delegate = SimpleNamespace(run=AsyncMock(side_effect=answer))
     runner = MemoryGateTurnRunner(
         delegate, spine, context_factory(spine), model_context_tokens=8192
     )
-    turn = asyncio.create_task(
-        runner.run(
-            thread_id=THREAD_ID,
-            prompt="First new question",
-            message_history=history_for_model,
-            emit=emitter,
+    for index, prompt in enumerate(("First new question", "Second new question")):
+        # Reload the journal before the second submit, retaining the reviewed gate context.
+        if index:
+            spine.prepare_response = spine.prepare_response.model_copy(
+                update={"final_block": spine.commit_response.final_block}
+            )
+        factory = EnvelopeFactory(machine_id="test-daemon")
+        loop = RunLoop(runner, factory, transcript_journal=journal)
+        app = create_app(run_loop=loop, envelope_factory=factory)
+        with TestClient(app) as client, client.websocket_connect("/ws") as socket:
+            socket.send_json(
+                frame(
+                    "prompt.submit",
+                    {"prompt": prompt},
+                    thread_id=THREAD_ID,
+                    message_id=generate_ulid(),
+                )
+            )
+            if index == 0:
+                gate, _ = receive_until(socket, "gate.open")
+                assert not delegate.run.await_count and spine.prepare_requests[0].prompt == prompt
+                socket.send_json(
+                    frame(
+                        "gate.commit",
+                        {
+                            "run_id": gate["payload"]["run_id"],
+                            "injection_id": gate["payload"]["injection_id"],
+                            "removed": [],
+                            "added_back": [],
+                        },
+                        thread_id=THREAD_ID,
+                        message_id=generate_ulid(),
+                    )
+                )
+            for _ in range(20):
+                msg = socket.receive_json()
+                assert msg["type"] not in ("error", "gate.open"), msg["payload"]
+                if msg["type"] == "run.done":
+                    break
+            else:
+                pytest.fail("The submitted turn did not finish")
+        call = delegate.run.await_args.kwargs
+        assert call["prompt"] == prompt
+        assert [part.content for msg in call["message_history"] for part in msg.parts] == (
+            ["First new question", "New reply"] if index else []
         )
-    )
-    await asyncio.wait_for(emitter.opened.wait(), 1)
-    assert not delegate.calls and spine.prepare_requests[0].prompt == "First new question"
-    emitter.decision.set_result(decision())
-    await asyncio.wait_for(turn, 1)
-    assert [(c[1], c[2]) for c in delegate.calls] == [("First new question", ())]
 
 
 @pytest.mark.asyncio
@@ -264,48 +370,213 @@ async def test_archive_extracts_only_the_turns_written_after_adoption(tmp_path):
     assert len(journal.read_messages(str(tid))) == 3
 
 
-@pytest.mark.asyncio
-async def test_missing_session_moved_directory_and_unavailable_model_stop_before_dispatch(
-    tmp_path, monkeypatch
-):
-    """A-095, SD-130: a broken binding cannot redirect a new message to another session."""
-    import hashlib
+@pytest.fixture
+def picker(tmp_path, monkeypatch):
+    """Exercise the real HTTP and socket handlers with just the private T3 transport replaced."""
+    from fastapi.testclient import TestClient
+    from test_daemon import GateSpine
 
+    from harness.config import HarnessSettings
+    from harness.daemon import create_dev_app
+    from harness.model_policy import ThreadModelResolution
+    from harness.t3_server import T3Server
+
+    folder = tmp_path / "project"
+    folder.mkdir()
     sid = str(uuid4())
-    client = SimpleNamespace(
-        environment_id="fixture",
+    native = "import:claudeAgent:" + sid
+    session = tmp_path / ".claude/projects/project" / (sid + ".jsonl")
+    session.parent.mkdir(parents=True)
+    session.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "sessionId": sid,
+                "message": {"role": "user", "content": "An old question"},
+            }
+        )
+        + "\n"
+    )
+    row = {"id": native, "projectId": "chosen", "providerInstanceId": "claudeAgent"}
+    scan = {
+        "candidates": [
+            {"path": str(folder), "sources": ["claudeAgent"], "threadCount": 1},
+            {"path": str(tmp_path / "unsupported"), "sources": ["pi"], "threadCount": 2},
+        ]
+    }
+    projection = {
+        "thread": {
+            "historyOrigin": "v1_import",
+            "projectId": "chosen",
+            "title": "Proof",
+            "modelSelection": {"model": "fixture"},
+            "activeProviderThreadId": (
+                "provider-thread:provider:claudeAgent:"
+                f"provider-instance:claudeAgent:native-thread:{sid}"
+            ),
+        }
+    }
+
+    def rpc(method, args):
+        if method == "orchestration.getThreadProjection":
+            assert args == {"threadId": native}
+            return projection
+        if method == "agentSessions.import":
+            assert args == {"projectId": "chosen", "expectedWorkspaceRoot": str(folder)}
+            return {"skippedCount": 0}
+        return {
+            "agentSessions.scan": scan,
+            "server.getSettings": {"providerInstances": {}},
+            "server.getConfig": {"providers": []},
+        }[method]
+
+    def get(path):
+        if path == "shell":
+            return {
+                "threads": [
+                    {**row, "projectId": "other", "id": "import:claudeAgent:" + str(uuid4())},
+                    row,
+                ]
+            }
+        from urllib.parse import unquote
+
+        assert unquote(path) == f"threads/{native}/transcript"
+        return {
+            "items": [
+                {
+                    "item": {
+                        "type": "user_message",
+                        "runId": None,
+                        "startedAt": "2026-11-28T00:00:00Z",
+                        "text": json.loads(session.read_text())["message"]["content"],
+                    }
+                }
+            ]
+        }
+
+    private = SimpleNamespace(
+        environment_id="local",
         native_env={"HOME": str(tmp_path)},
-        call=AsyncMock(return_value={"providerInstances": {}}),
+        call=AsyncMock(side_effect=rpc),
+        orchestration_get=AsyncMock(side_effect=get),
+        workspace_project=AsyncMock(return_value="chosen"),
         dispatch=AsyncMock(),
     )
-    server = SimpleNamespace(root=tmp_path, client=AsyncMock(return_value=client))
-    binding = dict(
-        tool="claudeAgent",
-        native_session=sid,
-        location=str(tmp_path),
-        source="subscription:claudeAgent/fixture/model",
-        native_thread="fixture",
-        environment=hashlib.sha256(b"fixture").hexdigest(),
+    monkeypatch.setattr(T3Server, "client", AsyncMock(return_value=private))
+    settings = HarnessSettings(nocturne_home=tmp_path, model_context_tokens=8192)
+    spine = GateSpine()
+    journal = TranscriptJournal(tmp_path / "journal")
+    resolution = ThreadModelResolution(
+        model="subscription:claudeAgent/fixture",
+        policy="pinned",
+        context_tokens=8192,
+        price_sorted=False,
     )
-    with pytest.raises(T3Error, match="folder has moved"):
-        await check_original(server, binding, str(tmp_path / "moved"))
-    server.client.assert_not_awaited()
-    with pytest.raises(T3Error, match="session is missing"):
-        await check_original(server, binding, str(tmp_path))
-    session = Path(tmp_path, ".claude", "projects", "fixture", sid + ".jsonl")
-    session.parent.mkdir(parents=True)
-    session.touch()
-    monkeypatch.setattr(
-        "harness.t3_import.resolve_offer", AsyncMock(side_effect=T3Error("model unavailable"))
+    app = create_dev_app(
+        tmp_path,
+        settings=settings,
+        spine=spine,
+        transcript_journal=journal,
+        model_resolver_override=SimpleNamespace(
+            resolve=AsyncMock(return_value=resolution),
+            resolve_hydrated=AsyncMock(return_value=resolution),
+        ),
     )
-    with pytest.raises(T3Error, match="model unavailable"):
-        await check_original(server, binding, str(tmp_path))
-    assert all(c.args == ("server.getSettings", {}) for c in client.call.await_args_list)
-    client.dispatch.assert_not_awaited()
+    origin = "http://127.0.0.1:48801"
+    with closing(TestClient(app, base_url=origin, headers={"origin": origin})) as client:
+        yield SimpleNamespace(
+            client=client,
+            private=private,
+            folder=folder,
+            session=session,
+            journal=journal,
+            spine=spine,
+        )
+
+
+def test_projects_route_lists_supported_projects_without_adopting(picker):
+    """A-095, SD-130: discovery lists native project counts without creating conversations."""
+    response = picker.client.post("/v1/t3/projects", json={})
+    assert response.status_code == 200
+    assert response.json() == {
+        "projects": [{"folder": str(picker.folder), "tools": ["Claude Code"], "count": 1}]
+    }
+    assert not picker.journal.catalog()
+    picker.private.call.assert_awaited_once_with("agentSessions.scan", {})
+
+
+def test_bring_project_route_adopts_only_the_chosen_project_once(picker):
+    """A-095, SD-130: repeat import must keep one thread and respect the chosen project."""
+    body = {"folder": str(picker.folder)}
+    before = picker.session.read_bytes()
+    response = picker.client.post("/v1/t3/projects", json=body)
+    assert response.status_code == 200
+    [tid] = response.json()["threads"]
+    journal = picker.journal.path_for_thread(tid).read_bytes()
+    assert picker.client.post("/v1/t3/projects", json=body).json() == response.json()
+    assert [r.thread_id for r in picker.journal.catalog()] == [tid]
+    assert [m["content"] for m in picker.journal.current_thread(tid).messages] == [
+        "An old question"
+    ]
+    assert (
+        picker.journal.path_for_thread(tid).read_bytes() == journal
+        and picker.session.read_bytes() == before
+    )
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), OSError("synthetic transport failure")])
+def test_project_scan_failure_can_be_retried(picker, error):
+    """A-095, SD-130: an interrupted scan must show a readable failure and allow a retry."""
+    previous = picker.private.call.side_effect
+    picker.private.call.side_effect = error
+    response = picker.client.post("/v1/t3/projects", json={})
+    assert response.status_code == 409 and response.json() == {
+        "detail": "T3 could not read the project. Refresh the project list."
+    }
+    picker.private.call.side_effect = previous
+    assert picker.client.post("/v1/t3/projects", json={}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("missing", "The original tool session is missing."),
+        ("moved", "The original conversation folder has moved."),
+        ("model", "This tool, account and model are unavailable on the signed-in subscription."),
+        ("timeout", "The original subscription server is unavailable."),
+        ("disconnected", "The original subscription server is unavailable."),
+    ],
+)
+def test_submit_refuses_broken_import_before_starting(picker, fault, reason):
+    """A-095, SD-130: a broken original must stop a submit before review or dispatch."""
+    from test_daemon import frame
+
+    response = picker.client.post("/v1/t3/projects", json={"folder": str(picker.folder)})
+    [tid] = response.json()["threads"]
+    if fault == "missing":
+        picker.session.unlink()
+    elif fault == "moved":
+        picker.folder.rename(picker.folder.with_name("moved"))
+    elif fault in ("timeout", "disconnected"):
+        picker.private.call.side_effect = (
+            TimeoutError() if fault == "timeout" else OSError("synthetic disconnect")
+        )
+    # An empty provider inventory makes the originally bound model unavailable.
+    before = picker.journal.read_messages(tid)
+    with picker.client.websocket_connect("/ws") as socket:
+        for _ in range(2):
+            socket.send_json(frame("prompt.submit", {"prompt": "New question"}, thread_id=tid))
+            msg = socket.receive_json()
+            assert msg["type"] == "error" and msg["payload"]["message"] == reason, msg["type"]
+    assert not picker.spine.prepare_requests and picker.journal.read_messages(tid) == before
+    picker.private.dispatch.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_imported_codex_resumes_once_without_replaying_or_archiving(tmp_path, monkeypatch):
+@pytest.mark.parametrize("change", ["location", "source"])
+async def test_imported_codex_resumes_once_without_replaying_or_archiving(
+    tmp_path, monkeypatch, change
+):
     """A-095, SD-130: continuing a native session must preserve the owner's history."""
     import hashlib
 
@@ -319,7 +590,7 @@ async def test_imported_codex_resumes_once_without_replaying_or_archiving(tmp_pa
         model=key, policy="pinned", price_sorted=False, context_tokens=8192
     )
     binding = dict(
-        source=key,
+        source="subscription:codex/fixture",
         environment=hashlib.sha256(b"local").hexdigest(),
         location=str(tmp_path),
         native_thread="imported-id",
@@ -333,13 +604,12 @@ async def test_imported_codex_resumes_once_without_replaying_or_archiving(tmp_pa
         call=AsyncMock(return_value=projection),
         message=AsyncMock(return_value={"sequence": 1}),
         launch=AsyncMock(),
+        workspace_project=AsyncMock(return_value="replacement-project"),
         archive_codex=AsyncMock(),
     )
     server = SimpleNamespace(client=AsyncMock(return_value=client))
-    monkeypatch.setattr(
-        "harness.t3_turn.resolve_offer",
-        AsyncMock(return_value=(key, {"tool": "codex", "name": "Codex"}, {"id": "fixture"})),
-    )
+    offer = AsyncMock(return_value=(key, {"tool": "codex", "name": "Codex"}, {"id": "fixture"}))
+    monkeypatch.setattr("harness.t3_turn.resolve_offer", offer)
 
     async def completed(observer, after):
         observer.answer = "New answer"
@@ -347,14 +617,27 @@ async def test_imported_codex_resumes_once_without_replaying_or_archiving(tmp_pa
         return "completed"
 
     monkeypatch.setattr(NativeTurn, "observe", completed)
-    await SubscriptionTurns(None, server, journal, lambda _: tmp_path).run(
+    workspace = tmp_path
+    turns = SubscriptionTurns(None, server, journal, lambda _: workspace)
+    args = dict(
         thread_id="imported",
         prompt="New question",
         message_history=(ModelRequest(parts=[UserPromptPart("Old question")]),),
         emit=AsyncMock(),
         model_resolution=resolution,
     )
+    await turns.run(**args)
+    assert journal.subscription_binding("imported")["source"] == key
     assert client.message.await_args.args[0] == "imported-id"
     assert client.message.await_args.args[2] == "New question"
+    if change == "location":
+        workspace = tmp_path / "moved"
+        workspace.mkdir()
+    else:
+        offer.return_value = ("subscription:codex/other/fixture", *offer.return_value[1:])
+    with pytest.raises(T3Error, match="original tool session or conversation folder has changed"):
+        await turns.run(**args)
+    client.message.assert_awaited_once()
+    client.workspace_project.assert_not_awaited()
     client.launch.assert_not_awaited()
     client.archive_codex.assert_not_awaited()
