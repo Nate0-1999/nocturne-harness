@@ -704,7 +704,7 @@ function GateCard({
       action={
         <>
           {onAdd !== undefined && (
-            <Button action={added ? undefined : 'add'} iconOnly variant="primary"
+            <Button action={added ? undefined : 'add'} iconOnly
               className="memory-card__add"
               type="button"
               data-testid="near-miss-toggle"

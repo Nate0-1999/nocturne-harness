@@ -13,7 +13,7 @@ import { MemoryCard, Provenance } from './MemoryCard'
 import { Count, Score } from './ExactValue'
 import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
 import { ContextBars } from './ContextBars'
-import { Button, EmptyState, Select, TextArea } from './kit'
+import { Button, EmptyLine, Select, TextArea } from './kit'
 import { failureMessage, serverMessage } from './requestFailure'
 
 interface MemoryPanelProps {
@@ -386,7 +386,7 @@ export function MemoryPanel({
             <p>Loading memories from your Palace.</p>
           </div>
         ) : panel.items.length === 0 ? (
-          <EmptyState data-testid="memory-empty" title="Use /remember to add a memory." />
+          <EmptyLine data-testid="memory-empty">Use /remember to add a memory.</EmptyLine>
         ) : (
           <div className="memory-panel__list" data-testid="memory-list">
             {panel.items.map(({ memory, score, revisions, near_miss: nearMiss, in_context: inContext, thread_excluded: threadExcluded }) => {
@@ -441,8 +441,8 @@ export function MemoryPanel({
                       />
                     )}
                     {(threadExcluded || nearMiss) && (
-                      <Button action="add" iconOnly variant="primary"
-                        className="memory-card__add principal-memory__primary"
+                      <Button action="add" iconOnly
+                        className="memory-card__add"
                         type="button"
                         data-tooltip={nearMiss ? 'Add to context' : 'Re-add'}
                         data-tooltip-detail="Bring this memory into the conversation from the next request."

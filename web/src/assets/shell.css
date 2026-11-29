@@ -2006,16 +2006,6 @@
   color: var(--accent);
 }
 
-.memory-card__add {
-  min-width: 5rem;
-  padding: 0.5rem 0.7rem;
-  font-family: var(--display-font);
-  font-size: var(--text-sm);
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .memory-card__never {
   min-width: 5rem;
   padding: 0.5rem 0.7rem;
