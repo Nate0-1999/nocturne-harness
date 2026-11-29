@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkStageFooter } from '../m8lq/stage_footer.mjs'
 
 const requireFromWeb = createRequire(new URL('../../web/package.json', import.meta.url))
 const { chromium } = requireFromWeb('playwright-core')
@@ -48,6 +49,9 @@ page.on('response', (response) => {
 
 try {
   await mkdir(evidenceDir, { recursive: true })
+  const footerPage = await browser.newPage()
+  await checkStageFooter(footerPage, fixtureUrl)
+  await footerPage.close()
   await page.goto(fixtureUrl, { waitUntil: 'domcontentloaded' })
   await frame(page, 'header').getByTestId('connection').getByText('Palace ready').waitFor()
   await page.getByTestId('stage-viewport').waitFor()

@@ -461,8 +461,10 @@ test('whole stage fits the modules and library adds land clear of others', () =>
 test('restoring desk instruments on a crowded Stage keeps their frames clear', () => {
   let layout = cloneFactoryStageLayout()
   for (const id of ['jobs', 'security', 'profiler', 'farm', 'roots', 'recipe', 'injection_console']) {
+    const previous = activeStageLayer(layout).modules
     layout = restoreStageModule(layout, id)
     const modules = activeStageLayer(layout).modules
+    assert.deepEqual(modules.filter(module => module.instance_id !== id), previous)
     const added = modules.find(module => module.instance_id === id)
     for (const other of modules.filter(module => module !== added)) {
       assert.ok(added.x + added.width <= other.x || other.x + other.width <= added.x ||
