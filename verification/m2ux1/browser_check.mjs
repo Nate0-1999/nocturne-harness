@@ -290,6 +290,7 @@ async function collectNodes(targetPage) {
     const frameSize = await frameElement.evaluate((element) => ({
       width: element.clientWidth,
       height: element.clientHeight,
+      stage: innerWidth <= 480 ? element.closest('.stage-viewport:not(.stage-viewport--sheet)')?.getBoundingClientRect().toJSON() : null,
     }))
     // F084: an attached iframe can still be between documents during module navigation.
     const source = await frameElement.getAttribute('src')
@@ -308,13 +309,14 @@ async function collectNodes(targetPage) {
       box.y,
       frameSize.width > 0 ? box.width / frameSize.width : 1,
       frameSize.height > 0 ? box.height / frameSize.height : 1,
+      frameSize.stage,
     ))
   }
   nodes.push(...await collectCanvasTextNodes(targetPage))
   return nodes
 }
 
-async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1) {
+async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1, stage = null) {
   return target.locator('body').evaluate((body, options) => {
     const interactiveSelector = [
       'a[href]',
@@ -347,6 +349,13 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
       let top = Math.max(raw.top, 0)
       let right = Math.min(raw.right, innerWidth)
       let bottom = Math.min(raw.bottom, innerHeight)
+      // The host clips module iframes at the Stage edge, above the phone recall and Spend rows.
+      if (options.stage) {
+        left = Math.max(left, (options.stage.left - options.offsetX) / options.scaleX)
+        top = Math.max(top, (options.stage.top - options.offsetY) / options.scaleY)
+        right = Math.min(right, (options.stage.right - options.offsetX) / options.scaleX)
+        bottom = Math.min(bottom, (options.stage.bottom - options.offsetY) / options.scaleY)
+      }
       for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
         const style = getComputedStyle(ancestor)
         const ancestorRect = ancestor.getBoundingClientRect()
@@ -397,7 +406,7 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
           : undefined,
       }]
     })
-  }, { scope, offsetX, offsetY, scaleX, scaleY })
+  }, { scope, offsetX, offsetY, scaleX, scaleY, stage })
 }
 
 async function collectCanvasTextNodes(targetPage) {
