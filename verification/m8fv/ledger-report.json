@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "a16ea264659b64a3a7c004367f36e2dd9021195c",
-      "head": "13e0ef6c1e5850563cd6527e8ff0e242a742dc2f"
+      "head": "e11ac4b6c03fdc477bb9242438aed0c50ba02ae1"
     }
   ],
   "unmapped": {
@@ -148,7 +148,7 @@
     "harness/verification/m8pa/ledger-report.json": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/web/dist/assets/index-Ba3n3wOi.js": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/web/dist/assets/index-CKTMI2Yw.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-DappVTLQ.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-CjJm3gu9.js": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/assets/index-Dl5jRwi1.css": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/web/dist/index.html": "Packaged web build generated from this packet’s source changes.",
     "harness/web/tests/profileRunList.test.mjs": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
@@ -156,12 +156,13 @@
     "harness/web/tests/symphonyExperienceSource.test.mjs": "Regression check for the changed worker and Deck displays.",
     "harness/web/tests/visualization.test.mjs": "Regression check for the changed worker and Deck displays.",
     "harness/verification/m8fv/impacted.json": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
-    "harness/web/dist/assets/index-t9rgyieJ.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-pfNQCPaA.js": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/assets/index-C2_eq86B.js": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/assets/index-JTQeC7pi.css": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-D8JmMWoI.js": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/assets/index-BQnLMiR3.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-D8JmMWoI.js": "Packaged web build generated from this packet’s source changes."
+    "harness/web/dist/assets/index-DappVTLQ.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-t9rgyieJ.css": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-pfNQCPaA.js": "Packaged web build generated from this packet’s source changes."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
