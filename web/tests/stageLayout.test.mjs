@@ -19,6 +19,7 @@ import {
   moduleIsOffscreen,
   moveStageModule,
   openingStageArrangement,
+  phoneStageFrame,
   persistStageLayout,
   reframeUntouchedWork,
   recoverStageModule,
@@ -83,6 +84,27 @@ test('whole-stage fit and off-screen classification use the same camera geometry
   const fitted = fitStageCamera(1280, 720)
   assert.ok(fitted.zoom >= STAGE_MIN_ZOOM)
   assert.equal(moduleIsOffscreen(module, fitted, 1280, 720), false)
+})
+
+/** F055, SD-133 and M8LP: every Library frame fits a phone at native scale without moving the saved module's centre. */
+test('every phone frame fits the viewport and the camera recalls its centre', () => {
+  const factory = cloneFactoryStageLayout()
+  const modules = factory.layers.flatMap(layer => [...layer.modules, ...layer.removed_modules].map(module => ({ module, layer })))
+  for (const width of [320, 390, 480]) {
+    for (const { module, layer } of modules) {
+      let layout = selectStageLayer(cloneFactoryStageLayout(), layer.layer_id)
+      layout = restoreStageModule(layout, module.module_id)
+      layout = updateStageCamera(layout, { x: -4000, y: -4000, zoom: .8 })
+      const recovered = activeStageLayer(recoverStageModule(layout, module.instance_id, width, 700))
+      const saved = recovered.modules.find(item => item.instance_id === module.instance_id)
+      const { camera } = recovered
+      const frame = phoneStageFrame(saved, width, 700, camera.zoom)
+      assert.ok(frame.width * STAGE_UNIT_WIDTH <= width, module.module_id)
+      assert.ok(frame.height * STAGE_UNIT_HEIGHT < 700, module.module_id)
+      assert.ok(Math.abs(camera.x + (frame.x + frame.width / 2) * STAGE_UNIT_WIDTH * camera.zoom - width / 2) <= .5)
+      assert.ok(Math.abs(camera.y + (frame.y + frame.height / 2) * STAGE_UNIT_HEIGHT * camera.zoom - 350) <= .5)
+    }
+  }
 })
 
 /** F055, M3OM, and B.6 r8 require one phone recovery action for Recipe and the Conversation stack. */

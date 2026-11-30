@@ -4737,3 +4737,29 @@ A loopback front attests admission on every request, including socket upgrades. 
 ### M8PN · One phone on the Mac (P3, SD-133, A-118 draft)
 
 The running daemon owns foreground Serve and remembers one stable device ID in its private home. The front checks the exact authority and Serve’s device address against a recent status reply. A full 2.5-second reply window for the next poll bounds admission to five seconds from the previous sample’s start. Its proof stays in memory. On 2026-11-28 the gate ruled that an owner-created second forward into the front’s loopback port is outside this boundary. The owner is informed and may overrule it.
+
+## M8LR — Rows parted by a line, emblems on the two bars, a held finger reads a tip, no type under 11px [P2]
+
+SD-129, SD-125, SD-112. The owner saw before and after pictures (report 346) and kept two
+sets; each is its own commit so either can be dropped at his go, and the bundle is rebuilt
+after. The bars: Stage, Sheet and Library, and five modules on the Off-screen bar, are
+emblems from the kit's table with the word as the tip; a module he saw no emblem for keeps
+its name, T3 and the Conversation among them. The rows: a thread row's only edge is the
+line under it; Memory's list drops each card's box, and a card in context keeps its accent
+edge because that edge is its state. The same card elsewhere (the memory review, the trace,
+the Profiler) keeps its box: he saw only the list.
+A finger cannot hover, and a tip under a held finger pressed its control on the lift. Held
+half a second, a finger now raises the tip; the tip stays until the next touch and the
+lift's click is swallowed before the page hears it. A keyboard press is never swallowed, and
+a text field's hold is left to the system (select, paste). Not proven on a real phone.
+Type: the scale's three small steps are 11, 11.5 and 12px. Rows sized for 9px text were
+given closer spacing or a break, never smaller type: the phone header's Palace line, a
+module's title row, the Conversation's model line. The Memory Graph's node labels are
+drawing units that zoom and are outside the floor. nocturne-look step 3 forbids an invented
+emblem as written; its new wording waits for the owner's yes (report 353).
+
+M8PA (P2, P3; SD-098, A-103). The catalog poll already reaches every Stage. It lists the IDs of turns currently executing, including a Symphony's launch turn while its workers continue. The scheduler supplies the workflow name. A tap opens the existing Profiler over the Stage and leaves the conversation selected. The module still reads one thread's profile at a time.
+
+## M8RG · Country selection (P4)
+
+SD-100 and draft A-111. Show the reported maker, provider headquarters and datacenters in the Model Device. Check the current home policy again while preparing the broker request so changing a filter also binds a running conversation's next request.

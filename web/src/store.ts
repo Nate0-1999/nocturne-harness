@@ -107,7 +107,10 @@ interface PersistedHarnessState {
   selectedThreadId: string | null
 }
 
+export interface RunningProfile { thread_id: string; run_id: string; name: string }
+
 export interface HarnessStoreState extends PersistedHarnessState {
+  profileRuns: RunningProfile[]
   threads: Record<string, ThreadState>
   drafts: Record<string, string>
   setDraft: (threadId: string, draft: string) => void
@@ -115,7 +118,7 @@ export interface HarnessStoreState extends PersistedHarnessState {
   daemonMachineId: string | null
   globalError: HarnessError | null
   createThread: (binding?: string | null | ThreadWorkspaceBinding) => string
-  hydrateCatalog: (catalog: ThreadCatalogEntry[], running?: string[]) => void
+  hydrateCatalog: (catalog: ThreadCatalogEntry[], running?: string[], profileRuns?: RunningProfile[]) => void
   /** FL-206: the selected thread's model mark is daemon truth too, though the poll leaves the rest of its entry alone. */
   markThread: (threadId: string, mark: Pick<ThreadCatalogEntry, 'model' | 'effort' | 'policy' | 'title'>) => void
   removeFixtureThreads: () => number
@@ -719,6 +722,7 @@ export const useHarnessStore = create<HarnessStoreState>()(
   persist<HarnessStoreState, [], [], PersistedHarnessState>(
     (set, get) => ({
       catalog: [],
+      profileRuns: [],
       selectedThreadId: null,
       threads: {},
       drafts: {},
@@ -762,7 +766,7 @@ export const useHarnessStore = create<HarnessStoreState>()(
         return threadId
       },
 
-      hydrateCatalog: (incoming, running) => {
+      hydrateCatalog: (incoming, running, profileRuns) => {
         const restored = restoredState({ catalog: incoming, selectedThreadId: null }).catalog
         set((state) => {
           const restoredIds = new Set(restored.map((entry) => entry.thread_id))
@@ -784,6 +788,7 @@ export const useHarnessStore = create<HarnessStoreState>()(
           ))
           return {
             catalog,
+            profileRuns: profileRuns ?? state.profileRuns,
             selectedThreadId,
             threads: {
               ...runtimeForCatalog(restored),
@@ -977,6 +982,25 @@ export const useHarnessStore = create<HarnessStoreState>()(
         }
 
         const selectedThreadId = get().selectedThreadId
+        if (event.type === 'error' && envelope.thread_id !== undefined) {
+          const detail = event.payload as { code?: string; prompt_id?: string } | null
+          const threadId = envelope.thread_id
+          const refused = detail?.code === 'model_unavailable'
+            ? get().threads[threadId]?.outboundPrompts.find(item => item.prompt_id === detail.prompt_id)
+            : undefined
+          if (refused) {
+            set(state => ({ threads: replaceThread(state.threads, threadId, thread => ({
+              ...thread,
+              lastError: errorFromPayload(event.payload),
+              outboundPrompts: thread.outboundPrompts.filter(item => item.prompt_id !== refused.prompt_id),
+              messages: [...thread.messages, {
+                role: 'user', state: 'refused', run_id: null, message_id: refused.prompt_id,
+                content: refused.prompt, image: refused.image_view, image_preview_data_url: refused.image_preview_data_url,
+              }],
+            })) }))
+            return false
+          }
+        }
         if (event.type === 'error' && envelope.thread_id === undefined) {
           set({ globalError: errorFromPayload(event.payload) })
           return false

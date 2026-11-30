@@ -57,6 +57,8 @@ try {
     await resetRack(page)
 
     if (width === 390) {
+      await checkResultReview(browser, '')
+      await checkResultReview(browser, 'Commit your work before bringing in this result.')
       await headerFrame(page).getByRole('button', { name: 'Threads' })
         .evaluate((element) => element.click())
       evidence.states.push(await assertCleanState(page, width, 'threads-drawer'))
@@ -95,6 +97,74 @@ try {
 } finally {
   await context.close()
   await browser.close()
+}
+
+// M8SB: opening review must expose the decision above the bottom strip, without a swipe.
+async function checkResultReview(browser, message) {
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const id = '01M8SBAAAAAAAAAAAAAAAAAAAA'
+  const completed = {
+    event_kind: 'symphony_state', state: 'completed', execution_kind: 'supervised', symphony_id: id,
+    launch: { objective: 'Review the release notes', judge_charters: [], authority: { spend_wall_usd: '1' } },
+    attempts: [{ attempt_id: 'worker', state: 'completed', cancellation: 'none',
+      memories_admitted: false, follow_ups: [], partial_evidence: [] }],
+    timeline: [],
+  }
+  await phone.routeWebSocket('**/ws', (socket) => {
+    socket.connectToServer().onMessage((raw) => {
+      const event = JSON.parse(raw)
+      if (event.type === 'thread.snapshot' && Array.isArray(event.payload.messages)) {
+        event.payload.messages.push({
+          role: 'assistant', message_id: id, run_id: id, content: '', thinking: '', partial: false,
+          events: [completed],
+        })
+      }
+      socket.send(JSON.stringify(event))
+    })
+  })
+  await phone.route('**/v1/symphonies/*/result', route => route.fulfill({ json: {
+    review: { project: '/project', branch: 'main', head: '1'.repeat(40), commit: '2'.repeat(40) },
+    files: Array.from({ length: 12 }, (_, i) => `note-${i}.md | 1 +`).join('\n'), message,
+  } }))
+  try {
+    await phone.goto(baseUrl)
+    await waitForRack(phone)
+    // At native phone zoom, a touch inside the iframe lands on the same CSS pixel as its label.
+    await phone.getByRole('button', { name: 'Zoom out', exact: true }).tap()
+    const recall = phone.getByRole('navigation', { name: 'Off-screen modules' })
+      .getByRole('button', { name: 'Conversation', exact: true })
+    await recall.tap()
+    await phone.getByRole('button', { name: 'Deck', exact: true }).first().tap()
+    const result = frame(phone, 'conversation').getByRole('region', { name: 'Project result' })
+    const review = result.getByRole('button', { name: 'Review result for project' })
+    await review.tap()
+    if (message) {
+      await fullyInView(result.getByRole('status').filter({ hasText: message }))
+    } else {
+      await fullyInView(result.getByText('Bring the judged result into', { exact: false }))
+      await fullyInView(result.getByRole('button', { name: 'Yes, bring in result' }))
+      await fullyInView(result.getByRole('button', { name: 'No, keep on branch' }))
+    }
+  } finally {
+    await phone.close()
+  }
+}
+
+async function fullyInView(item) {
+  await item.evaluate(el => new Promise((resolve, reject) => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio >= 0.99) {
+        clearTimeout(timeout)
+        observer.disconnect()
+        resolve()
+      }
+    }, { threshold: 0.99 })
+    const timeout = setTimeout(() => {
+      observer.disconnect()
+      reject(new Error(`Result review clipped: ${el.textContent}`))
+    }, 3000)
+    observer.observe(el)
+  }))
 }
 
 async function waitForRack(targetPage) {
@@ -145,7 +215,11 @@ async function openModule(targetPage, moduleId) {
   } else if (moduleId === 'injection_console') {
     await targetPage.getByRole('tab', { name: 'Injection' }).click()
   } else if (moduleId === 'model_device') {
-    const modelControl = frame(targetPage, 'conversation').locator('button[aria-label^="Active model:"]')
+    const conversation = frame(targetPage, 'conversation')
+    if (targetPage.viewportSize().width <= 480) {
+      await conversation.locator('.chat-setup > summary').evaluate((summary) => summary.click())
+    }
+    const modelControl = conversation.locator('button[aria-label^="Active model:"]')
     await modelControl.waitFor()
     await modelControl.evaluate((element) => element.click())
     // SD-101: the box opens the pinned-model list; its last row opens the device.
@@ -160,6 +234,13 @@ async function openModule(targetPage, moduleId) {
     await frame(targetPage, 'threads').locator('.thread-item--selected')
       .getByRole('button', { name: 'Yes', exact: true })
       .evaluate((element) => element.click())
+  }
+  if (targetPage.viewportSize().width <= 480) {
+    const name = { palace_queue: 'Memory Ingest', memory_graph: 'Memory Graph', injection_console: 'Injection Console' }[moduleId]
+    if (name) {
+      const recall = targetPage.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name, exact: true })
+      if (await recall.count()) await recall.click()
+    }
   }
   await targetPage.getByTestId(`rack-plugin-frame-${moduleId}`).waitFor()
 }
@@ -209,6 +290,7 @@ async function collectNodes(targetPage) {
     const frameSize = await frameElement.evaluate((element) => ({
       width: element.clientWidth,
       height: element.clientHeight,
+      stage: innerWidth <= 480 ? element.closest('.stage-viewport:not(.stage-viewport--sheet)')?.getBoundingClientRect().toJSON() : null,
     }))
     // F084: an attached iframe can still be between documents during module navigation.
     const source = await frameElement.getAttribute('src')
@@ -227,13 +309,14 @@ async function collectNodes(targetPage) {
       box.y,
       frameSize.width > 0 ? box.width / frameSize.width : 1,
       frameSize.height > 0 ? box.height / frameSize.height : 1,
+      frameSize.stage,
     ))
   }
   nodes.push(...await collectCanvasTextNodes(targetPage))
   return nodes
 }
 
-async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1) {
+async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1, stage = null) {
   return target.locator('body').evaluate((body, options) => {
     const interactiveSelector = [
       'a[href]',
@@ -266,6 +349,13 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
       let top = Math.max(raw.top, 0)
       let right = Math.min(raw.right, innerWidth)
       let bottom = Math.min(raw.bottom, innerHeight)
+      // The host clips module iframes at the Stage edge, above the phone recall and Spend rows.
+      if (options.stage) {
+        left = Math.max(left, (options.stage.left - options.offsetX) / options.scaleX)
+        top = Math.max(top, (options.stage.top - options.offsetY) / options.scaleY)
+        right = Math.min(right, (options.stage.right - options.offsetX) / options.scaleX)
+        bottom = Math.min(bottom, (options.stage.bottom - options.offsetY) / options.scaleY)
+      }
       for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
         const style = getComputedStyle(ancestor)
         const ancestorRect = ancestor.getBoundingClientRect()
@@ -283,6 +373,14 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
     return candidates.filter(visible).flatMap((element, index) => {
       const rect = clippedRect(element)
       if (rect === null) return []
+      // The phone Stage has a Spend strip. Count its shell controls only where a tap can
+      // reach them, including while a full-width overlay is open above the Stage.
+      if (options.scope === 'shell' && innerWidth <= 480 && element.closest('.rack-stage-strip')) {
+        const covered = [rect.left + 1, rect.right - 1].every(x =>
+          [rect.top + 1, rect.bottom - 1].every(y =>
+            document.elementFromPoint(x, y)?.closest('.rack-overlay-module')))
+        if (covered) return []
+      }
       const label = (
         element.getAttribute('aria-label') ??
         element.getAttribute('data-testid') ??
@@ -308,7 +406,7 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
           : undefined,
       }]
     })
-  }, { scope, offsetX, offsetY, scaleX, scaleY })
+  }, { scope, offsetX, offsetY, scaleX, scaleY, stage })
 }
 
 async function collectCanvasTextNodes(targetPage) {

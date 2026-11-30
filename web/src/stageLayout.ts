@@ -408,11 +408,14 @@ export function addStageModuleInstance(
   }))
 }
 
+export function stageModulesOverlap(module: StageModuleLayout, other: StageModuleLayout) {
+  return module.x < other.x + other.width &&
+    other.x < module.x + module.width && module.y < other.y + other.height && other.y < module.y + module.height
+}
+
 /** M3EX-28: a module added from the Library lands beside the layer's modules, never on top. */
 function clearOfOthers(module: StageModuleLayout, others: readonly StageModuleLayout[]): StageModuleLayout {
-  const overlaps = (other: StageModuleLayout) => module.x < other.x + other.width &&
-    other.x < module.x + module.width && module.y < other.y + other.height && other.y < module.y + module.height
-  if (!others.some(overlaps)) return module
+  if (!others.some(other => stageModulesOverlap(module, other))) return module
   const right = Math.max(...others.map((other) => other.x + other.width)) + 2
   if (right + module.width <= STAGE_COLUMNS) {
     return { ...module, x: right, y: Math.min(...others.map((other) => other.y)) }
@@ -643,6 +646,16 @@ export function focusStageModule(
   }
 }
 
+/** A phone displays the frame around its saved centre. Camera recall, dragging and
+ * the layout restored on a larger screen all keep the same world coordinates. */
+export function phoneStageFrame(module: StageModuleLayout, viewportWidth: number, viewportHeight: number, zoom: number) {
+  const width = Math.min(module.width, Math.max(1, viewportWidth - 2 * STAGE_RECOVERY_INSET) / (STAGE_UNIT_WIDTH * zoom))
+  const height = module.conversation_mode === 'stack'
+    ? Math.max(1, viewportHeight - 2 * STAGE_RECOVERY_INSET) / (STAGE_UNIT_HEIGHT * zoom)
+    : Math.min(module.height, Math.max(1, (viewportHeight - 96) / (STAGE_UNIT_HEIGHT * zoom)))
+  return { ...module, width, height, x: module.x + (module.width - width) / 2, y: module.y + (module.height - height) / 2 }
+}
+
 export function recoverStageModule(
   layout: StageLayoutSet,
   instanceId: string,
@@ -653,7 +666,7 @@ export function recoverStageModule(
   const module = layer.modules.find((candidate) => candidate.instance_id === instanceId)
   if (module === undefined) return layout
 
-  const focusZoom = Math.max(layer.camera.zoom, 0.72)
+  const focusZoom = Math.max(layer.camera.zoom, viewportWidth <= 480 ? 1 : 0.72)
   const focusedCamera = focusStageModule(
     module,
     viewportWidth,

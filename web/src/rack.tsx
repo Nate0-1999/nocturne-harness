@@ -5,6 +5,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
+import type { CountryFilters } from './modelBrowser'
 
 /* eslint-disable react-refresh/only-export-components -- this file intentionally exports the rack context hooks beside its provider */
 
@@ -56,6 +57,7 @@ import {
   type HarnessError,
   type MemoryPanelState,
   type OutboundImage,
+  type RunningProfile,
   type ThreadState,
 } from './store'
 
@@ -83,7 +85,11 @@ export function isRackModuleId(value: unknown): value is RackModuleId {
     value === 'recipe' || value === 'jobs' || value === 'security' || value === 'profiler' || value === 't3'
 }
 
+export const PhoneStageContext = createContext(false)
+
 export interface RackSnapshot {
+  phoneStage?: boolean
+  profileRuns: RunningProfile[]
   preferenceScope?: string
   drafts: Record<string, string>
   catalog: ThreadCatalogEntry[]
@@ -96,13 +102,20 @@ export interface RackSnapshot {
   attunement: AttunementTarget | null
 }
 
+export type SymphonyResultPreview = {
+  review: { project: string; branch: string; head: string; commit: string }
+  files: string
+  message: string
+}
+
 export type RackAction =
   | { type: 'jobs.save'; job_id?: string; definition: JsonValue; expected_revision: number; enabled: boolean }
   | { type: 'jobs.run'; job_id: string }
   | { type: 'jobs.stop'; run_id: string }
   | { type: 'jobs.deliver'; workflow: string; target: string; action: 'push' | 'promote' }
   | { type: 'policies.load' }
-  | { type: 'models.load'; thread_id: string | null; subscriptions?: boolean }
+  | { type: 'models.load'; thread_id: string | null; subscriptions?: boolean; country_details?: boolean }
+  | { type: 'models.countries'; filters: CountryFilters }
   | { type: 'models.local'; url: string | null; model: string | null; when_offline: boolean }
   | { type: 'models.pin'; model: string; pinned: boolean }
   | { type: 'models.ban'; target: string; banned: boolean }
@@ -110,6 +123,7 @@ export type RackAction =
   | { type: 'prompt.interject'; run_id: string; prompt: string }
   | { type: 'boundary.decide'; run_id: string; decision: 'allowed_once' | 'allowed_thread' | 'denied' }
   | { type: 'symphony.context'; symphony_id: string }
+  | { type: 'symphony.result'; symphony_id: string; approved?: SymphonyResultPreview['review'] }
   | { type: 'symphony.memory'; symphony_id: string; worker_id: string; memory_id: string; added: boolean }
   | { type: 'spend.invoice'; amount_usd: string; invoice_date: string; invoice_id: string }
   | { type: 'spend.reconcile' }
@@ -212,12 +226,13 @@ export interface RackQueryResult {
 }
 
 type RackSelectionValue = (
+  | { kind: 'profile_run'; id: string }
   | { kind: 'agent'; id: string; thread_id: string }
   | { kind: 'path'; id: string }
   | { kind: 'thread'; id: string }
   | { kind: 'project'; id: string }
   | { kind: 'memory'; id: string }
-  | { kind: 'module'; id: RackModuleId }
+  | { kind: 'module'; id: RackModuleId; batch_uid?: string }
   | { kind: 'spend_lane'; id: string; as_of: string | null }
   | { kind: 'recipe_node'; id: string }
 )
@@ -250,6 +265,7 @@ export interface RackPluginApi {
 }
 
 export type RackActionResult<Action extends RackAction> =
+  Action['type'] extends 'symphony.result' ? SymphonyResultPreview :
   Action['type'] extends 'jobs.save' | 'jobs.run' | 'jobs.stop' | 'jobs.deliver' | 'scorer.retrain.status' | 'compaction.backtest'
     ? JsonValue
     : Action['type'] extends 'thread.create' | 'project.select'
@@ -339,6 +355,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
       'queue.load', 'queue.decide', 'thread.select', 'symphony.intervene', 'thread.rename_project',
       'thread.rewind', 'thread.compactions',
       'symphony.context', 'symphony.memory',
+      'symphony.result',
       'policies.load', 'policies.save', 'models.load',
       // SD-101: the header's list of pinned models switches this conversation's model.
       'parameter.write',
@@ -381,7 +398,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
     version: '1.0.0',
     class: 'visualizer',
     slot: 'strip',
-    streams: ['memory.panel.update'],
+    streams: ['memory.panel.update', 'thread.snapshot'],
     actions: ['curation.load', 'local_copy.load', 'local_copy.dismiss'],
     bounds: stageGridBounds(STRIP_RACK_BOUNDS.context_bars.preferred),
     movable: true,
@@ -390,7 +407,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
   },
   context_bars: {
     id: 'context_bars', name: 'Context Bars', version: '1.0.0', class: 'visualizer',
-    slot: 'strip', streams: ['run.done'], actions: ['rack.scope.get', 'rack.scope.set'],
+    slot: 'strip', streams: ['run.done'], actions: ['rack.scope.get', 'rack.scope.set', 'symphony.context'],
     bounds: stageGridBounds(STRIP_RACK_BOUNDS.context_bars.preferred),
     movable: true, law_bound: false, default_scope: 'ATTUNED',
   },
@@ -440,7 +457,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
     class: 'control',
     slot: 'overlay',
     streams: ['parameter.change', 'parameter.refused', 'model.change'],
-    actions: ['parameter.write', 'rack.scope.get', 'rack.scope.set', 'models.load', 'models.pin', 'models.ban', 'models.local',
+    actions: ['parameter.write', 'rack.scope.get', 'rack.scope.set', 'models.load', 'models.pin', 'models.ban', 'models.countries', 'models.local',
       'policies.save'],
     bindings: [
       'model.slug', 'model.temperature', 'model.top_p', 'model.top_k',
@@ -568,6 +585,7 @@ function snapshotFromState(state: ReturnType<typeof useHarnessStore.getState>): 
   )
   return {
     preferenceScope: useHarnessStore.persist.getOptions().name,
+    profileRuns: state.profileRuns,
     drafts: state.drafts,
     catalog: state.catalog,
     selectedThreadId: state.selectedThreadId,
@@ -662,12 +680,18 @@ function dispatchRackAction<Action extends RackAction>(
         const query = new URLSearchParams()
         if (action.thread_id !== null) query.set('thread_id', action.thread_id)
         if (action.subscriptions) query.set('subscriptions', 'true')
+        if (action.country_details) query.set('country_details', 'true')
         return fetchJson(query.size ? `/v1/models?${query}` : '/v1/models') as Promise<RackActionResult<Action>>
       }
       case 'models.pin':
         return fetchJson('/v1/model-pins', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: action.model, pinned: action.pinned }),
+        }) as Promise<RackActionResult<Action>>
+      case 'models.countries':
+        return fetchJson('/v1/model-countries', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action.filters),
         }) as Promise<RackActionResult<Action>>
       case 'models.ban':
         return fetchJson('/v1/model-bans', {
@@ -683,6 +707,11 @@ function dispatchRackAction<Action extends RackAction>(
         return fetchJson(`/v1/model-policies/${encodeURIComponent(action.role)}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ policy: action.policy }),
+        }) as Promise<RackActionResult<Action>>
+      case 'symphony.result':
+        return fetchJson(`/v1/symphonies/${encodeURIComponent(action.symphony_id)}/result`, action.approved && {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action.approved),
         }) as Promise<RackActionResult<Action>>
       case 'symphony.context':
         return fetchJson(`/v1/symphonies/${encodeURIComponent(action.symphony_id)}/context`) as Promise<RackActionResult<Action>>
@@ -1046,6 +1075,7 @@ export function rackSelectionsEqual(left: RackSelection, right: RackSelection): 
   if (left.kind !== right.kind || left.id !== right.id || left.as_of !== right.as_of || left.time_order !== right.time_order) {
     return false
   }
+  if (left.kind === 'module' && right.kind === 'module' && left.batch_uid !== right.batch_uid) return false
   const sameValue = left.kind !== 'spend_lane' || (
     right.kind === 'spend_lane' && left.as_of === right.as_of
   )
@@ -1134,6 +1164,7 @@ export function createHostPluginApi(
         attunement,
         attuned,
         ownsAttunementSource,
+        manifest.id,
       ),
       subscribeState: subscribeRackState,
       subscribe(listener) {
@@ -1184,9 +1215,12 @@ function contextualRackSnapshot(
   attunement: AttunementTarget | null,
   attuned: boolean,
   ownsAttunementSource: boolean,
+  moduleId: RackModuleId,
 ): RackSnapshot {
   if (attunement?.kind !== 'thread') {
-    return attuned && !ownsAttunementSource
+    const selectedOnDeck = moduleId === 'context_bars' && attunement?.id === 'the-deck'
+      && snapshot.selectedThreadId !== null && attunement.thread_ids.includes(snapshot.selectedThreadId)
+    return attuned && !ownsAttunementSource && !selectedOnDeck
       ? { ...snapshot, selectedThreadId: null, currentProjectKey: null, attunement }
       : { ...snapshot, attunement }
   }
@@ -1350,6 +1384,7 @@ export function RackRuntime({ children }: { children: ReactNode }) {
       if (response.ok) {
         const payload = await response.json() as {
           threads?: ThreadCatalogEntry[]
+          profile_runs?: RunningProfile[]
           identity?: { principal_id: string; home: string }
           default_workspace?: { path: string; label: string }
         }
@@ -1359,7 +1394,7 @@ export function RackRuntime({ children }: { children: ReactNode }) {
           await useHarnessStore.persist.rehydrate()
         }
         if (active && Array.isArray(payload.threads)) {
-          useHarnessStore.getState().hydrateCatalog(payload.threads)
+          useHarnessStore.getState().hydrateCatalog(payload.threads, undefined, payload.profile_runs)
         }
         if (
           typeof payload.default_workspace?.path === 'string' &&
@@ -1390,12 +1425,12 @@ export function RackRuntime({ children }: { children: ReactNode }) {
     // again every two seconds; the selected thread stays on its own events.
     const poll = globalThis.setInterval(() => {
       void globalThis.fetch('/v1/transcripts/catalog', { cache: 'no-store', credentials: 'same-origin' })
-        .then((response) => response.ok ? response.json() as Promise<{ threads?: ThreadCatalogEntry[], running?: string[] }> : null)
+        .then((response) => response.ok ? response.json() as Promise<{ threads?: ThreadCatalogEntry[], running?: string[], profile_runs?: RunningProfile[] }> : null)
         .then((payload) => {
           if (!active || !Array.isArray(payload?.threads) || !Array.isArray(payload.running)) return
           const store = useHarnessStore.getState()
           const before = store.selectedThreadId
-          store.hydrateCatalog(payload.threads.filter((entry) => entry.thread_id !== before), payload.running)
+          store.hydrateCatalog(payload.threads.filter((entry) => entry.thread_id !== before), payload.running, payload.profile_runs)
           // FL-206: its model, thinking level and strategy are the run loop's truth, read with the rest.
           const live = payload.threads.find((entry) => entry.thread_id === before)
           if (before !== null && live !== undefined) store.markThread(before, live)

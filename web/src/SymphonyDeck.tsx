@@ -10,7 +10,7 @@ import type {
   SymphonyLaunch,
   UserTranscriptMessage,
 } from './protocol'
-import { useRackPlugin, useRackSnapshot } from './rack'
+import { useRackPlugin, useRackSnapshot, type SymphonyResultPreview } from './rack'
 import { failureMessage, RequestFailure } from './requestFailure'
 import './assets/symphonyDeck.css'
 import { WorkerContext } from './WorkerContext'
@@ -19,6 +19,7 @@ import { ReplyReader } from './ReplyReader'
 import { Button, ConfirmButton, Select, TextArea, TextField, Toggle } from './kit'
 import { formatHumanUsd } from './humanNumbers'
 import { useSeenProposals } from './deckSeen'
+import { attemptOutcome, deckCount, deckEvidence, record, type PendingLessons } from './deckCards'
 import { agentColor } from './visualization'
 import { SymphonyFeedback } from './SymphonyCards'
 import { distinctThreadTitles, visibleThreadTitle } from './threadTitles'
@@ -59,12 +60,6 @@ export interface ProposedResponseCard {
   alternatives: string[]
   created_at: string
   assistant_text: string
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
 }
 
 function stringList(value: unknown): string[] | null {
@@ -203,16 +198,12 @@ export function proposedResponseCards(
   ))
 }
 
-/** The open thread's boundary cards and their answers. The Deck draws them, and so does the T3
- * module (M8TS): a crossing asked for from T3 is answered where the owner is looking. */
-export function BoundaryCards({ onFailure }: { onFailure: (message: string) => void }) {
-  const snapshot = useRackSnapshot()
-  const { events } = useRackPlugin()
+function pendingBoundaryCards(snapshot: ReturnType<typeof useRackSnapshot>) {
   const selected = snapshot.selectedThreadId === null
     ? null
     : snapshot.threads[snapshot.selectedThreadId]
   const waiting = selected?.activeRun?.state === 'waiting_gate' ? selected.activeRun.run_id : null
-  const boundaries = (selected?.messages ?? []).flatMap((message) => (
+  return (selected?.messages ?? []).flatMap((message) => (
     message.role === 'assistant' ? message.events.filter((event, index, all) => (
       event.event_kind === 'boundary_card' && event.decision === 'owner_action' &&
       (event.wall !== 'spend' ? (
@@ -223,6 +214,13 @@ export function BoundaryCards({ onFailure }: { onFailure: (message: string) => v
       )))
     )) : []
   ))
+}
+
+/** The open thread's boundary cards and their answers. The Deck draws them, and so does the T3
+ * module (M8TS): a crossing asked for from T3 is answered where the owner is looking. */
+export function BoundaryCards({ onFailure }: { onFailure: (message: string) => void }) {
+  const boundaries = pendingBoundaryCards(useRackSnapshot())
+  const { events } = useRackPlugin()
   const [deciding, setDeciding] = useState(false)
   const decide = (card: (typeof boundaries)[number], decision: 'allowed_once' | 'allowed_thread' | 'denied') => {
     setDeciding(true)
@@ -280,7 +278,7 @@ export function SymphonyDeck() {
     )}`
   }
   const cards = useMemo(() => proposedResponseCards(snapshot).filter((card) => !seen.has(card.proposal_run_id)), [snapshot, seen])
-  const blockedCount = stacks.filter((stack) => stack.state === 'blocked').length
+  const boundaries = pendingBoundaryCards(snapshot)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [locallyFired, setLocallyFired] = useState<Set<string>>(() => new Set())
   const [undo, setUndo] = useState<{ card: ProposedResponseCard; text: string } | null>(null)
@@ -288,6 +286,28 @@ export function SymphonyDeck() {
   const [opening, setOpening] = useState(false)
   const timer = useRef<number | null>(null)
   const visibleCards = cards.filter((card) => !locallyFired.has(card.proposal_run_id))
+  const lessonIds = useMemo(() => new Set(stacks.flatMap(stack => stack.evidence.flatMap(entry =>
+    Array.isArray(entry.queue_cards) ? entry.queue_cards.map(card => record(card)?.item_uid) : [],
+  )).filter((id): id is string => typeof id === 'string')), [stacks])
+  const [pendingLessons, setPendingLessons] = useState<PendingLessons>(null)
+  useEffect(() => {
+    if (!lessonIds.size) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      try {
+        const result = await events.dispatch({ type: 'queue.load', birthplace: 'symphony' })
+        const queue = record(result)?.cards
+        if (active && Array.isArray(queue)) setPendingLessons(queue.map(card => record(card)?.item_uid)
+          .filter((id): id is string => typeof id === 'string'))
+      } catch { if (active) setPendingLessons('unavailable') }
+      if (active) timer = setTimeout(refresh, 5000)
+    }
+    void refresh()
+    return () => { active = false; clearTimeout(timer) }
+  }, [events, lessonIds])
+  const waitingCards = visibleCards.length + boundaries.length
+  const totalCards = waitingCards + stacks.length
 
   useEffect(() => () => {
     if (timer.current !== null) globalThis.clearTimeout(timer.current)
@@ -367,12 +387,12 @@ export function SymphonyDeck() {
     <section className="symphony-deck" data-testid="symphony-deck">
       <header className="symphony-deck__header">
         <div><p>Conductor channel</p><h1>The Deck</h1></div>
-        <span>{visibleCards.length} waiting · {stacks.filter((stack) => stack.state === 'running').length} live{blockedCount > 0 && ` · ${blockedCount} blocked`}</span>
+        <span>{deckCount(stacks, waitingCards, lessonIds, pendingLessons)}</span>
       </header>
       <p className="symphony-deck__rule" title="The longest-waiting reply stays first. Browse freely; steer the conductor here. Workers are never directly addressable.">Reply to steer the conductor.</p>
       <BoundaryCards onFailure={setStatus} />
       {visibleCards.length === 0 ? (
-        <p className="symphony-deck__empty" data-testid="deck-empty">Run a Symphony to receive replies for review.</p>
+        totalCards === 0 && <p className="symphony-deck__empty" data-testid="deck-empty">Run a Symphony to receive replies for review.</p>
       ) : (
         <div className="deck-proposal-queue" data-testid="deck-proposal-queue">
           {visibleCards.map((card, index) => (
@@ -487,8 +507,69 @@ function ProposedResponseCardView({
   )
 }
 
-function DeckStackCard({ stack }: { stack: DeckStack }) {
+function SymphonyResult({ id }: { id: string }) {
   const { events } = useRackPlugin()
+  const [preview, setPreview] = useState<SymphonyResultPreview | null>(null)
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const answer = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const target = answer.current
+    if (busy || !target) return
+    const observer = new IntersectionObserver(([entry]) => {
+      observer.disconnect()
+      if (entry.intersectionRatio < 0.9999) target.scrollIntoView({ block: 'center', inline: 'nearest' })
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [busy])
+
+  async function review(approved?: SymphonyResultPreview['review']) {
+    setBusy(true)
+    try {
+      const result = await events.dispatch({ type: 'symphony.result', symphony_id: id, approved })
+      setPreview(result)
+      setStatus(result.message)
+    } catch {
+      setPreview(null)
+      setStatus('Could not verify the result. Check the original project and its Symphony branch, then review again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section aria-label="Project result" className="symphony-result">
+    <Button type="button" disabled={busy} onClick={() => void review()}>Review result for project</Button>
+    {preview && <>
+      <p>Result <code>symphony/{id}</code></p>
+      <p>Project <code>{preview.review.project}</code> · {preview.review.branch || 'No branch selected'}</p>
+      <pre>{preview.files || 'No file changes.'}</pre>
+    </>}
+    {(busy || preview || status) && <div ref={answer} className="symphony-result__answer">
+      {preview && !preview.message && <>
+        <p>Bring the judged result into {preview.review.branch}? This advances it from <code>{preview.review.head.slice(0, 12)}</code> to <code>{preview.review.commit.slice(0, 12)}</code>.</p>
+        <Button type="button" disabled={busy} onClick={() => void review(preview.review)}>Yes, bring in result</Button>
+        <Button type="button" disabled={busy} onClick={() => {
+          setPreview(null)
+          setStatus('Kept on the Symphony branch. The project was left as it was.')
+        }}>No, keep on branch</Button>
+      </>}
+      <p role="status">{busy ? 'Checking the project…' : status}</p>
+    </div>}
+  </section>
+}
+
+function DeckStackCard({ stack }: { stack: DeckStack }) {
+  const { events, selection } = useRackPlugin()
+  const batches = new Map<string, string>()
+  let winner: string | undefined
+  for (const entry of stack.evidence) {
+    if (typeof entry.winner_attempt_id === 'string') winner = entry.winner_attempt_id
+    if (winner && Array.isArray(entry.queue_cards) && typeof entry.batch_uid === 'string') {
+      batches.set(winner, entry.batch_uid)
+    }
+  }
   const running = stack.attempts.filter((attempt) => attempt.state === 'running')
   const [attemptId, setAttemptId] = useState(running[0]?.attempt_id ?? '')
   const selectedAttemptId = running.some((attempt) => attempt.attempt_id === attemptId)
@@ -502,7 +583,7 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
   const [signed, setSigned] = useState(false)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [contextAttempt, setContextAttempt] = useState<string | null>(null)
+  const [contextAttempt, setContextAttempt] = useState<string | null>()
 
   function chooseSeat(next: SymphonyJudgeCharter['seat']) {
     const charter = stack.launch.judge_charters.find((candidate) => candidate.seat === next)
@@ -546,6 +627,7 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
         <div><span>{stack.state}</span><h2>{stack.launch.objective}</h2></div>
         <code>{stack.symphony_id}</code>
       </header>
+      {stack.state === 'completed' && <SymphonyResult key={stack.symphony_id} id={stack.symphony_id} />}
       {stack.steering.length > 0 && (
         <dl className="deck-lineage" aria-label="Steering">
           {stack.steering.map((line, index) => <div key={index}><dt>Steering</dt><dd>{line}</dd></div>)}
@@ -565,12 +647,17 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
         </aside>
       )}
       <div className="deck-attempts">
-        {stack.attempts.map((attempt) => (
-          <div className="deck-attempt" key={attempt.attempt_id} data-state={attempt.state}>
+        {stack.attempts.map((attempt) => {
+          const outcome = attemptOutcome(attempt, stack.evidence)
+          return <div className="deck-attempt" key={attempt.attempt_id} data-state={outcome}>
             <div><Button type="button" onClick={() => setContextAttempt(
-              contextAttempt === attempt.attempt_id ? null : attempt.attempt_id
-            )}>{attempt.attempt_id}</Button><span>{attempt.state}</span></div>
-            <small>{attempt.partial_evidence.length} evidence mark(s) · {attempt.memories_admitted ? 'memories queued for review' : 'memories not admitted'}</small>
+              contextAttempt === attempt.attempt_id ? undefined : attempt.attempt_id
+            )}>{attempt.attempt_id}</Button><span>{outcome}</span></div>
+            <small>{attempt.partial_evidence.length} evidence mark(s) · {attempt.memories_admitted
+              ? <Button type="button" onClick={() => selection.select({
+                kind: 'module', id: 'palace_queue', batch_uid: batches.get(attempt.attempt_id),
+              })}>Memories queued for review</Button>
+              : 'memories not admitted'}</small>
             {attempt.follow_ups.map((followUp, index) => <p key={index}>Follow-up: {followUp}</p>)}
             {stack.state === 'running' && attempt.state === 'running' && (
               <ConfirmButton action="stop" iconOnly variant="danger" type="button" disabled={busy}
@@ -581,16 +668,31 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
                 }, `${attempt.attempt_id} cancelled after draining.`)}>Stop attempt</ConfirmButton>
             )}
           </div>
-        ))}
+        })}
       </div>
-      {contextAttempt !== null && <WorkerContext
+      <Button type="button" aria-expanded={contextAttempt === null}
+        onClick={() => setContextAttempt(contextAttempt === null ? undefined : null)}>
+        Worker memories
+      </Button>
+      {contextAttempt !== undefined && <WorkerContext
         symphonyId={stack.symphony_id} attemptId={contextAttempt} />}
       <p>Measured spend: {formatHumanUsd(stack.spend_usd)} / {formatHumanUsd(String(stack.launch.authority.spend_wall_usd))}</p>
       <SymphonyFeedback stack={stack} />
-      {stack.evidence.map((entry, index) => (
-        <details key={index}>
-          <summary>{Array.isArray(entry.verdicts) ? 'Judge verdicts' : 'Worker evidence'}</summary>
-          {Array.isArray(entry.verdicts) ? entry.verdicts.map((value, seatIndex) => {
+      {deckEvidence(stack.evidence).map((entry, index) => (
+        typeof entry.worker_id === 'string' && typeof entry.location === 'string' ? <details key={index}>
+          <summary>Worker evidence · {entry.location.split('/').at(-1)}</summary>
+          <dl className="deck-lineage">
+            <div><dt>Folder</dt><dd>{entry.location}</dd></div>
+            <div><dt>Model policy</dt><dd>{String(entry.model_policy)}</dd></div>
+            <div><dt>Process</dt><dd>{String(entry.pid)}</dd></div>
+            <div><dt>Accepted commit</dt><dd>{String(entry.accepted_commit)}</dd></div>
+          </dl>
+        </details> : <details key={index}>
+          <summary>{Array.isArray(entry.queue_cards) ? 'Lessons queued for review' : Array.isArray(entry.verdicts) ? 'Judge verdicts' : 'Run evidence'}</summary>
+          {Array.isArray(entry.queue_cards) ? entry.queue_cards.map((value, lessonIndex) => {
+            const candidate = record(record(value)?.candidate)
+            return typeof candidate?.body === 'string' && <p key={lessonIndex}>{candidate.body}</p>
+          }) : Array.isArray(entry.verdicts) ? entry.verdicts.map((value, seatIndex) => {
             const verdict = record(value)
             return verdict === null ? null : <p key={seatIndex}>
               <strong>{String(verdict.seat)} · {String(verdict.outcome)}</strong><br />
