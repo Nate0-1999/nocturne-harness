@@ -6,20 +6,17 @@
   "diffs": [
     {
       "repo": "harness",
-      "base": "e112c4278032fa2598354b68edb4f8e2dc092979",
-      "head": "f6c199e5da87705a322b946127ac3fa0b2a06b94"
+      "base": "7118eb892d5e4ed9ae18e5e270ecf404f50e9280",
+      "head": "a81968b86f10a5e8b8dbed29bd48bffceb0f6b0b"
     }
   ],
   "unmapped": {
     "harness/src/harness/private_link.py": "The served app's entry check. No ledger row describes it; the page, two module frames, the T3 window and the jobs command line were walked once on the installed build.",
     "harness/tests/test_bundle.py": "Regression coverage for changes to a saved job.",
     "harness/tests/test_own_pages_only.py": "Regression coverage for the entry check at both served factories.",
-    "harness/verification/m8so/FL-009.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-067.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-069.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-074.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-119.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-170.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-173.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-178.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-179.png": "M8SO verification evidence or its checksum.",
@@ -28,13 +25,6 @@
     "harness/verification/m8so/FL-183.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-184.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-185.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-186.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-187.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-190.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-191.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-192.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-193.png": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/FL-194.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-206.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-207.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-209.png": "M8SO verification evidence or its checksum.",
@@ -43,7 +33,17 @@
     "harness/verification/m8so/FL-213.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-214.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/SHA256SUMS": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum."
+    "harness/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-009.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-069.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-170.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-186.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-187.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-190.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-191.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-192.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-193.png": "M8SO verification evidence or its checksum.",
+    "harness/verification/m8so/FL-194.png": "M8SO verification evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
