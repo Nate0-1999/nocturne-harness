@@ -244,8 +244,7 @@ def _activate(config, workflow, digest, source, *, action="activate"):
     job_id = active["job_id"] if active else generate_ulid()
     previous = next((j for j in snapshot["jobs"] if j["job_id"] == job_id), None)
     definition = candidate["definition"].copy()
-    if previous is None:
-        definition["bundle"] = None  # save re-records the checked folder, as A-084 requires
+    definition["bundle"] = None  # save re-records the checked folder, as A-084 requires
     _save(config, job_id, definition, enabled=True, previous=previous)
     return _append(
         config,
