@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { CircleUserRound } from 'lucide-react'
 import { ActionIcon, Button } from './kit'
-import { agentColor, type WorkAgent, type WorkProject } from './visualization'
+import { agentColor, agentDescription, type WorkAgent, type WorkProject } from './visualization'
 import { explorerPresence, explorerRows, type ExplorerRow as Row } from './explorerTree'
 import './assets/farm-explorer.css'
 
@@ -75,7 +75,7 @@ export function FarmExplorer({ projects, agents, selectedPath, pickPath }: {
         onFocus={(event) => showNames(event.currentTarget)}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) hideNames(event.currentTarget) }}>
         {badges.get(row.id)!.visible.map(({ agent, touched }) =>
-        <span key={agent.id} style={{ color: agentColor(agent.id) }} title={`${agent.label} · ${touched ? 'touched this file' : agent.state}`}>
+        <span key={agent.id} style={{ color: agentColor(agent.id) }} title={`${agentDescription(agent)}${touched ? ' · touched this file' : ''}`}>
           <CircleUserRound className="kit-icon" aria-hidden="true" />
           <span className="visually-hidden">{agent.label}{touched ? ' · touched' : ''}</span>
         </span>)}

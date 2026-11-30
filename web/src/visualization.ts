@@ -56,9 +56,17 @@ export function parentPath(path: string): string {
 }
 
 export function agentFolder(agent: WorkAgent): string {
-  const rootName = agent.root.split('/').filter(Boolean).at(-1) ?? '/'
+  const parts = agent.root.split('/').filter(Boolean)
+  const worktree = parts.lastIndexOf('.nocturne-worktrees')
+  const rootName = worktree >= 0 && parts[worktree + 1] === agent.run_id
+    ? parts.slice(worktree + 2).join('/') || parts.at(-1)!
+    : parts.at(-1) ?? '/'
   if (agent.location === agent.root) return rootName
   return agent.location.startsWith(agent.root + '/') ? rootName + agent.location.slice(agent.root.length) : agent.location
+}
+export function agentDescription(agent: WorkAgent): string {
+  const run = agent.run_id ? ` · ${agent.parent_id === null ? 'Turn ' : ''}${agent.run_id.slice(-8)}` : ''
+  return `${agent.label} · ${agent.outcome ?? agent.state}${run}`
 }
 export interface Chamber {
   path: string; position: Point3; radius: number; parent: string | null; files: DirectoryEntry[]; beneath: number

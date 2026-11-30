@@ -8,6 +8,10 @@ test('Where keeps the actual worktree and the folder beneath it', () => {
   const where = (root, location = root) => agentFolder({ root, location })
   assert.equal(where('/work/attempt-1'), 'attempt-1')
   assert.equal(where('/work/attempt-2'), 'attempt-2')
+  for (const step of ['step-1-round-1', 'step-2-round-1']) {
+    const root = `/project/.nocturne-worktrees/run/${step}/round-1-attempt-1`
+    assert.equal(agentFolder({ root, location: root, run_id: 'run' }), `${step}/round-1-attempt-1`)
+  }
   assert.equal(where('/work/attempt-1', '/work/attempt-1/src'), 'attempt-1/src')
   assert.equal(where('/work', '/workbench/src'), '/workbench/src')
 })
