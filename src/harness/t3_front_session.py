@@ -271,9 +271,8 @@ class FrontSession:
                             id=rid, error={"code": -32600, "message": "A turn is already running."}
                         )
                     else:
-                        self.stopping = self.cancel_sent = self.superseded = (
-                            self.pending_interrupt
-                        ) = False
+                        self.stopping = self.cancel_sent = self.superseded = False
+                        self.pending_interrupt = False
                         self.turn = asyncio.create_task(self.prompt(rid, params.get("prompt", [])))
                     continue
                 elif method == "session/set_model" and params.get("modelId") == "default":
