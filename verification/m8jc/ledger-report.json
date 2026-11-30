@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "64d762505c25a07cfb7b19f89f4fcc85295f4058"
+      "head": "05d1ec99da49f3c469d4c8f98b8efe90efdf5874"
     }
   ],
   "unmapped": {
@@ -39,7 +39,14 @@
     "harness/verification/m8jc/FL-206.png": "M8JC verification evidence or its checksum.",
     "harness/verification/m8jc/SHA256SUMS": "M8JC verification evidence or its checksum.",
     "harness/verification/m8jc/ledger-report.json": "M8JC verification evidence or its checksum.",
-    "harness/pyproject.toml": "Pin the companion distribution."
+    "harness/pyproject.toml": "Pin the companion distribution.",
+    "harness/verification/m8jc/FL-074.png": "M8JC verification evidence or its checksum.",
+    "harness/verification/m8jc/FL-067.png": "M8JC verification evidence or its checksum.",
+    "harness/verification/m8jc/FL-173.png": "M8JC verification evidence or its checksum.",
+    "harness/verification/m8jc/FL-183.png": "M8JC verification evidence or its checksum.",
+    "harness/verification/m8jc/FL-179.png": "M8JC verification evidence or its checksum.",
+    "harness/verification/m8jc/FL-178.png": "M8JC verification evidence or its checksum.",
+    "harness/verification/m8jc/FL-119.png": "M8JC verification evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -59,7 +66,7 @@
       "verdict": "PASS",
       "screenshot": "FL-016.png",
       "flag": "",
-      "observed": "The revised wheel served all six messages after the second cold start. The third reply recalled lantern from the first exchange. Garden return-results.json records the websocket events, hashes and spend."
+      "observed": "The return-three wheel served six messages after a second cold restart. Its third answer recalled the first reply, lantern. See Garden return-3-results.json."
     },
     "FL-017": {
       "label": "Every prompt is intercepted and relevant memories are added to the context before the model runs.",
@@ -97,6 +104,15 @@
       "flag": "F086",
       "observed": "The complete FL-044 journey was outside M8JC. The screenshot records this packet’s cold reopen. The row has no independent feature verdict from this walk."
     },
+    "FL-067": {
+      "label": "Agents move through the file structure of the machine they live in, and the interface shows where every agent is.",
+      "walk": "Ask the agent to move to another folder; the interface shows its new location.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-067.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-067 journey was outside the packet. The screenshot records its installed cold reopen."
+    },
     "FL-069": {
       "label": "The core tools every modern harness has: files, terminal, Chrome, skills, changing models, compaction (our own take), and interactions with common apps, taken from the most modular standard source.",
       "walk": "Ask the agent to read a file, run a terminal command, open a page in the browser and use a skill; each works.",
@@ -114,6 +130,15 @@
       "screenshot": "FL-070.png",
       "flag": "F086",
       "observed": "The complete FL-070 journey was outside M8JC. The screenshot records this packet’s cold reopen. The row has no independent feature verdict from this walk."
+    },
+    "FL-074": {
+      "label": "A new thread starts in a project folder with the location rule in effect; how a thread's project is specified was his open question (maybe configuration).",
+      "walk": "Start a new thread from inside a subfolder of a repository: the thread shows the repository root as its project and the subfolder as WHERE (v2.125: the project is the git root; the folder is the location); outside any repository the folder itself is the project.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-074.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-074 journey was outside the packet. The screenshot records its installed cold reopen."
     },
     "FL-075": {
       "label": "Queuing prompts and interjecting or steering a running agent, like the modern harnesses do.",
@@ -142,6 +167,15 @@
       "flag": "F086",
       "observed": "The complete FL-079 journey was outside M8JC. The screenshot records this packet’s cold reopen. The row has no independent feature verdict from this walk."
     },
+    "FL-119": {
+      "label": "A Palace State module holding the general state stats.",
+      "walk": "Open the Palace State module; the general state stats are there, not in the Spend table.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-119.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-119 journey was outside the packet. The screenshot records its installed cold reopen."
+    },
     "FL-157": {
       "label": "Constitution: spend walls, soft budgets per run or day that pause the work at the wall for the judge (symphony budget law).",
       "walk": "Start a symphony with a small budget; when spend reaches the wall the run pauses and a boundary card appears on the Deck for the judge.",
@@ -150,6 +184,33 @@
       "screenshot": "FL-157.png",
       "flag": "F086",
       "observed": "The complete FL-157 journey was outside M8JC. The screenshot records this packet’s cold reopen. The row has no independent feature verdict from this walk."
+    },
+    "FL-173": {
+      "label": "Constitution: a warming retry when the Palace is asleep, a \"busy, retrying\" banner on rate limits, and the banner clears on recovery (gate-day).",
+      "walk": "Start the Harness against a sleeping Palace; a warming line shows, then clears when the Palace answers; drop one Palace request on purpose mid-conversation: a read or an idempotent write is retried on its own and the step completes, and only a refusal or a /remember fails at once (owner, 2026-10-07).",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-173.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-173 journey was outside the packet. The screenshot records its installed cold reopen."
+    },
+    "FL-178": {
+      "label": "Constitution: a verification identity with its own account and home for tests and scouts (gate verification-identity work).",
+      "walk": "Start the daemon as the verification identity; its Palace shows none of the owner's memories.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-178.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-178 journey was outside the packet. The screenshot records its installed cold reopen."
+    },
+    "FL-179": {
+      "label": "Constitution: a plain ownership refusal when one identity tries to decide another identity's approval queue item (gate verification-identity work).",
+      "walk": "As the verification identity, decide a card in the owner's approval queue; a plain refusal appears.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-179.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-179 journey was outside the packet. The screenshot records its installed cold reopen."
     },
     "FL-187": {
       "label": "Two repos, the spine (memory) and the Harness, not a mono repo.",
@@ -222,6 +283,15 @@
       "screenshot": "FL-170.png",
       "flag": "F086",
       "observed": "The complete FL-170 journey was outside M8JC. The screenshot records this packet’s cold reopen. The row has no independent feature verdict from this walk."
+    },
+    "FL-183": {
+      "label": "Agent workflows can be set up on cron jobs.",
+      "walk": "Put a workflow on a cron schedule; it fires at the scheduled time.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-183.png",
+      "flag": "F086",
+      "observed": "M8JC touched the websocket prompt error handler. The full FL-183 journey was outside the packet. The screenshot records its installed cold reopen."
     },
     "FL-186": {
       "label": "Build on Pydantic AI in a way that lets us modify and extend without waiting on them, passing features back and forth with their library.",
@@ -319,12 +389,10 @@
     "FL-064": "outside diff",
     "FL-065": "horizon",
     "FL-066": "outside diff",
-    "FL-067": "outside diff",
     "FL-068": "outside diff",
     "FL-071": "outside diff",
     "FL-072": "outside diff",
     "FL-073": "outside diff",
-    "FL-074": "outside diff",
     "FL-077": "horizon",
     "FL-078": "outside diff",
     "FL-080": "outside diff",
@@ -365,7 +433,6 @@
     "FL-116": "outside diff",
     "FL-117": "outside diff",
     "FL-118": "outside diff",
-    "FL-119": "outside diff",
     "FL-120": "outside diff",
     "FL-121": "outside diff",
     "FL-122": "outside diff",
@@ -418,17 +485,13 @@
     "FL-169": "outside diff",
     "FL-171": "outside diff",
     "FL-172": "outside diff",
-    "FL-173": "outside diff",
     "FL-174": "outside diff",
     "FL-175": "outside diff",
     "FL-176": "horizon",
     "FL-177": "horizon",
-    "FL-178": "outside diff",
-    "FL-179": "outside diff",
     "FL-180": "outside diff",
     "FL-181": "outside diff",
     "FL-182": "outside diff",
-    "FL-183": "outside diff",
     "FL-184": "outside diff",
     "FL-185": "outside diff",
     "FL-188": "unverified",
