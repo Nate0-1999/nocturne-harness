@@ -92,32 +92,69 @@ class JobScheduler:
         await asyncio.gather(*self.tasks.values(), return_exceptions=True)
 
     async def snapshot(self):
+        pending = self._results("json")
+        settled = self._results("settled")
         try:
             snapshot = await self.spine.jobs(self.settings.machine_id)
         except SpineClientError:
-            pending = self._pending()
-            if not pending:
+            if not pending and not settled:
                 raise
-            return {
+            snapshot = {
                 "jobs": [],
                 "runs": [],
-                "pending_results": list(pending.values()),
+                "pending_results": [r for r in pending.values() if r],
                 "palace_unavailable": True,
-                "scheduler_error": None,
             }
-        pending = self._pending()
-        for job in snapshot["jobs"]:
-            job["check_error"] = self.check_errors.get(job["job_id"])
+        jobs = {job["job_id"]: job for job in snapshot["jobs"]}
+        runs = {run["run_id"]: run for run in snapshot["runs"]}
+        snapshot["result_notices"] = []
+        for run_id, result in (pending | settled).items():
+            run = runs.get(run_id, {})
+            if result is None:
+                notice = f"Run {run_id}: its saved verdict cannot be read. Check its journal."
+                job_id = run.get("job_id")
+            elif run_id in settled:
+                job_id = result["job_id"]
+                notice = (
+                    f"{result['name']} recorded {result['state']}: {result['verdict']} "
+                    f"{result['resolution']}"
+                )
+            else:
+                continue
+            if job_id in jobs:
+                jobs[job_id].setdefault("result_notices", []).append(notice)
+            else:
+                snapshot["result_notices"].append(notice)
+        for job_id, job in jobs.items():
+            job["check_error"] = self.check_errors.get(job_id)
         for run in snapshot["runs"]:
-            if result := pending.get(run["run_id"]):
+            if run["state"] == "running" and (result := pending.get(run["run_id"])):
                 run.update(state="awaiting acknowledgement", verdict=result["verdict"])
             elif run["run_id"] in self.active:
                 run.update(self.active[run["run_id"]])
         snapshot["scheduler_error"] = self.error
         return snapshot
 
-    def _pending(self):
-        return {path.stem: json.loads(path.read_text()) for path in self.results.glob("*.json")}
+    def _results(self, suffix):
+        records = {}
+        fields = ("job_id", "name", "state", "verdict")
+        if suffix == "settled":
+            fields += ("resolution",)
+        for path in self.results.glob(f"*.{suffix}"):
+            try:
+                value = json.loads(path.read_text())
+                valid = isinstance(value, dict) and all(
+                    isinstance(value.get(k), str) for k in fields
+                )
+                if valid and value["state"] in ("completed", "failed", "cancelled", "interrupted"):
+                    records[path.stem] = value
+                else:
+                    records[path.stem] = None
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, RecursionError):
+                records[path.stem] = None
+        return records
 
     async def cursor(self, definition):
         if definition.trigger == "file":
@@ -185,7 +222,9 @@ class JobScheduler:
         )
 
     async def launch(self, job, *, manual=False, cursor=None):
-        if manual and any(r["job_id"] == job["job_id"] for r in self._pending().values()):
+        if manual and any(
+            r and r["job_id"] == job["job_id"] for r in self._results("json").values()
+        ):
             raise SpineClientError("The last run finished. Waiting for the Palace to confirm.")
         definition = WorkflowDefinition.model_validate(job["definition"])
         run_id, thread_id = generate_ulid(), str(uuid4())
@@ -216,12 +255,33 @@ class JobScheduler:
         recovered = False
         while True:
             try:
+                pending = self._results("json")
+                executing = set(self.tasks)
                 snapshot = await self.spine.jobs(self.settings.machine_id)
-                pending = self._pending()
+                runs = {run["run_id"]: run for run in snapshot["runs"]}
                 for run_id, result in pending.items():
-                    if run_id not in self.tasks:
+                    if result is None or run_id in executing:
+                        continue
+                    run = runs.get(run_id)
+                    if run is not None and run["state"] == "running":
                         await self._deliver(run_id, result)
+                    else:
+                        if not run or (run["state"], run["verdict"]) != (
+                            result["state"],
+                            result["verdict"],
+                        ):
+                            result["resolution"] = (
+                                f"The Palace kept {run['state']}: {run['verdict']}"
+                                if run
+                                else "The Palace has no record of this run."
+                            )
+                            _atomic_write_config(
+                                self.results / f"{run_id}.settled", json.dumps(result)
+                            )
+                        (self.results / f"{run_id}.json").unlink(missing_ok=True)
                 if not recovered:
+                    # Another job can finish while the Palace snapshot or a retry is in flight.
+                    pending_at_recovery = self._results("json")
                     for run in snapshot["runs"]:
                         self.definitions[run["thread_id"]] = WorkflowDefinition.model_validate(
                             run["definition"]
@@ -229,7 +289,9 @@ class JobScheduler:
                         if (
                             run["state"] == "running"
                             and run["run_id"] not in self.tasks
+                            and run["run_id"] not in executing
                             and run["run_id"] not in pending
+                            and run["run_id"] not in pending_at_recovery
                         ):
                             await self._finish(
                                 run["run_id"],

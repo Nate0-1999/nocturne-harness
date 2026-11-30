@@ -1,6 +1,8 @@
 """SPEC C.7 / M3SJ: workflow completion crosses the real typed envelope boundary."""
 
 import asyncio
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -19,7 +21,7 @@ from harness.toolset_runtime import LazyStandardToolset
 
 
 @pytest.mark.asyncio
-async def test_palace_trigger_reads_principal_graph_without_id_filter():
+async def test_palace_trigger_reads_principal_graph_without_id_filter(tmp_path):
     """A-069: Palace events need the real graph query's explicit nullable selector."""
 
     class Palace:
@@ -29,7 +31,7 @@ async def test_palace_trigger_reads_principal_graph_without_id_filter():
 
     scheduler = JobScheduler(
         spine=Palace(),
-        settings=SimpleNamespace(principal_id="verification"),
+        settings=SimpleNamespace(principal_id="verification", nocturne_home=tmp_path),
         loop=None,
         definitions={},
         toolset_for=None,
@@ -162,7 +164,9 @@ async def test_a_failed_run_says_why(tmp_path):
     palace = Palace()
     scheduler = JobScheduler(
         spine=palace,
-        settings=SimpleNamespace(machine_id="test", chat_model=model, model_context_tokens=1000),
+        settings=SimpleNamespace(
+            machine_id="test", chat_model=model, model_context_tokens=1000, nocturne_home=tmp_path
+        ),
         loop=loop,
         definitions={},
         toolset_for=None,
@@ -196,8 +200,6 @@ async def test_a_failed_run_says_why(tmp_path):
 
 def test_the_jobs_help_example_is_a_valid_recipe(capsys):
     """M3EX-23 / A-069: the recipe format `nocturne jobs --help` shows is one the Palace accepts."""
-    import json
-
     from harness import cli
 
     with pytest.raises(SystemExit):
@@ -207,19 +209,29 @@ def test_the_jobs_help_example_is_a_valid_recipe(capsys):
 
 
 @pytest.mark.asyncio
-async def test_moved_folder_names_the_failed_job_and_another_job_still_starts(tmp_path):
-    """A-069: a filesystem change must not starve an unrelated due workflow."""
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("folder", "folder is missing"),
+        ("file", "path and permissions"),
+        ("queue", "Palace could not check"),
+    ],
+)
+async def test_trigger_error_names_the_failed_job_and_another_job_still_starts(
+    tmp_path, monkeypatch, failure, reason
+):
+    """A-069: a failed trigger check must not starve an unrelated due workflow."""
     from datetime import UTC, datetime
 
     recipe = WorkflowDefinition(
         name="Invoice inbox",
         prompt="Check",
-        folder=str(tmp_path / "moved"),
+        folder=str(tmp_path / "moved" if failure == "folder" else tmp_path),
         model_policy="elbow",
         budget_usd="0.01",
         exit_condition="true",
-        trigger="file",
-        trigger_path="invoice",
+        trigger="queue" if failure == "queue" else "file",
+        trigger_path=None if failure == "queue" else "invoice",
     )
     healthy = recipe.model_copy(
         update={
@@ -242,8 +254,21 @@ async def test_moved_folder_names_the_failed_job_and_another_job_still_starts(tm
         for d in (recipe, healthy)
     ]
     started = asyncio.Event()
+    if failure == "file":
+        (tmp_path / "invoice").touch()
+        read = Path.read_bytes
+
+        def inaccessible(path):
+            if path == tmp_path / "invoice":
+                raise PermissionError("denied")
+            return read(path)
+
+        monkeypatch.setattr(Path, "read_bytes", inaccessible)
 
     class Palace:
+        async def approval_queue(self, principal_id):
+            raise SpineClientError("Queue unavailable")
+
         async def jobs(self, machine_id):
             return {"jobs": [dict(job) for job in jobs], "runs": []}
 
@@ -257,7 +282,7 @@ async def test_moved_folder_names_the_failed_job_and_another_job_still_starts(tm
 
     scheduler = JobScheduler(
         spine=Palace(),
-        settings=SimpleNamespace(machine_id="test", nocturne_home=tmp_path),
+        settings=SimpleNamespace(machine_id="test", principal_id="test", nocturne_home=tmp_path),
         loop=None,
         definitions={},
         toolset_for=None,
@@ -269,6 +294,102 @@ async def test_moved_folder_names_the_failed_job_and_another_job_still_starts(tm
         snapshot = await scheduler.snapshot()
         broken = snapshot["jobs"][0]
         assert broken["definition"]["name"] == "Invoice inbox"
-        assert "folder" in broken["check_error"].lower()
+        assert reason in broken["check_error"]
     finally:
         await scheduler.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["different", "absent", "already recorded", "unreadable"])
+async def test_a_local_verdict_defers_to_the_palace_without_blocking_other_jobs(tmp_path, outcome):
+    """A-069: one run's result must neither erase Palace history nor stop another workflow."""
+    recipe = WorkflowDefinition(
+        name="Receipts",
+        prompt="File",
+        folder=str(tmp_path),
+        model_policy="elbow",
+        budget_usd="0.01",
+        exit_condition="true",
+    )
+    job = dict(
+        job_id="receipt",
+        enabled=True,
+        revision=1,
+        next_run_at=None,
+        trigger_cursor=None,
+        definition=recipe.model_dump(mode="json"),
+    )
+    run = dict(
+        job_id="receipt",
+        run_id="old",
+        thread_id="thread",
+        definition=job["definition"],
+        state="interrupted",
+        verdict="Earlier shutdown.",
+    )
+    local = dict(job_id="receipt", name="Receipts", state="completed", verdict="Exit check passed.")
+    if outcome == "already recorded":
+        run.update(state=local["state"], verdict=local["verdict"])
+    elif outcome == "unreadable":
+        run.update(state="running", verdict=None)
+    healthy = dict(job, job_id="due", next_run_at="2001-01-01T00:00:00+00:00")
+    started = asyncio.Event()
+    claims = []
+
+    class Palace:
+        async def jobs(self, machine_id):
+            return {
+                "jobs": [dict(job), dict(healthy)],
+                "runs": [] if outcome == "absent" else [dict(run)],
+            }
+
+        async def job_write(self, method, path, body):
+            if path.endswith("/finish"):
+                raise SpineClientError("Run is absent or already finished.")
+            claims.append(path)
+            return body
+
+    async def record(run, definition):
+        started.set()
+
+    options = dict(
+        spine=Palace(),
+        settings=SimpleNamespace(machine_id="test", nocturne_home=tmp_path),
+        loop=None,
+        definitions={},
+        toolset_for=None,
+    )
+    scheduler = JobScheduler(**options)
+    scheduler._execute = record
+    scheduler.results.mkdir(parents=True)
+    path = scheduler.results / "old.json"
+    path.write_text("" if outcome == "unreadable" else json.dumps(local))
+    scheduler.start()
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+    finally:
+        await scheduler.stop()
+    assert claims == ["v1/jobs/due/runs"]
+    reopened = JobScheduler(**options)
+    snapshot = await reopened.snapshot()
+    owner, other = snapshot["jobs"]
+    assert not other.get("result_notices")
+    notes = " ".join(owner.get("result_notices", []))
+    if outcome == "unreadable":
+        assert "cannot be read" in notes
+        assert path.exists() and snapshot["runs"][0]["state"] == "running"
+    else:
+        assert not path.exists()
+        if outcome == "already recorded":
+            assert not notes
+        else:
+            assert "completed" in notes and "Exit check passed." in notes
+            assert (
+                ("interrupted" in notes and "Earlier shutdown." in notes)
+                if outcome == "different"
+                else "no record" in notes
+            )
+        reopened._execute = record
+        await reopened.launch(job, manual=True)
+        await reopened.stop()
+        assert claims[-1] == "v1/jobs/receipt/runs"

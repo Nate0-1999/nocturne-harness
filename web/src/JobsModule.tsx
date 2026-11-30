@@ -8,9 +8,9 @@ import { failureMessage, serverMessage } from './requestFailure'
 // A-084: a job saved from a bundle folder carries its digest, tools and key names; allow is what it may cross unattended.
 type Bundle = { digest: string; tools: { name: string; summary: string }[]; keys: string[] }
 type Definition = { name: string; prompt: string; folder: string; model_policy: string; tools: string; memory_scope: string; budget_usd: string; exit_condition: string; cron: string | null; trigger: string | null; trigger_path: string | null; allow?: string[]; bundle?: Bundle | null }
-type Job = { job_id: string; definition: Definition; revision: number; enabled: boolean; next_run_at: string | null; check_error?: string }
+type Job = { job_id: string; definition: Definition; revision: number; enabled: boolean; next_run_at: string | null; check_error?: string; result_notices?: string[] }
 type Run = { run_id: string; job_id: string; thread_id: string; started_at: string; finished_at: string | null; state: string; verdict: string | null; spend_usd: string; unpriced_lines: number }
-type Snapshot = { jobs: Job[]; runs: Run[]; scheduler_error: string | null; palace_unavailable?: boolean; pending_results?: { job_id: string; name: string; state: string; verdict: string }[] }
+type Snapshot = { jobs: Job[]; runs: Run[]; scheduler_error: string | null; result_notices?: string[]; palace_unavailable?: boolean; pending_results?: { job_id: string; name: string; state: string; verdict: string }[] }
 type Tier = { error?: string; workflows: Record<string, { digest: string | null; verdict: string; attempted_digest?: string; enabled: boolean; proven?: boolean }> }
 // M4VW: every time in the module reads in UTC, the zone its cron schedules are written in.
 const time = (value: string | null) => value ? `${new Date(value).toLocaleString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} UTC` : '—'
@@ -73,6 +73,7 @@ export function JobsModule() {
     </header>
     {(failure || loadFailure || snapshot?.scheduler_error) && <p role="alert">{failure || loadFailure || serverMessage(snapshot?.scheduler_error, 'Scheduled jobs could not run. Check the Jobs log and reload.')}</p>}
     {snapshot?.pending_results?.map(result => <p role="status" key={result.job_id}>{result.name} · {result.state}. {result.verdict} Waiting for the Palace to confirm.</p>)}
+    {snapshot?.result_notices?.map(notice => <p role="status" key={notice}>{notice}</p>)}
     {Object.keys(tiers).length > 1 && <div className="jobs-scroll"><table aria-label="Workflow tiers">
       <thead><tr><th>Workflow</th>{Object.keys(tiers).map(tier => <th key={tier}>{tier}</th>)}</tr></thead>
       <tbody>{Array.from(new Set(Object.values(tiers).flatMap(tier => Object.keys(tier.workflows)))).filter(name => !selectedJob || name === selectedJob.definition.name).map(name => <tr key={name}>
@@ -97,7 +98,7 @@ export function JobsModule() {
         return <tr key={job.job_id} data-selected={job.job_id === selected || undefined}>
           <td><Button type="button" data-tooltip-detail="Show this job's prompt, settings and run history." onClick={() => setSelected(job.job_id)}>{job.definition.name}</Button><small>{job.definition.cron ? `${job.definition.cron} UTC` : job.definition.trigger ? `On ${job.definition.trigger} change` : 'On demand'}{!job.enabled ? ' · paused' : ''}{job.definition.bundle ? ` · bundle ${job.definition.bundle.digest.slice(7, 19)}` : ''}</small></td>
           <td>{time(job.next_run_at)}</td><td>{time(last?.started_at ?? null)}</td>
-          <td data-state={job.check_error ? 'failed' : last?.state}>{job.check_error ? 'Check failed' : last?.state ?? 'Ready'}</td><td>{spend(history)}</td><td>{job.check_error ?? last?.verdict ?? '—'}</td>
+          <td data-state={job.check_error ? 'failed' : last?.state}>{job.check_error ? 'Check failed' : last?.state ?? 'Ready'}</td><td>{spend(history)}</td><td>{job.check_error ?? last?.verdict ?? '—'}{job.result_notices?.map(notice => <small key={notice}>{notice}</small>)}</td>
           <td><Button action="run" iconOnly variant="primary" type="button" data-tooltip-detail="Start this job once, outside its schedule." disabled={busy || !!active} onClick={() => void act({ type: 'jobs.run', job_id: job.job_id })}>Run now</Button></td>
         </tr>
       })}</tbody>
