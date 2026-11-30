@@ -79,74 +79,45 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check frozen copies and stamp the cut
-        run: |
-          python harness/scripts/check_rules.py --freeze-only
-          python spine/scripts/check_rules.py --freeze-only
-          diff <(jq -S 'del(.repository)' harness/docs/frozen-law.json) <(jq -S 'del(.repository)' spine/docs/frozen-law.json)
-          python - <<'PY'
-          import json, os, re, tomllib
-          from pathlib import Path
-          version = os.environ['VERSION']
-          for project, module in [('spine', 'spine'), ('harness', 'harness')]:
-              path = Path(project, 'src', module, '__init__.py')
-              text, count = re.subn(r'^__version__ = "[0-9.]+"$', f'__version__ = "{version}"', path.read_text(), flags=re.M)
-              if count != 1:
-                  raise ValueError(f'unexpected version field in {path}')
-              path.write_text(text)
-          path = Path('harness/pyproject.toml')
-          deps = tomllib.loads(path.read_text())['project']['dependencies']
-          pin, = [dep for dep in deps if dep.startswith('nocturne-memory==')]
-          path.write_text(path.read_text().replace(f'"{pin}"', f'"nocturne-memory=={version}"'))
-          path = Path('spine/openapi.json')
-          doc = json.loads(path.read_text())
-          doc['info']['version'] = version
-          path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + '\n')
-          PY
-      - name: Build both distributions and verify the rebuilt wheels
-        run: |
-          python -m pip install build twine
-          for project in spine harness; do
-            (cd "$project" && python -m build --sdist --wheel)
-            if [[ $project == harness ]]; then python harness/scripts/verify_sdist.py harness/dist/*.tar.gz; fi
-            python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/$project" "$project"/dist/*.tar.gz
-            cmp "$project"/dist/*.whl "$RUNNER_TEMP/$project"/*.whl
-            python -m twine check "$project"/dist/*
-          done
-          python -m venv "$RUNNER_TEMP/smoke"
-          "$RUNNER_TEMP/smoke/bin/python" -m pip install "$RUNNER_TEMP"/{spine,harness}/*.whl
-          cd "$RUNNER_TEMP"
-          for project in spine harness; do "$RUNNER_TEMP/smoke/bin/python" "$GITHUB_WORKSPACE/$project/scripts/verify_wheel.py"; done
       - name: List the joined pull requests since the last paired release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          cat > notes.md <<EOF
+          Both tags identify source trees carrying the previous package baseline. The published files are those trees stamped with $VERSION.
+          To rebuild with Python 3.12 in clean sibling checkouts named harness ($HARNESS_SHA) and spine ($MEMORY_SHA), run:
+          \`bash harness/.github/workflows/build_train.sh $VERSION\`
+          EOF
           for pair in 'harness harness' 'spine memory'; do
             read -r folder product <<< "$pair"
             repo="Nate0-1999/nocturne-$product"
             tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+            [[ "$tag" == "$previous" ]] || { echo "Finish the previous Memory release $previous before cutting again"; exit 1; }
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             python -c 'import sys; assert tuple(map(int, sys.argv[1][1:].split("."))) < tuple(map(int, sys.argv[2].split(".")))' "$tag" "$VERSION"
-            git -C "$folder" merge-base --is-ancestor "$tag" HEAD
+            git -C "$folder" merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD
             echo "## nocturne-$product · $(git -C "$folder" rev-parse HEAD)" >> notes.md
             for sha in $(git -C "$folder" rev-list --first-parent --reverse "$tag..HEAD"); do
               gh api --paginate "repos/$repo/commits/$sha/pulls" --jq ".[] | select(.base.ref == \"main\" and .merged_at != null and .merge_commit_sha == \"$sha\") | .html_url"
             done | sort -u >> notes.md
           done
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Seal the original package files for the protected job
-        env:
-          RECIPIENT: ${{ vars.RELEASE_CERT_PEM }}
+      - name: Check frozen copies and stamp the cut
         run: |
-          (sha256sum {harness,spine}/dist/*) > SHA256SUMS
+          python harness/scripts/check_rules.py --freeze-only
+          python spine/scripts/check_rules.py --freeze-only
+          diff <(jq -S 'del(.repository)' harness/docs/frozen-law.json) <(jq -S 'del(.repository)' spine/docs/frozen-law.json)
+          bash harness/.github/workflows/build_train.sh "$VERSION"
           cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.pem"
-          tar cf - harness/dist spine/dist SHA256SUMS notes.md |
-            openssl cms -encrypt -binary -aes-256-cbc -outform DER -out train.cms "$RUNNER_TEMP/recipient.pem"
       - uses: actions/upload-artifact@v4
         with:
-          name: sealed-train
-          path: train.cms
+          name: release-candidate
+          path: |
+            harness/dist/
+            spine/dist/
+            SHA256SUMS
+            notes.md
           if-no-files-found: error
           retention-days: 30
 
@@ -167,12 +138,9 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: sealed-train
-      - name: Open and verify the candidate
-        env:
-          PRIVATE_KEY: ${{ secrets.RELEASE_DECRYPT_PEM }}
+          name: release-candidate
+      - name: Verify the original files
         run: |
-          openssl cms -decrypt -binary -inform DER -in train.cms -inkey <(printf '%s\n' "$PRIVATE_KEY") | tar xf -
           sha256sum -c SHA256SUMS
           python - <<'PY'
           import hashlib, json, os
@@ -200,13 +168,6 @@ jobs:
         with:
           skip-existing: true
           packages-dir: harness/dist/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: published-receipt
-          path: |
-            SHA256SUMS
-            notes.md
-          if-no-files-found: error
 
   verify:
     needs: publish
@@ -214,7 +175,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: published-receipt
+          name: release-candidate
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -239,39 +200,27 @@ jobs:
           else: raise SystemExit('PyPI has not served the exact four candidate files')
           PY
           python -m venv "$RUNNER_TEMP/installed"
-          "$RUNNER_TEMP/installed/bin/pip" --isolated install --no-cache-dir --index-url https://pypi.org/simple "nocturne-harness==$VERSION"
+          timeout 5m bash -ec 'until "$RUNNER_TEMP/installed/bin/pip" --isolated install --no-cache-dir --index-url https://pypi.org/simple "nocturne-harness==$VERSION"; do sleep 10; done'
           "$RUNNER_TEMP/installed/bin/nocturne" --help
 
   record:
     needs: verify
     runs-on: ubuntu-latest
-    environment: release-tags
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: published-receipt
-      - name: Tag both audited sources and attach the joined PR list
+          name: release-candidate
+      - name: Record Harness and hand the Memory command to the gate
         env:
-          MEMORY_TAG_TOKEN: ${{ secrets.MEMORY_TAG_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          test -n "$MEMORY_TAG_TOKEN"
-          for product in memory harness; do
-            repo="Nate0-1999/nocturne-$product"
-            sha=$HARNESS_SHA
-            credential=$GH_TOKEN
-            if [[ $product == memory ]]; then sha=$MEMORY_SHA; credential=$MEMORY_TAG_TOKEN; fi
-            # Create without force. A retry may encounter the same ref; verify its object.
-            if ! GH_TOKEN="$credential" gh api --method POST "repos/$repo/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$sha" >/dev/null; then
-              target=$(GH_TOKEN="$credential" gh api "repos/$repo/commits/v$VERSION" --jq .sha)
-              [[ "$target" == "$sha" ]]
-            fi
-            if GH_TOKEN="$credential" gh release view "v$VERSION" --repo "$repo" > /dev/null 2>&1; then
-              target=$(GH_TOKEN="$credential" gh api "repos/$repo/commits/v$VERSION" --jq .sha)
-              [[ "$target" == "$sha" ]]
-              continue
-            fi
-            GH_TOKEN="$credential" gh release create "v$VERSION" --repo "$repo" --verify-tag --title "nocturne-$product $VERSION" --notes-file notes.md
-          done
+          tag="v$VERSION"
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$HARNESS_SHA" >/dev/null; then
+            [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha) == "$HARNESS_SHA" ]]
+          fi
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "nocturne-harness $VERSION" --notes-file notes.md
+          fi
+          echo "gh release create $tag --repo Nate0-1999/nocturne-memory --target $MEMORY_SHA --title 'nocturne-memory $VERSION' --notes-file notes.md" | tee -a "$GITHUB_STEP_SUMMARY"
