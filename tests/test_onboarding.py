@@ -1377,12 +1377,20 @@ def test_interrupted_restore_reopens_with_every_conversation(tmp_path, monkeypat
         )
     records = source.cloud_records()
     config = onboarding.NocturneConfig(
-        home=tmp_path / "home", openrouter_api_key="fixture", spine_token="fixture",
-        database_password="fixture", machine_id="fixture", transcript_backup=True,
+        home=tmp_path / "home",
+        openrouter_api_key="fixture",
+        spine_token="fixture",
+        database_password="fixture",
+        machine_id="fixture",
+        transcript_backup=True,
     )
-    monkeypatch.setattr(onboarding, "_palace_json", lambda *a, **kw: {
-        "records": [asdict(row) for row in records],
-    })
+    monkeypatch.setattr(
+        onboarding,
+        "_palace_json",
+        lambda *a, **kw: {
+            "records": [asdict(row) for row in records],
+        },
+    )
     original = Path.open
     opened = 0
 
@@ -1403,7 +1411,8 @@ def test_interrupted_restore_reopens_with_every_conversation(tmp_path, monkeypat
         patch.setattr(Path, "open", interrupt)
         if fault == "kill":
             child = multiprocessing.get_context("fork").Process(
-                target=onboarding._restore_transcripts_from_palace, args=(config,),
+                target=onboarding._restore_transcripts_from_palace,
+                args=(config,),
             )
             child.start()
             child.join(10)

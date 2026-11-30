@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import stat
 import threading
 import uuid
@@ -437,22 +438,39 @@ class TranscriptJournal:
                     raise TranscriptJournalUnavailable(
                         f"Palace transcript for thread {thread_id} has a sequence gap."
                     )
-            created: list[Path] = []
+            if not grouped:
+                return 0
+            stage = self._root.with_name(f".{self._root.name}.restore")
+            parent = os.open(self._root.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
+                # Serialize recovery of the same staging directory across starts.
+                fcntl.flock(parent, fcntl.LOCK_EX)
+                if stage.exists():
+                    shutil.rmtree(stage)
+                staged = TranscriptJournal(stage)
                 for thread_id, rows in grouped.items():
-                    path = self.path_for_thread(thread_id)
+                    path = staged.path_for_thread(thread_id)
                     with path.open("xb") as stream:
                         os.chmod(path, 0o600)
                         for row in rows:
                             stream.write(row.journal_line.encode("utf-8") + b"\n")
                         stream.flush()
                         os.fsync(stream.fileno())
-                    created.append(path)
-                self.hydrate_threads()
-            except BaseException:
-                for path in created:
-                    path.unlink(missing_ok=True)
-                raise
+                staged.hydrate_threads()
+                directory = os.open(stage, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+                # POSIX directory replacement also refuses a concurrent local append.
+                os.replace(stage, self._root)
+                os.fsync(parent)
+            finally:
+                try:
+                    if stage.exists():
+                        shutil.rmtree(stage)
+                finally:
+                    os.close(parent)
             return sum(len(rows) for rows in grouped.values())
 
     def catalog(self) -> tuple[TranscriptCatalogEntry, ...]:
