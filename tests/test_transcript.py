@@ -980,7 +980,9 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["catalog", "cancel", "checkpoint", "start_publication"])
+@pytest.mark.parametrize(
+    "failure", ["catalog", "cancel", "shutdown", "prepare", "checkpoint", "start_publication"]
+)
 async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failure):
     """SPEC D.2 082 preserves a browser resend after an outage or interruption during acceptance."""
     from harness.checkpoints import WorkspaceCheckpoints
@@ -1005,8 +1007,15 @@ async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failur
         async def unavailable(thread_id):
             raise ModelCatalogUnavailable("catalog unavailable")
 
+        async def close_during_lookup(thread_id):
+            await loop.close()
+
         if failure == "checkpoint":
             patch.setattr(checkpoints, "capture", fail)
+        elif failure == "prepare":
+            patch.setattr(loop, "_open_symphony_draft_ids", fail)
+        elif failure == "shutdown":
+            patch.setattr(loop, "_resolution_for_thread", close_during_lookup)
         elif failure == "start_publication":
             patch.setattr(loop, "_publish_locked", interrupt)
         else:
@@ -1016,6 +1025,10 @@ async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failur
         with pytest.raises((RuntimeError, ModelCatalogUnavailable, asyncio.CancelledError)):
             await loop.submit(**prompt)
 
+    if failure == "shutdown":
+        loop = RunLoop(
+            runner, factory(Ids(300)), transcript_journal=TranscriptJournal(journal.root)
+        )
     await loop.submit(**prompt)
     await wait_for_done(sink, 1)
     assert len(runner.histories) == 1
@@ -1029,6 +1042,34 @@ async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failur
         "durable answer",
     ]
     await restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_queue_publication_keeps_accepted_turn(tmp_path, monkeypatch):
+    """SPEC C.7 and D.2 082 run an accepted queue entry once when its acknowledgement is lost."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    runner, sink = BlockingRunner(), Sink()
+    loop = RunLoop(runner, factory(Ids()), transcript_journal=journal)
+    await loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first", sink=sink)
+    await asyncio.wait_for(runner.first_started.wait(), 1)
+    publish = loop._publish_locked
+
+    async def interrupted(thread_id, event):
+        await publish(thread_id, event)
+        raise asyncio.CancelledError()
+
+    second = dict(thread_id="thread", prompt_id=ulid(2), prompt="second", sink=sink)
+    with monkeypatch.context() as patch:
+        patch.setattr(loop, "_publish_locked", interrupted)
+        with pytest.raises(asyncio.CancelledError):
+            await loop.submit(**second)
+    known = await loop.submit(**second)
+    runner.release_first.set()
+    await wait_for_done(sink, 2)
+    messages = journal.current_thread("thread").messages
+    assert [m["content"] for m in messages if m["role"] == "user"] == ["first", "second"]
+    assert messages[-1]["run_id"] == known
+    await loop.close()
 
 
 @pytest.mark.asyncio
