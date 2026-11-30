@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "6734de4dd93bce9ae48b102bc64aeaad590c756c"
+      "head": "6658f6c954908864855bbf7b2948af76eb3bac3a"
     }
   ],
   "unmapped": {
@@ -410,7 +410,8 @@
     "harness/web/tests/spendTable.test.mjs": "Inherited from the required parent branches; unchanged by M8TN after its merged baseline.",
     "harness/web/tests/stageLayout.test.mjs": "Inherited from the required parent branches; unchanged by M8TN after its merged baseline.",
     "harness/web/dist/assets/index-BGyM78S7.js": "Generated Stage build containing the project picker and the merged parent work.",
-    "harness/web/dist/assets/index-Bk0SLQWB.js": "Generated Stage build containing the project picker and the merged parent work."
+    "harness/web/dist/assets/index-Bk0SLQWB.js": "Generated Stage build containing the project picker and the merged parent work.",
+    "harness/web/dist/assets/index-C6qyg5ZO.js": "Generated web bundle for the corrected import, model label and refusal handling."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
