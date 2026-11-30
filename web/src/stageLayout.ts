@@ -526,6 +526,7 @@ export function openingStageArrangement(
   viewportWidth: number,
   viewportHeight: number,
   modules: readonly StageModuleLayout[],
+  privateOrigin = false,
 ): { modules: StageModuleLayout[], camera: StageCamera } {
   const phone = viewportWidth < 600
   // A phone's margins are the ones a module recalled from the Off-screen bar is checked against,
@@ -564,6 +565,7 @@ export function openingStageArrangement(
     palace_queue: { x: palaceQueue[0], y: second + palaceQueue[1], width: palaceQueue[2], height: 10 },
   }
   const left = STAGE_ORIGIN_X + 2
+  if (privateOrigin) [boxes.t3, boxes.conversation] = [boxes.conversation, boxes.t3]
   const top = STAGE_ORIGIN_Y + 2
   return {
     modules: modules.map((module) => {
@@ -589,6 +591,7 @@ export function reframeUntouchedWork(
   viewportWidth: number,
   viewportHeight: number,
   storage: Storage,
+  privateOrigin = false,
 ): StageLayoutSet {
   if (layout.active_layer_id !== 'work' || viewportWidth <= 0 || viewportHeight <= 0) return layout
   const layer = activeStageLayer(layout)
@@ -602,13 +605,13 @@ export function reframeUntouchedWork(
   if (!same(layer.camera, factory.camera) && !same(layer.camera, automatic)) return layout
   const last = automatic?.width === undefined || automatic.height === undefined
     ? []
-    : openingStageArrangement(automatic.width, automatic.height, factory.modules).modules
+    : openingStageArrangement(automatic.width, automatic.height, factory.modules, automatic.privateOrigin).modules
   if (layer.modules.length !== factory.modules.length || !layer.modules.every((module, index) =>
     sameBox(module, factory.modules[index]) || sameBox(module, last[index]))) return layout
-  const opening = openingStageArrangement(viewportWidth, viewportHeight, layer.modules)
+  const opening = openingStageArrangement(viewportWidth, viewportHeight, layer.modules, privateOrigin)
   if (same(layer.camera, opening.camera) && layer.modules.every((module, index) => sameBox(module, opening.modules[index]))) return layout
   try {
-    storage.setItem(OPENING_CAMERA_STORAGE_KEY, JSON.stringify({ ...opening.camera, width: viewportWidth, height: viewportHeight }))
+    storage.setItem(OPENING_CAMERA_STORAGE_KEY, JSON.stringify({ ...opening.camera, width: viewportWidth, height: viewportHeight, privateOrigin }))
   } catch {
     // Without storage the arrangement is still applied; a reload is then the owner's own layout.
   }
@@ -619,7 +622,7 @@ export function reframeUntouchedWork(
 }
 
 /** The last automatic camera and, since M8TS, the window it was arranged for. */
-function readAutomaticCamera(storage: Storage): (StageCamera & { width?: number, height?: number }) | null {
+function readAutomaticCamera(storage: Storage): (StageCamera & { width?: number, height?: number, privateOrigin?: boolean }) | null {
   try {
     return JSON.parse(storage.getItem(OPENING_CAMERA_STORAGE_KEY) ?? 'null') as ReturnType<typeof readAutomaticCamera>
   } catch {

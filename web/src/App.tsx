@@ -1,3 +1,4 @@
+import { requestPrivateImage } from './privateRackImage'
 import {
   Fragment,
   useCallback,
@@ -285,7 +286,7 @@ function turnLimit(message: AssistantTranscriptMessage | undefined): string | nu
 
 function reframeWork(layout: StageLayoutSet, size: { width: number, height: number }): StageLayoutSet {
   try {
-    return reframeUntouchedWork(layout, size.width, size.height, globalThis.localStorage)
+    return reframeUntouchedWork(layout, size.width, size.height, globalThis.localStorage, location.protocol === 'https:')
   } catch {
     return layout
   }
@@ -3884,8 +3885,13 @@ function UserImage({
   available: boolean
 }) {
   const [failed, setFailed] = useState(false)
+  const [thumbnail, setThumbnail] = useState<string>()
+  const privateFrame = location.pathname === '/private-rack.html' && globalThis.origin === 'null'
+  useEffect(() => {
+    if (privateFrame && available) return requestPrivateImage(threadId, messageId, setThumbnail)
+  }, [privateFrame, available, threadId, messageId])
   const source = available
-    ? journalImageSource(threadId, messageId)
+    ? (privateFrame ? thumbnail : journalImageSource(threadId, messageId))
     : previewDataUrl
   const useStaticTile = source === undefined || failed
   return (
@@ -3899,7 +3905,7 @@ function UserImage({
           className={image.media_type === 'image/gif' ? 'image-thumbnail--gif' : undefined}
           src={source}
           alt=""
-          loading="lazy"
+          loading={privateFrame ? 'eager' : 'lazy'}
           onError={() => setFailed(true)}
         />
       )}
