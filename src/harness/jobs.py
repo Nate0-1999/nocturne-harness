@@ -139,7 +139,9 @@ class JobScheduler:
                 ),
                 None,
             )
-        if definition.bundle is not None and definition.bundle != (replaced and replaced.bundle):
+        # A-084: a record stays only with the folder save read it from.
+        kept = replaced.bundle if replaced and replaced.folder == definition.folder else None
+        if definition.bundle is not None and definition.bundle != kept:
             raise ValueError("A recipe never carries `bundle`; save its folder to record it.")
         added = [wall for wall in definition.allow if not replaced or wall not in replaced.allow]
         if added and not body.grants_confirmed:

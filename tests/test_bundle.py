@@ -237,17 +237,22 @@ def _scheduler(palace: _Palace) -> JobScheduler:
     )
 
 
-@pytest.mark.asyncio
-async def test_a_change_to_a_saved_job_confirms_what_it_adds_and_authors_no_bundle(
+def test_a_change_to_a_saved_job_confirms_what_it_adds_and_authors_no_bundle(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """ADR-015 / A-084: a later save widens a job's walls on the same terms as the first; what
-    the owner already confirmed is not asked again, and only save itself records a bundle."""
+    """ADR-015 / A-084: through the app's own route, a later save widens a job's walls on the
+    same terms as the first; what the owner already confirmed is not asked again, and a job
+    carries only the bundle record save itself read from that job's folder."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
     root = _bundle(tmp_path, monkeypatch, allow=["remote"])
     plain = tmp_path / "plain"
     plain.mkdir()
     palace = _Palace()
-    scheduler = _scheduler(palace)
+    app = FastAPI()
+    _scheduler(palace).mount(app)
+    client = TestClient(app)
     recipe = WorkflowDefinition(
         name="Plain",
         prompt="Plain",
@@ -257,48 +262,47 @@ async def test_a_change_to_a_saved_job_confirms_what_it_adds_and_authors_no_bund
         exit_condition="true",
     )
 
-    async def change(revision, confirmed=False, **update):
-        body = WorkflowSave(
-            definition=recipe.model_copy(update=update),
-            expected_revision=revision,
-            grants_confirmed=confirmed,
-        )
-        return await scheduler.save("plain", body)
+    def put(job_id, definition, revision, **body):
+        body.update(definition=definition.model_dump(mode="json"), expected_revision=revision)
+        return client.put(f"/v1/jobs/{job_id}", json=body)
 
-    await change(0)
+    def change(revision, confirmed=False, **update):
+        return put("plain", recipe.model_copy(update=update), revision, grants_confirmed=confirmed)
+
+    def refused(answer, why):
+        return answer.status_code == 409 and why in answer.json()["detail"]
+
+    assert change(0).status_code == 200
     walls = ["credentials", "remote", "workspace:/"]
-    with pytest.raises(ValueError, match="Confirm it once"):
-        await change(1, allow=walls)
-    with pytest.raises(ValueError, match="never carries `bundle`"):
-        await change(1, bundle=bundle_record(root))
+    assert refused(change(1, allow=walls), "Confirm it once")
+    assert refused(change(1, bundle=bundle_record(root)), "never carries `bundle`")
     assert palace.rows["plain"]["revision"] == 1
-    await change(1, confirmed=True, allow=walls)
+    assert change(1, confirmed=True, allow=walls).status_code == 200
     # The page sends no confirmation: the same or fewer grants pass, a new one does not.
-    await change(2, allow=walls)
-    await change(3, allow=["remote"])
-    with pytest.raises(ValueError, match="cross credentials unattended"):
-        await change(4, allow=["remote", "credentials"])
+    assert change(2, allow=walls).status_code == 200
+    assert change(3, allow=["remote"]).status_code == 200
+    assert refused(change(4, allow=["remote", "credentials"]), "cross credentials unattended")
     # Only the revision being replaced counts as confirmed.
-    with pytest.raises(ValueError, match="Confirm it once"):
-        await change(2, allow=walls)
+    assert refused(change(2, allow=walls), "Confirm it once")
     assert palace.rows["plain"]["definition"]["allow"] == ["remote"]
 
     definition = WorkflowDefinition.model_validate_json(
         (root / "workflow.json").read_text()
     ).model_copy(update={"folder": str(root)})
-    saved = await scheduler.save("show", WorkflowSave(definition=definition, grants_confirmed=True))
+    saved = put("show", definition, 0, grants_confirmed=True).json()
     # The page returns the job as it read it, record included, to pause it.
     read = WorkflowDefinition.model_validate(saved["definition"])
-    paused = await scheduler.save(
-        "show", WorkflowSave(definition=read, expected_revision=1, enabled=False)
-    )
+    paused = put("show", read, 1, enabled=False).json()
     assert (paused["enabled"], paused["definition"]["bundle"]) == (
         False,
         bundle_record(root).model_dump(mode="json"),
     )
     forged = read.model_copy(update={"bundle": read.bundle.model_copy(update={"keys": ["OTHER"]})})
-    with pytest.raises(ValueError, match="never carries `bundle`"):
-        await scheduler.save("show", WorkflowSave(definition=forged, expected_revision=2))
+    assert refused(put("show", forged, 2), "never carries `bundle`")
+    # A record belongs to the folder it was read from: it does not follow the job elsewhere.
+    moved = read.model_copy(update={"folder": str(plain)})
+    assert refused(put("show", moved, 2), "never carries `bundle`")
+    assert palace.rows["show"]["definition"]["folder"] == str(root)
 
 
 def test_a_target_switching_releases_has_save_record_the_proven_folder(
@@ -341,13 +345,18 @@ def test_a_target_switching_releases_has_save_record_the_proven_folder(
             proof_run_id="fixture",
         )
 
+    sent = []
+
     def request(url, method, path, body):
         if method == "GET":
             return asyncio.run(scheduler.snapshot())
+        sent.append(body["definition"]["bundle"])
         return asyncio.run(scheduler.save(path.rsplit("/", 1)[1], WorkflowSave(**body)))
 
     monkeypatch.setattr(targets, "_request", request)
     targets._activate(config, "Show", releases["proven"], "test")
+    # The target hands save no record of its own.
+    assert sent == [None]
     running = palace.rows["running"]
     assert (running["revision"], running["enabled"]) == (2, True)
     assert running["definition"]["bundle"]["digest"] == releases["proven"]

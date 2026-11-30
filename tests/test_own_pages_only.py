@@ -71,16 +71,17 @@ def test_only_the_apps_own_page_reaches_a_route(served):
     """ADR-015: every route, with or without a body, answers the app's page and no other."""
     routes = [route for route in served.app.routes if isinstance(route, Route)]
     assert len(routes) > 50
-    for origin in NOT_THE_PAGE:
+    elsewhere = [{"origin": origin} for origin in NOT_THE_PAGE]
+    # A request that carries no Origin still says where it came from.
+    elsewhere += [{"sec-fetch-site": site} for site in ("cross-site", "same-site")]
+    for headers in elsewhere:
         for route in routes:
             for method in route.methods:
-                answer = served.request(method, route.path, headers={"origin": origin})
+                answer = served.request(method, route.path, headers=headers)
                 assert (answer.status_code, answer.content) == (403, b""), (method, route.path)
-    # A request that carries no Origin still says where it came from.
-    for site in ("cross-site", "same-site"):
-        elsewhere = {"sec-fetch-site": site}
-        assert served.get("/v1/identity", headers=elsewhere).status_code == 403
-        assert served.post("/v1/rack/scorers/retrain", headers=elsewhere).status_code == 403
+        # The page's own files are mounted, not routed; they answer the same way.
+        for path in ("/", "/assets/module.js"):
+            assert served.get(path, headers=headers).status_code == 403
     twice = [("origin", PAGE), ("origin", OTHER)]
     assert served.get("/v1/identity", headers=twice).status_code == 403
 
