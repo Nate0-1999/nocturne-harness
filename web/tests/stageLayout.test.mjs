@@ -510,7 +510,8 @@ test('an untouched work layer follows the window; an arranged one is kept', () =
   }
 })
 
-test('A-118: an untouched private phone opens Conversation in the local T3 slot', () => {
+/** A-118, SD-133: the owner's first private phone screen needs a working composer. */
+test('an untouched private phone opens Conversation in the local T3 slot', () => {
   const modules = cloneFactoryStageLayout().layers[0].modules
   const box = (layout, id) => {
     const { x, y, width, height } = layout.modules.find(m => m.module_id === id)
