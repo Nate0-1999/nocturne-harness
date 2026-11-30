@@ -388,7 +388,9 @@ class RecordingEmitter:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action", ["request", "mention", "sign", "tools off", "dirty folder"])
+@pytest.mark.parametrize(
+    "action", ["request", "offer", "blank reason", "mention", "sign", "tools off", "dirty folder"]
+)
 async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
     """ADR-012: a provider can emit an editable draft, never spend its owner's signature."""
     from harness.symphony_experience import SymphonyExperience
@@ -409,6 +411,7 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
     plan["performance_judge"]["evidence_requirements"] = [""]
 
     calls = 0
+    reason = "Which marker survives a truncated write is unclear. A comparison can reveal losses."
 
     async def stream(messages, info):
         nonlocal calls
@@ -416,13 +419,23 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         names = {tool.name for tool in info.function_tools}
         if calls == 1:
             assert ("open_symphony_draft" in names) == (action != "tools off")
-        elif action in ("request", "dirty folder"):
+        elif calls == 2 and action in ("request", "offer", "dirty folder"):
             assert not names
         assert not any("launch" in name or "sign" in name for name in names)
-        if action in ("mention", "tools off") or calls > 1:
+        if action == "offer" and calls == 1:
+            tool = next(t for t in info.function_tools if t.name == "open_symphony_draft")
+            assert "a hard goal leaves the method to you" in " ".join(tool.description.split())
+            assert "Do straightforward, well-specified work directly." in info.instructions
+            assert "without arguing, offering again or asking for a signature" in info.instructions
+        if action == "offer" and calls == 3:
+            assert "open_symphony_draft" in names and len(names) > 1
+            assert "just do it" in str(messages[-1]) and reason in str(messages[:-1])
+            yield "Use an atomic rename after flushing the replacement marker."
+        elif action in ("mention", "tools off") or calls > 1:
             yield "Review the plan on the card." if action == "request" else "Understood."
         else:
-            yield {0: DeltaToolCall(name="open_symphony_draft", json_args=json.dumps(plan))}
+            args = {"plan": plan, "reason": "  " if action == "blank reason" else reason}
+            yield {0: DeltaToolCall(name="open_symphony_draft", json_args=json.dumps(args))}
 
     ctx = replace(context(), toolset_enabled=action != "tools off")
     exp = SymphonyExperience(id_factory=lambda: "draft")
@@ -442,7 +455,9 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         )
         exp.bind(execution, None)
     emitter = RecordingEmitter()
-    emitter.open_symphony_draft = lambda plan: exp.open_draft("thread", plan, emitter)
+    emitter.open_symphony_draft = lambda plan, reason: exp.open_draft(
+        "thread", plan, reason, emit=emitter
+    )
     agent = HarnessAgent(settings(), model=FunctionModel(stream_function=stream))
     runner = PydanticAITurnRunner(agent, lambda _: ctx)
     prompt = (
@@ -450,6 +465,8 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         if action == "mention"
         else ("Compare two marker implementations with three judges.")
     )
+    if action == "offer":
+        prompt = "Design a marker that survives interrupted writes. You choose the method."
     outcome = await runner.run(
         thread_id=str(THREAD_UUID), prompt=prompt, message_history=(), emit=emitter
     )
@@ -457,11 +474,22 @@ async def test_owner_chat_can_only_propose_a_symphony(action, tmp_path) -> None:
         assert any("uncommitted changes" in line for line in emitter.texts)
         assert (root / "unsaved.txt").read_text() == "keep my edit"
     assert outcome.stop_reason is StopReason.END_TURN
+    if action == "offer":
+        followup = await runner.run(
+            thread_id=str(THREAD_UUID),
+            prompt="just do it",
+            message_history=outcome.message_history,
+            emit=emitter,
+        )
+        assert (
+            followup.assistant_text == "Use an atomic rename after flushing the replacement marker."
+        )
     drafts = [
         event for event in emitter.events if event.get("event_kind") == "symphony_deliberation"
     ]
-    assert len(drafts) == int(action == "request")
+    assert len(drafts) == int(action in ("request", "offer"))
     if drafts:
+        assert reason in "".join(emitter.texts)
         draft = drafts[0]
         assert draft["objective"] == plan["objective"]
         assert draft["recipe"][0]["done_when"] == "Diff contains marker"

@@ -5,9 +5,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from pydantic_ai import BinaryContent, ModelRetry, RunContext, ToolReturn
 from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.messages import ModelRequest, ToolCallPart, UserPromptPart
@@ -539,19 +539,26 @@ class WorkspaceCapability(Capability[MemoryToolContext]):
 
 
 class SymphonyDraftCapability(Capability[MemoryToolContext]):
-    def __init__(self, open_draft: Callable[[SymphonyDraftPlan], Awaitable[str | None]]) -> None:
+    def __init__(
+        self, open_draft: Callable[[SymphonyDraftPlan, str], Awaitable[str | None]]
+    ) -> None:
         self.finished = False
 
-        async def open_symphony_draft(plan: SymphonyDraftPlan) -> str:
-            """Open an editable plan when the owner asks for a Symphony or for parallel attempts
-            with judges. A mention, question or discussion alone is not a request. Use the whole
-            conversation for the goal, reason, steps, search marks, charters, measures and limits.
-            Leave unspecified details empty and tell the owner which are missing. Never invent a
-            measure or budget. The owner edits and signs the plan on the card."""
-            reason = await open_draft(plan)
+        async def open_symphony_draft(
+            plan: SymphonyDraftPlan,
+            reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)],
+        ) -> str:
+            """Open an unsigned, editable Symphony draft. Use it when the owner requests a
+            Symphony or when a hard goal leaves the method to you and comparing independent
+            approaches would help resolve a consequential uncertainty. The card is accompanied
+            by your reason: in one or two sentences say what is uncertain and why one attempt
+            may be insufficient. For an explicit request you can cite the owner's stated reason
+            or request. Ground the plan in the conversation. Leave unknown fields empty and
+            identify them to the owner. Never invent a measure or budget."""
+            refusal = await open_draft(plan, reason)
             self.finished = True
-            if reason:
-                return f"Draft could not open. The owner was told: {reason}"
+            if refusal:
+                return f"Draft could not open. The owner was told: {refusal}"
             missing = []
             for label, value in (
                 ("goal", plan.objective.strip()),
@@ -581,9 +588,14 @@ class SymphonyDraftCapability(Capability[MemoryToolContext]):
             id="symphony_draft",
             tools=[Tool(open_symphony_draft)],
             instructions=[
-                "When the owner requests a Symphony, call open_symphony_draft first, using the "
-                "conversation alone. Leave file edits, commands and delegation for the owner's "
-                "signed launch. If the project is not ready, tell the owner how to fix it."
+                "When the owner leaves the method to you, offer a Symphony draft if the goal "
+                "is hard enough to benefit from competing approaches and judges. Do "
+                "straightforward, well-specified work directly. A mention or question about "
+                "Symphony alone opens nothing. For a requested or offered draft, call "
+                "open_symphony_draft first using "
+                "the conversation alone. Only the owner's signature on the card launches a "
+                "Symphony. If the owner declines or says 'just do it', do the ordinary work "
+                "in this conversation without arguing, offering again or asking for a signature."
             ],
             defer_loading=False,
         )
