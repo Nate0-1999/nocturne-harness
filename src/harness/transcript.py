@@ -130,6 +130,9 @@ class TranscriptJournal:
         captured = deepcopy(dict(message))
         captured["parentId"] = parent_id
         message_id = self._message_id(captured)
+        if parent_id == message_id:
+            # WALL files / D.2 082: a self-parent makes the durable branch unreadable.
+            raise ValueError("A conversation message cannot be its own parent.")
         with self._lock:
             if thread_id not in self._next_parent_ids:
                 self._next_parent_ids[thread_id] = self._read_last_tail_id(thread_id)
@@ -301,16 +304,21 @@ class TranscriptJournal:
 
     def rewind(self, thread_id: str, parent_id: str | None) -> HydratedTranscript:
         """Move the durable branch cursor; every abandoned message remains in the journal."""
+        return self._move_cursor(thread_id, parent_id, record_type="rewind")
+
+    def record_unstarted_run(self, thread_id: str, run_id: str, tail_id: str | None) -> None:
+        """Withdraw this run while preserving the conversation's native session."""
+        self._move_cursor(thread_id, tail_id, record_type="unstarted_run", run_id=run_id)
+
+    def _move_cursor(
+        self, thread_id: str, tail_id: str | None, **record: str
+    ) -> HydratedTranscript:
         with self._lock:
             self._append(
                 thread_id,
-                {
-                    "version": 1,
-                    "record_type": "rewind",
-                    "tail_message_id": parent_id,
-                },
+                {"version": 1, **record, "tail_message_id": tail_id},
             )
-            self._next_parent_ids[thread_id] = parent_id
+            self._next_parent_ids[thread_id] = tail_id
             transcript = self._hydrate_file(self._filename_for_thread(thread_id))
             # WALL ADR-016: an appended branch cursor must rehydrate its durable journal.
             assert transcript is not None
@@ -966,11 +974,12 @@ class TranscriptJournal:
     ) -> HydratedTranscript | None:
         thread_id: str | None = None
         latest_messages: dict[str, dict[str, Any]] = {}
+        recovered_runs: dict[str, str] = {}
         attachments: dict[str, ImageAttachment] = {}
         message_image_rows: list[tuple[str, object, bool, object]] = []
         tail_message_id: str | None = None
         saw_tail = False
-        saw_rewind = False
+        saw_cursor_move = False
         saw_message_row = False
         resolved_model: str | None = None
         project_key: str | None = None
@@ -1007,6 +1016,38 @@ class TranscriptJournal:
                 parent_id = message.get("parentId")
                 if parent_id is not None and (not isinstance(parent_id, str) or not parent_id):
                     continue
+                if parent_id == message_id:
+                    previous = latest_messages.get(message_id)
+                    run = message.get("run_id")
+                    if (
+                        previous is not None
+                        and "parentId" in previous
+                        and previous["parentId"] != message_id
+                        and previous.get("role") == message.get("role") == "user"
+                        and isinstance(message.get("content"), str)
+                        and previous.get("content") == message.get("content")
+                        and isinstance(run, str)
+                        and run
+                        and (
+                            recovered_runs.get(message_id) == previous.get("run_id") == run
+                            or (
+                                previous.get("state") == message.get("state") == "queued"
+                                and isinstance(previous.get("run_id"), str)
+                                and previous.get("run_id") != run
+                                and tail_message_id == message_id
+                            )
+                        )
+                    ):
+                        # D.2 082: old retries copied their own ID from the tail. The
+                        # preceding capture still supplies the parent for this run.
+                        message["parentId"] = previous["parentId"]
+                        checkpoint = message.get("checkpoint")
+                        if (
+                            isinstance(checkpoint, dict)
+                            and checkpoint.get("parent_id") == message_id
+                        ):
+                            checkpoint["parent_id"] = previous["parentId"]
+                        recovered_runs[message_id] = run
                 message_image_rows.append(
                     (
                         message_id,
@@ -1021,10 +1062,12 @@ class TranscriptJournal:
                     if candidate_tail is None or isinstance(candidate_tail, str) and candidate_tail:
                         tail_message_id = candidate_tail
                         saw_tail = True
-            elif row.get("record_type") == "rewind":
+            elif row.get("record_type") == "rewind" or (
+                row.get("record_type") == "unstarted_run" and "tail_message_id" in row
+            ):
                 tail_message_id = row["tail_message_id"]
                 saw_tail = True
-                saw_rewind = True
+                saw_cursor_move = True
             elif row.get("record_type") == "compaction_history":
                 compaction_histories[row["run_id"]] = row["history"]
             elif row.get("record_type") == "attachment":
@@ -1166,7 +1209,7 @@ class TranscriptJournal:
                 "Conversation journal contains an unreadable transcript. "
                 "Restore the journal from a verified backup before starting Nocturne."
             )
-        if not saw_tail or (tail_message_id is None and not saw_rewind):
+        if not saw_tail or (tail_message_id is None and not saw_cursor_move):
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal for thread {thread_id} has no durable tail. "
@@ -1403,7 +1446,11 @@ class TranscriptJournal:
             row = json.loads(line)
         except (UnicodeDecodeError, json.JSONDecodeError):
             return False, None
-        if not isinstance(row, dict) or row.get("record_type") not in {"message", "rewind"}:
+        if not isinstance(row, dict) or row.get("record_type") not in {
+            "message",
+            "rewind",
+            "unstarted_run",
+        }:
             return False, None
         if "tail_message_id" in row:
             tail_id = row["tail_message_id"]
