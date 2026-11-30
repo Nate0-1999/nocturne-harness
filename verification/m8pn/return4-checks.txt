@@ -1,0 +1,27 @@
+One change per isolated test process. All fourteen removals failed their intended test.
+
+Forwarded host, forwarded protocol, login, WebSocket Origin, hop-header comparison: each removal reached the upstream test double.
+Forwarded stripping: Forwarded was present in the upstream header collection.
+Front revocation: neither held task completed (0 of 2).
+Service error cleanup: an old verifier survived the failed mapping.
+Occupied 443 and an already-public configuration: each attempted a new Serve mapping.
+New mapping reported public: setup reached the HTTPS probe.
+Packaged startup removed: home unlocked and stale verifier present.
+Packaged shutdown removed: home lock still held.
+CLI dispatcher removed: status returned empty output.
+
+Five targeted checks against the previous Harness head (1cb278a8) also failed:
+Revoke with the stand-in missing or signed out: two setup errors after the selection was removed.
+Damaged approval: TimeoutError waiting for the entry to clear.
+Repeat on: missing instructions for changing phones.
+Private top-level navigation: expected (200, "stage"), observed (403, "").
+
+The intact tests also refused external queries, API calls, POSTs, frames, scripts, sockets, wrong authority, wrong Origin and missing verifier. The public-mapping checks used only in-memory configuration data.
+harness: 80 Python files match checkout, wheel, and installed package
+Bundled web assets match build, wheel, and installed package
+nocturne_harness-0.1.135-py3-none-any.whl e346f21ff0b5b0df7df8e5044884cc225bde9706928a7ad4b069a1d1937cd6e8
+spine: 114 Python files match checkout, wheel, and installed package
+nocturne_memory-0.1.135-py3-none-any.whl 7f653a4abb6b538728932c1c8af92677bac3a72296a70869e1385a245f564f17
+
+Installed phone and private-origin tests: 22 passed in 19.30s
+Installed nocturne phone status: Phone link off.

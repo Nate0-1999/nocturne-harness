@@ -21,6 +21,7 @@ def test_parser_exposes_onboarding_and_lifecycle_commands() -> None:
         "up",
         "deploy",
         "open",
+        "phone",
         "backup",
         "restore",
         "t3",

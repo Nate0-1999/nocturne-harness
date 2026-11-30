@@ -1,0 +1,6 @@
+Four 0.50-second replies: original verifier and socket, page 200
+Device withdrawn: socket 1008, verifier absent, page 403 in 0.810s
+Status stalled: socket 1008, verifier absent, page 403 in 2.512s
+4 passed in 14.87s
+harness 80 matching Python files 0afae69bd9de5c8a487c93f96ae49f36a6cf399227933cf3f31fbc5e04d78117
+nocturne_harness-0.1.135-py3-none-any.whl 796b5768c86020b943083f1257cb8fff778bccde642268280f73d950effcdcc7

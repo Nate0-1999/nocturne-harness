@@ -4733,3 +4733,7 @@ on one home move each other. Report 347 records the look-first and the walk.
 ## M8PL · A phone can use the local workspace [P3, SD-133, A-118 draft]
 
 A loopback front attests admission on every request, including socket upgrades. The daemon retains the assertion's digest. A sandboxed private module gets the built code and styles in one document and sends a channel to its exact parent. This keeps the Stage's storage and API out of the module without requiring a second HTTPS origin.
+
+### M8PN · One phone on the Mac (P3, SD-133, A-118 draft)
+
+The running daemon owns foreground Serve and remembers one stable device ID in its private home. The front checks the exact authority and Serve’s device address against a recent status reply. A full 2.5-second reply window for the next poll bounds admission to five seconds from the previous sample’s start. Its proof stays in memory. On 2026-11-28 the gate ruled that an owner-created second forward into the front’s loopback port is outside this boundary. The owner is informed and may overrule it.

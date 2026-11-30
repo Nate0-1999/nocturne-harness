@@ -35,6 +35,8 @@ import type { RackEnvelopeEvent, RackResizeEvent } from './rackEvents'
 import type { SpatialSelectionContext } from './spatialSelection'
 import type { AttunementTarget } from './attunement'
 import type { ConversationMode } from './stageLayout'
+import { connectPrivateImages, journalThumbnail } from './privateRackImage'
+import { connectPrivatePreferences, privatePreferences, storePrivatePreference, subscribePrivatePreferences } from './privateRackStorage'
 import { installedRackPlugins, rackPluginDocument } from './rackPlugins'
 import { failureMessage, RequestFailure } from './requestFailure'
 
@@ -61,6 +63,7 @@ type RemoteRequestPayload =
   | { type: 'query'; request: RackQueryRequest }
 
 interface ConnectMessage {
+  preferences?: ReturnType<typeof privatePreferences>
   type: typeof CONNECT_MESSAGE
   version: typeof BRIDGE_VERSION
   manifest: RackModuleManifest
@@ -92,6 +95,7 @@ export function RackPluginIframe({
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const channelRef = useRef<MessagePort | null>(null)
+  const viewRef = useRef<MessagePort | null>(null)
   const spatialLayerId = spatialContext?.layer_id ?? null
   const spatialFrameId = spatialContext?.frame_id ?? null
   const spatialScope = spatialContext?.scope ?? null
@@ -120,6 +124,7 @@ export function RackPluginIframe({
 
   useEffect(() => () => {
     channelRef.current?.close()
+    viewRef.current?.close()
     channelRef.current = null
   }, [])
 
@@ -145,6 +150,32 @@ export function RackPluginIframe({
       const channel = reply || channelRef.current ? null : new MessageChannel()
       port = reply ?? channelRef.current ?? channel!.port1
       channelRef.current = port
+      const view = viewRef.current
+      if (privateRack && view) view.onmessage = event => {
+        const message = event.data
+        if (message.type === 'thumbnail' && event.ports[0]) {
+          const reply = event.ports[0]
+          const snapshot = api.events.getSnapshot()
+          const allowed = manifest.id === 'conversation' &&
+            snapshot.selectedThreadId === message.threadId &&
+            snapshot.threads[message.threadId]?.messages.some(
+              item => item.role === 'user' && item.message_id === message.messageId && item.image,
+            )
+          if (allowed) {
+            void journalThumbnail(message.threadId, message.messageId)
+              .then(url => reply.postMessage(url), () => reply.postMessage(null))
+              .finally(() => reply.close())
+          } else {
+            reply.postMessage(null)
+            reply.close()
+          }
+          return
+        }
+        if (message.type === 'preference') {
+          storePrivatePreference(message.change)
+          return
+        }
+      }
       port.onmessage = (event: MessageEvent<RemoteMessage>) => {
         const message = event.data
         if (message.type === 'dispatch') {
@@ -203,6 +234,7 @@ export function RackPluginIframe({
       ]
 
       const message: ConnectMessage = {
+        ...(privateRack && reply ? { preferences: privatePreferences() } : {}),
         type: CONNECT_MESSAGE,
         version: BRIDGE_VERSION,
         manifest,
@@ -211,6 +243,9 @@ export function RackPluginIframe({
         regression_fixture: isRegressionFixture ? 'M2C REGRESSION' : null,
         theme,
         colorway,
+      }
+      if (privateRack && view) {
+        unsubscribe.push(subscribePrivatePreferences(change => view.postMessage({ type: 'preference', change })))
       }
       if (reply) {
         // Reply to the document that announced itself, even if the iframe has since navigated.
@@ -250,7 +285,9 @@ export function RackPluginIframe({
         event.data.type === READY_MESSAGE &&
         event.data.module_id === manifest.id
       ) {
-        if (privateRack && !event.ports[0]) return
+        if (privateRack && (!event.ports[0] || !event.ports[1])) return
+        viewRef.current?.close()
+        viewRef.current = privateRack ? event.ports[1] : null
         channelRef.current?.close()
         channelRef.current = null
         connect(privateRack ? event.ports[0] : undefined)
@@ -339,6 +376,8 @@ export function RackRemoteProvider({
       }
       activePort?.close()
       activePort = transferredPort
+      if (message.preferences && viewChannel) connectPrivatePreferences(message.preferences, viewChannel.port1)
+      if (viewChannel && moduleId === 'conversation') connectPrivateImages(viewChannel.port1)
       document.documentElement.dataset.theme = message.theme
       applyColorwayTokens(document.documentElement, message.colorway)
       setApi(createRemoteApi(message, transferredPort))
@@ -351,6 +390,7 @@ export function RackRemoteProvider({
       }
     }
     const privateChannel = globalThis.location.protocol === 'https:' ? new MessageChannel() : null
+    const viewChannel = privateChannel ? new MessageChannel() : null
     if (privateChannel) {
       privateChannel.port1.onmessage = event => accept(event.data, privateChannel.port1)
     } else {
@@ -359,10 +399,11 @@ export function RackRemoteProvider({
     globalThis.parent.postMessage(
       { type: READY_MESSAGE, version: BRIDGE_VERSION, module_id: moduleId },
       hostOrigin,
-      privateChannel ? [privateChannel.port2] : [],
+      privateChannel && viewChannel ? [privateChannel.port2, viewChannel.port2] : [],
     )
     return () => {
       globalThis.removeEventListener('message', onConnect)
+      viewChannel?.port1.close()
       privateChannel?.port1.close()
       activePort?.close()
     }
