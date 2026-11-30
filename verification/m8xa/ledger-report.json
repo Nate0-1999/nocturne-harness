@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "fb1d045f66e681d16d7cde07aa729c4e9851ed8a"
+      "head": "0d66f56735ab593b0bac7c4a7b5122696fcf31fc"
     }
   ],
   "unmapped": {
@@ -85,7 +85,8 @@
     "harness/verification/m8xa/FL-018.png": "Packet verification evidence or its checksum.",
     "harness/verification/m8xa/FL-178.png": "Packet verification evidence or its checksum.",
     "harness/verification/m8xa/FL-017.png": "Packet verification evidence or its checksum.",
-    "harness/verification/m8xa/FL-200.png": "Packet verification evidence or its checksum."
+    "harness/verification/m8xa/FL-200.png": "Packet verification evidence or its checksum.",
+    "harness/verification/m8xa/return-1.txt": "Gate regressions, installed database recovery and source hashes."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {

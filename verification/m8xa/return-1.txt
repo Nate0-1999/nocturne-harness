@@ -1,0 +1,74 @@
+Gate scripts on M8JC (append calls exclude status GET)
+files in an untouched empty journal folder: []
+restored rows: 1
+after: ['.DS_Store', '2ccb8dac3ea38b1923ea9478d3e182bdf4d03651083c49674c17d7f8e20604d2.jsonl']
+1 first backup: local rows 2, Palace holds 2, state synced
+2 after the Palace lost its rows, two idle passes: calls 2, Palace holds 2, app says synced with count 2
+3 after one new local message, three passes: Palace holds 3 of 3, state synced, error None
+
+Gate scripts on audited Harness ba311744
+files in an untouched empty journal folder: []
+restore raised: OSError [Errno 66] Directory not empty: '[scratch]/tmpxiu28a20/.restored.restore' -> '[scratch]/tmpxiu28a20/restored'
+after: ['.DS_Store']
+1 first backup: local rows 2, Palace holds 2, state synced
+2 after the Palace lost its rows, two idle passes: calls 0, Palace holds 0, app says synced with count 2
+3 after one new local message, three passes: Palace holds 0 of 3, state waiting, error 'Transcript backup is waiting for the Palace; it will retry.'
+
+Gate scripts from repaired installed wheel
+1 first backup: local rows 2, Palace holds 2, state synced
+2 after the Palace lost its rows, two idle passes: calls 1, Palace holds 2, app says synced with count 2
+3 after one new local message, three passes: Palace holds 3 of 3, state synced, error None
+files in an untouched empty journal folder: []
+restored rows: 1
+after: ['.DS_Store', '2ccb8dac3ea38b1923ea9478d3e182bdf4d03651083c49674c17d7f8e20604d2.jsonl']
+
+Regression tests on audited code
+FAILED tests/test_transcript_sync.py::test_idle_palace_rollback_refills_unchanged_journal
+FAILED tests/test_transcript_sync.py::test_palace_sequence_gap_replays_from_first_row_before_next_probe
+FAILED tests/test_transcript_sync.py::test_restore_preserves_nonjournal_entries_through_interrupted_publication
+3 failed, 5 deselected in 0.29s
+
+Regression tests on repaired code
+8 passed in 0.56s
+Installed app, real local Palace and PostgreSQL
+Palace seeded: 3 conversations 3 rows
+Installed startup restore, rows 3
+Restored conversations 3 stray byte-identical True
+Local rows 500
+
+Before wipe, local and Palace agree on all 500 thread/sequence/hash triples. ['Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup status GET', 'Backup status GET']
+Healthy idle 3.5 seconds: []
+Removed 500 rows from disposable Palace only. Idle recovery in 57.1 seconds
+Recovery requests: ['Backup status GET', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200']
+Settings: synced rows 500
+All 500 restored thread/sequence/hash triples match unchanged local journals.
+
+Browser after recovery
+Headless Settings after refill synced 500
+
+Wheel and installed-source identity
+{
+  "harness": {
+    "commit": "0d66f56735ab593b0bac7c4a7b5122696fcf31fc",
+    "version": "0.1.142",
+    "wheel_sha256": "756e965d5cbaf815df7726e908cb1eef42af6287e83452a2afbd94579ef72dad",
+    "matched_source_wheel_install": {
+      "harness.onboarding": "6f1031f8629c701aec23c1892dc34994d6d11879b99233eb5addce7d3c5b3533",
+      "harness.transcript": "d45131c472bd50f4be0b06fbbd869a2c9c7458198fdfa4617eddc3d13f09090b",
+      "harness.transcript_sync": "feb5e20e24ac5878f27d8c9feb4b6d7074b542733ea7b23924560b48ca70a4aa",
+      "harness.receipt_queue": "870dc01e76048715e00ff732fcfa3fbc2f277b0b5088efe0264f04044a24c0cf"
+    }
+  },
+  "spine": {
+    "commit": "40a65e670e68ea95f001e3b3cb76ac27b45970ac",
+    "version": "0.1.142",
+    "wheel_sha256": "0954c02a65c84dca2f525df61b350f69e88b6e2701ab2ca481803a8f56d7d4a6",
+    "matched_source_wheel_install": {
+      "spine.spend.service": "9bceb53d146db9af89fa32f2d9507e4744347e8c5b47d78bd1e900e3646a0c84",
+      "spine.transcripts.service": "23d4b0aedbada80d195cc0fb9b798fa5dbc8009e28a42a2026f446cb2c25ac57"
+    }
+  }
+}
+Queued lines: 0
+Palace prompts|lines|USD: 0|0|
+Measured USD including queued receipts once: 0
