@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import tempfile
 from collections.abc import Callable
@@ -11,7 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.spend import SpendGateway
-from harness.spine_client import SpendEvent, SpendEventsRequest
+from harness.spine_client import SpendEventsRequest, SpineResponseError
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,8 +33,12 @@ class _MemoryBatch:
     queued_at: datetime
 
 
+class _QueuedRequest(SpendEventsRequest):
+    queued_at: datetime | None = None
+
+
 class SpendReceiptQueue:
-    """Persist immutable estimated batches and replay through A-027 idempotency."""
+    """Persist the original receipts and replay through A-027 idempotency."""
 
     def __init__(
         self,
@@ -49,46 +56,45 @@ class SpendReceiptQueue:
 
         async with self._lock:
             queued_at = self._aware_now()
-            estimated = _estimated_request(request, queued_at=queued_at)
             try:
-                self._write(estimated)
-            except OSError:
-                self._memory.append(_MemoryBatch(estimated, queued_at))
+                self._write(_QueuedRequest(events=request.events, queued_at=queued_at))
+            except (OSError, ValueError, TypeError):
+                self._memory.append(_MemoryBatch(request, queued_at))
                 return False
             return True
 
     async def flush(self, gateway: SpendGateway) -> bool:
-        """Replay oldest-first and retain the first failure plus everything after it."""
+        """Keep unacknowledged batches. An individual refusal cannot starve later turns."""
 
         async with self._lock:
             try:
                 paths = self._paths()
             except OSError:
                 return False
+            clear = True
             for path in paths:
                 try:
-                    request = SpendEventsRequest.model_validate_json(path.read_text("utf-8"))
-                    result = await gateway.record_spend_events(request)
-                    if result.accepted != len(request.events):
-                        return False
-                    path.unlink()
-                except (OSError, ValueError, TypeError):
-                    return False
+                    batch = _read_batch(path)
+                    if await _acknowledged(gateway, batch.request):
+                        path.unlink()
+                    else:
+                        clear = False
+                except (ValueError, TypeError):
+                    logger.warning("Unreadable spend receipt retained at %s", path.name)
+                    clear = False
                 except Exception:
                     return False
 
             retained: list[_MemoryBatch] = []
             for index, batch in enumerate(self._memory):
                 try:
-                    result = await gateway.record_spend_events(batch.request)
-                    if result.accepted != len(batch.request.events):
-                        retained.extend(self._memory[index:])
-                        break
+                    if not await _acknowledged(gateway, batch.request):
+                        retained.append(batch)
                 except Exception:
                     retained.extend(self._memory[index:])
                     break
             self._memory = retained
-            return not self._memory
+            return clear and not self._memory
 
     def snapshot(self) -> AccountingQueueSnapshot:
         """Read a safe local count without mutating or parsing receipt content."""
@@ -99,12 +105,12 @@ class SpendReceiptQueue:
         try:
             for path in self._paths():
                 try:
-                    request = SpendEventsRequest.model_validate_json(path.read_text("utf-8"))
+                    batch = _read_batch(path)
                 except (OSError, ValueError, TypeError):
                     degraded = True
                     continue
-                disk_lines += len(request.events)
-                queued_at = _queued_at(request.events[0])
+                disk_lines += len(batch.request.events)
+                queued_at = batch.queued_at
                 oldest = queued_at if oldest is None else min(oldest, queued_at)
         except OSError:
             degraded = True
@@ -121,13 +127,13 @@ class SpendReceiptQueue:
             return []
         return sorted(self.root.glob("*.json"), key=lambda path: path.name)
 
-    def _write(self, request: SpendEventsRequest) -> None:
+    def _write(self, request: _QueuedRequest) -> None:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self.root, 0o700)
         path = self.root / f"{request.events[0].event_uid}.json"
         encoded = request.model_dump_json()
         if path.exists():
-            if path.read_text("utf-8") != encoded:
+            if _read_batch(path).request.events != request.events:
                 raise OSError("receipt event id collision")
             return
         descriptor, temporary_name = tempfile.mkstemp(prefix=".receipt.", dir=self.root)
@@ -151,30 +157,41 @@ class SpendReceiptQueue:
         return now
 
 
-def _estimated_request(
-    request: SpendEventsRequest,
-    *,
-    queued_at: datetime,
-) -> SpendEventsRequest:
-    events = []
-    for event in request.events:
-        meta = dict(event.meta)
-        meta["receipt_queue"] = {
-            "original_basis": event.basis,
-            "queued_at": queued_at.isoformat(),
-            "reason": "ledger_unavailable",
-        }
-        events.append(event.model_copy(update={"basis": "estimated", "meta": meta}))
-    return SpendEventsRequest(events=events)
+def _read_batch(path: Path) -> _MemoryBatch:
+    stored = _QueuedRequest.model_validate_json(path.read_bytes())
+    events = stored.events
+    queued_at = stored.queued_at
+    if queued_at is None:
+        # Older homes put queue state inside each receipt before persisting it.
+        events = []
+        for event in stored.events:
+            meta = dict(event.meta)
+            marker = meta.get("receipt_queue")
+            if isinstance(marker, dict) and marker.get("reason") == "ledger_unavailable":
+                queued_at = datetime.fromisoformat(marker.get("queued_at", ""))
+                if queued_at.utcoffset() is None or not isinstance(
+                    marker.get("original_basis"), str
+                ):
+                    raise ValueError("Unreadable legacy queue metadata")
+                del meta["receipt_queue"]
+                event = event.model_copy(update={"basis": marker["original_basis"], "meta": meta})
+            events.append(event)
+    return _MemoryBatch(SpendEventsRequest(events=events), queued_at or events[0].ts)
 
 
-def _queued_at(event: SpendEvent) -> datetime:
-    marker = event.meta.get("receipt_queue")
-    if isinstance(marker, dict) and isinstance(marker.get("queued_at"), str):
-        value = datetime.fromisoformat(marker["queued_at"])
-        if value.tzinfo is not None and value.utcoffset() is not None:
-            return value
-    return event.ts
+async def _acknowledged(gateway: SpendGateway, request: SpendEventsRequest) -> bool:
+    try:
+        result = await gateway.record_spend_events(request)
+        if result.accepted == len(request.events):
+            return True
+    except SpineResponseError as exc:
+        if exc.status_code not in {400, 409, 422}:
+            raise
+    logger.warning(
+        "Palace refused spend batch %s. Its receipts remain queued for retry.",
+        request.events[0].event_uid,
+    )
+    return False
 
 
 __all__ = ["AccountingQueueSnapshot", "SpendReceiptQueue"]
