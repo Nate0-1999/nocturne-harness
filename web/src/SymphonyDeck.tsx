@@ -250,7 +250,9 @@ export function SymphonyDeck() {
   const lessonIds = useMemo(() => new Set(stacks.flatMap(stack => stack.evidence.flatMap(entry =>
     Array.isArray(entry.queue_cards) ? entry.queue_cards.map(card => record(card)?.item_uid) : [],
   )).filter((id): id is string => typeof id === 'string')), [stacks])
-  const [pendingLessons, setPendingLessons] = useState<PendingLessons>(null)
+  const lessonSource = JSON.stringify([snapshot.selectedThreadId, ...[...lessonIds].sort()])
+  const [lessonResult, setLessonResult] = useState<{ source: string; value: PendingLessons } | null>(null)
+  const pendingLessons = lessonResult?.source === lessonSource ? lessonResult.value : null
   useEffect(() => {
     if (!lessonIds.size) return
     let active = true
@@ -259,14 +261,14 @@ export function SymphonyDeck() {
       try {
         const result = await events.dispatch({ type: 'queue.load', birthplace: 'symphony' })
         const queue = record(result)?.cards
-        if (active && Array.isArray(queue)) setPendingLessons(queue.map(card => record(card)?.item_uid)
-          .filter((id): id is string => typeof id === 'string'))
-      } catch { if (active) setPendingLessons('unavailable') }
+        if (active && Array.isArray(queue)) setLessonResult({ source: lessonSource,
+          value: queue.map(card => record(card)?.item_uid).filter((id): id is string => typeof id === 'string') })
+      } catch { if (active) setLessonResult({ source: lessonSource, value: 'unavailable' }) }
       if (active) timer = setTimeout(refresh, 5000)
     }
     void refresh()
     return () => { active = false; clearTimeout(timer) }
-  }, [events, lessonIds])
+  }, [events, lessonIds.size, lessonSource])
   const waitingCards = visibleCards.length + boundaries.length
   const totalCards = waitingCards + stacks.length
 
