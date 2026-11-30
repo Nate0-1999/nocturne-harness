@@ -157,3 +157,15 @@ test('a listed thread takes its mark from the catalog unless it is the one open'
     'mid · high thinking')
   assert.equal(threadModelMark(browser, {}, null), 'Choosing model')
 })
+
+/** A-095, SD-130: a project imported before T3 verifies the account still has a readable model. */
+test('imported subscription matches only its own available model after discovery', async () => {
+  const { modelLabel, offeredSubscription } = await import('../src/modelBrowser.ts')
+  const offline = 'subscription:claudeAgent/fixture'
+  assert.equal(modelLabel(offline), 'Claude Code · fixture')
+  const bound = 'subscription:claudeAgent/' + 'a'.repeat(64) + '/fixture'
+  const other = bound.replace('a'.repeat(64), 'b'.repeat(64))
+  assert.equal(offeredSubscription(offline, [{ model: bound }]), bound)
+  assert.equal(offeredSubscription(other, [{ model: bound }]), other)
+  assert.equal(offeredSubscription(offline, []), offline)
+})

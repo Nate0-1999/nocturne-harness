@@ -7,7 +7,7 @@ import { formatHumanCount } from './humanNumbers'
 import { failureMessage, serverMessage } from './requestFailure'
 import { attachModelPinHold } from './modelPinHold'
 import {
-  browseOrder, currentEffort, currentStrategy, followSubscriptionCheck, formatPrice, modelLabel, modelMark, modelSummary, parseBrowser,
+  browseOrder, currentEffort, currentStrategy, followSubscriptionCheck, formatPrice, modelLabel, modelMark, modelSummary, offeredSubscription, parseBrowser,
   policyInForce, policyName, shortName, strategyMeaning, strategyName, subscriptionGroups, subscriptionState, takesParameter, type Configuration, type ModelBrowser, type SortKey,
 } from './modelBrowser'
 
@@ -114,7 +114,7 @@ export function ModelSwitch({ browser, threadId, model, busy, onOpenDevice }: {
   const root = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLButtonElement>(null)
   const listed = fresh ?? browser
-  const inUse = model ?? listed?.current?.model ?? null
+  const inUse = offeredSubscription(model ?? listed?.current?.model ?? null, listed?.models)
   const choices = [...new Set([...(inUse?.startsWith('subscription:') ? [inUse] : []), ...(listed?.pins ?? [])])]
 
   useEffect(() => {
@@ -339,7 +339,7 @@ export function ModelDevice() {
     [live?.descriptors, view?.descriptors],
   )
   const effort = descriptors.find((item) => item.id === 'model.effort')
-  const resolved = view?.resolved_model ?? null
+  const resolved = offeredSubscription(view?.resolved_model ?? null, browser?.models)
   const inUse = browser?.models.find((item) => item.model === resolved)
   const subscription = resolved?.startsWith('subscription:') === true
   const StrategyRail = subscription ? 'details' : 'section'

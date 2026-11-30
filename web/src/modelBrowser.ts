@@ -163,10 +163,19 @@ export function modelLabel(model: string | null, subscriptionTool?: string): str
     return `${name} · ${model}`
   }
   if (model?.startsWith('subscription:')) {
-    const [tool, , ...slug] = model.slice('subscription:'.length).split('/')
-    if (slug.length > 0) return modelLabel(slug.join('/'), tool)
+    const [tool, accountOrSlug, ...slug] = model.slice('subscription:'.length).split('/')
+    if (accountOrSlug) return modelLabel(slug.length ? slug.join('/') : accountOrSlug, tool)
   }
   return model === null ? '—' : model.slice(model.indexOf(':') + 1)
+}
+
+/** Resolve a pre-discovery import for display using the same tool and full model slug. */
+export function offeredSubscription(model: string | null, offers: ListedModel[] = []): string | null {
+  if (!model?.startsWith('subscription:') || offers.some(offer => offer.model === model)) return model
+  return offers.find(offer => {
+    const [tool, account, ...slug] = offer.model.split('/')
+    return account && slug.length && model === [tool, ...slug].join('/')
+  })?.model ?? model
 }
 
 /** FL-206: Spend names the strategy in force only beside the matching conversation model. */

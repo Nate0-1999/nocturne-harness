@@ -24,11 +24,13 @@ export function T3Module() {
   const at = useRef<string | null>(null)
   const seen = useRef<string | null>(null)
   const [imported, setImported] = useState<string | null>(null)
-  const openingImport = useRef<string | null>(null)
+  const openingImport = useRef<{ target: string, previous: string | null } | null>(null)
   useEffect(() => {
-    if (imported && openingImport.current !== imported && catalog.some(row => row.thread_id === imported)) {
-      openingImport.current = imported
+    if (imported && openingImport.current?.target !== imported && catalog.some(row => row.thread_id === imported)) {
+      openingImport.current = { target: imported, previous: seen.current ?? at.current }
+      at.current = null
       void api.events.dispatch({ type: 'thread.select', thread_id: imported })
+      setAttempt(value => value + 1)
     }
   }, [imported, catalog])
   const phase = screen === null ? 'starting' : 'url' in screen ? 'shown' : 'stopped'
@@ -49,7 +51,7 @@ export function T3Module() {
         // A shown T3 that cannot open this thread yet stays where it is.
         if (!current) return
         if (phase === 'shown' && 'line' in next) {
-          if (openingImport.current === open) {
+          if (openingImport.current?.target === open) {
             openingImport.current = null
             setImported(null)
           }
@@ -69,16 +71,18 @@ export function T3Module() {
         .then(({ running, thread }) => {
           if (!running) {
             at.current = seen.current = null
+            openingImport.current = null
+            setImported(null)
             setScreen({ line: 'T3 stopped.' })
-          } else if (openingImport.current && openingImport.current === getRackSnapshot().selectedThreadId) {
-            // The old iframe can still report its thread while the imported address loads.
-            if (thread === openingImport.current) {
-              seen.current = thread
+          } else if (thread && getRackSnapshot().catalog.some((entry) => entry.thread_id === thread)) {
+            const opening = openingImport.current
+            if (opening && opening.target === getRackSnapshot().selectedThreadId &&
+              thread !== opening.target && thread === opening.previous) return
+            if (opening) {
               openingImport.current = null
               setImported(null)
             }
-          } else if (thread && thread !== seen.current &&
-            getRackSnapshot().catalog.some((entry) => entry.thread_id === thread)) {
+            if (thread === seen.current) return
             // A thread opened in T3 becomes the Stage's open thread, once the thread list has it.
             seen.current = thread
             if (thread !== at.current) {
@@ -125,6 +129,14 @@ export function T3Module() {
         data-testid="t3-module-frame"
         title="T3"
         src={screen.url}
+        onLoad={() => {
+          const opening = openingImport.current
+          if (opening && at.current === opening.target) {
+            seen.current = opening.target
+            openingImport.current = null
+            setImported(null)
+          }
+        }}
         sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
         allow="clipboard-read; clipboard-write; microphone"
       />

@@ -635,9 +635,13 @@ function applyEvent(thread: ThreadState, event: DecodedServerEvent): ThreadState
             ? { ...thread, lastError: null } : thread
         }
         const lastError = keepMemoryNotice(thread.lastError, errorFromPayload(event.payload))
+        const refused = event.payload !== null && typeof event.payload === 'object' &&
+          !Array.isArray(event.payload) && event.payload.code === 'model_unavailable'
+          ? event.payload.prompt_id : null
         return {
           ...thread,
           lastError,
+          outboundPrompts: refused ? thread.outboundPrompts.filter(p => p.prompt_id !== refused) : thread.outboundPrompts,
           projectConflictAwaitingSnapshot: isProjectContextConflict(lastError),
         }
       }
