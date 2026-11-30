@@ -14,6 +14,7 @@ from harness.model_policy import ThreadModelResolution
 from harness.run_loop import RunLoop
 from harness.run_protocol import TurnOutcome
 from harness.shell_fence import fence_status
+from harness.spine_client import SpineClientError
 from harness.toolset_runtime import LazyStandardToolset
 
 
@@ -37,7 +38,8 @@ async def test_palace_trigger_reads_principal_graph_without_id_filter():
 
 
 @pytest.mark.asyncio
-async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path):
+@pytest.mark.parametrize("outage", [None, "retry", "restart"])
+async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path, outage):
     """SPEC C.7 / M3SJ: typed deltas must not silently disconnect the completion observer."""
 
     class Runner:
@@ -47,9 +49,25 @@ async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path):
             return TurnOutcome(StopReason.END_TURN, (), assistant_text="Done.")
 
     class Palace:
+        unavailable = bool(outage)
         finished = []
 
+        async def jobs(self, machine_id):
+            return {
+                "jobs": [],
+                "runs": [
+                    {
+                        **run,
+                        "job_id": "job",
+                        "state": "running" if not self.finished else "completed",
+                        "definition": recipe.model_dump(mode="json"),
+                    }
+                ],
+            }
+
         async def job_write(self, method, path, body):
+            if self.unavailable:
+                raise SpineClientError("Palace unreachable")
             self.finished.append(body)
 
     thread_id, model = str(uuid4()), "openrouter:openai/gpt-4.1"
@@ -66,13 +84,16 @@ async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path):
         machine_id="test",
     )
     palace = Palace()
-    scheduler = JobScheduler(
+    options = dict(
         spine=palace,
-        settings=SimpleNamespace(machine_id="test", chat_model=model, model_context_tokens=1000),
+        settings=SimpleNamespace(
+            machine_id="test", chat_model=model, model_context_tokens=1000, nocturne_home=tmp_path
+        ),
         loop=loop,
         definitions={},
         toolset_for=lambda _: tools,
     )
+    scheduler = JobScheduler(**options)
     recipe = WorkflowDefinition(
         name="Check",
         prompt="Check",
@@ -82,14 +103,22 @@ async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path):
         memory_scope="none",
         exit_condition="true",
     )
+    run = {"run_id": generate_ulid(), "thread_id": thread_id, "job_id": "job"}
     try:
         await asyncio.wait_for(
-            scheduler._execute(
-                {"run_id": generate_ulid(), "thread_id": thread_id},
-                recipe,
-            ),
+            scheduler._execute(run, recipe),
             timeout=10,
         )
+        if outage:
+            if outage == "restart":
+                scheduler = JobScheduler(**options)
+            waiting = await scheduler.snapshot()
+            assert "waiting" in str(waiting).lower()
+            palace.unavailable = False
+            scheduler.start()
+            async with asyncio.timeout(7):
+                while not palace.finished:
+                    await asyncio.sleep(0.02)
         has_fence, _ = fence_status()
         assert palace.finished == [
             {
@@ -104,6 +133,7 @@ async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path):
             }
         ]
     finally:
+        await scheduler.stop()
         await loop.close()
         await tools.close()
 
@@ -148,7 +178,9 @@ async def test_a_failed_run_says_why(tmp_path):
     )
     try:
         await asyncio.wait_for(
-            scheduler._execute({"run_id": generate_ulid(), "thread_id": thread_id}, recipe),
+            scheduler._execute(
+                {"run_id": generate_ulid(), "thread_id": thread_id, "job_id": "job"}, recipe
+            ),
             timeout=10,
         )
         assert palace.finished == [
@@ -172,3 +204,71 @@ def test_the_jobs_help_example_is_a_valid_recipe(capsys):
         cli.main(["jobs", "--help"])
     example = capsys.readouterr().out.split("example:\n", 1)[1]
     WorkflowDefinition.model_validate(json.loads(example))
+
+
+@pytest.mark.asyncio
+async def test_moved_folder_names_the_failed_job_and_another_job_still_starts(tmp_path):
+    """A-069: a filesystem change must not starve an unrelated due workflow."""
+    from datetime import UTC, datetime
+
+    recipe = WorkflowDefinition(
+        name="Invoice inbox",
+        prompt="Check",
+        folder=str(tmp_path / "moved"),
+        model_policy="elbow",
+        budget_usd="0.01",
+        exit_condition="true",
+        trigger="file",
+        trigger_path="invoice",
+    )
+    healthy = recipe.model_copy(
+        update={
+            "name": "Calendar",
+            "folder": str(tmp_path),
+            "trigger": None,
+            "trigger_path": None,
+            "cron": "* * * * *",
+        }
+    )
+    jobs = [
+        {
+            "job_id": generate_ulid(),
+            "revision": 1,
+            "definition": d.model_dump(mode="json"),
+            "enabled": True,
+            "next_run_at": None if d.trigger else datetime.now(UTC).isoformat(),
+            "trigger_cursor": None,
+        }
+        for d in (recipe, healthy)
+    ]
+    started = asyncio.Event()
+
+    class Palace:
+        async def jobs(self, machine_id):
+            return {"jobs": [dict(job) for job in jobs], "runs": []}
+
+        async def job_write(self, method, path, body):
+            assert path == f"v1/jobs/{jobs[1]['job_id']}/runs"
+            return {**body, "job_id": jobs[1]["job_id"]}
+
+    async def record_start(run, definition):
+        assert definition.name == "Calendar"
+        started.set()
+
+    scheduler = JobScheduler(
+        spine=Palace(),
+        settings=SimpleNamespace(machine_id="test", nocturne_home=tmp_path),
+        loop=None,
+        definitions={},
+        toolset_for=None,
+    )
+    scheduler._execute = record_start
+    scheduler.start()
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        snapshot = await scheduler.snapshot()
+        broken = snapshot["jobs"][0]
+        assert broken["definition"]["name"] == "Invoice inbox"
+        assert "folder" in broken["check_error"].lower()
+    finally:
+        await scheduler.stop()

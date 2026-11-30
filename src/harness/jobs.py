@@ -16,7 +16,7 @@ from spine.jobs import WorkflowDefinition
 from harness.bundle import SealedTools, bundle_definition, bundle_record
 from harness.envelope import MessageType, generate_ulid
 from harness.model_policy import ModelPolicyResolver, parse_model_policy
-from harness.onboarding import OnboardingError
+from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_home
 from harness.spend_walls import workflow_budget
 from harness.spine_client import MemoryGraphQuery, SpineClientError
 
@@ -73,6 +73,10 @@ class JobScheduler:
         self.definitions, self.toolset_for = definitions, toolset_for
         self.tasks: dict[str, asyncio.Task] = {}
         self.active: dict[str, dict] = {}
+        home = getattr(settings, "nocturne_home", None) or nocturne_home()
+        scope = [getattr(settings, key, "") for key in ("spine_url", "principal_id", "machine_id")]
+        self.results = home / "job-results" / hashlib.sha256(json.dumps(scope).encode()).hexdigest()
+        self.check_errors: dict[str, str] = {}
         self.error: str | None = None
         self._task: asyncio.Task | None = None
 
@@ -88,17 +92,39 @@ class JobScheduler:
         await asyncio.gather(*self.tasks.values(), return_exceptions=True)
 
     async def snapshot(self):
-        snapshot = await self.spine.jobs(self.settings.machine_id)
+        try:
+            snapshot = await self.spine.jobs(self.settings.machine_id)
+        except SpineClientError:
+            pending = self._pending()
+            if not pending:
+                raise
+            return {
+                "jobs": [],
+                "runs": [],
+                "pending_results": list(pending.values()),
+                "palace_unavailable": True,
+                "scheduler_error": None,
+            }
+        pending = self._pending()
+        for job in snapshot["jobs"]:
+            job["check_error"] = self.check_errors.get(job["job_id"])
         for run in snapshot["runs"]:
-            if run["run_id"] in self.active:
+            if result := pending.get(run["run_id"]):
+                run.update(state="awaiting acknowledgement", verdict=result["verdict"])
+            elif run["run_id"] in self.active:
                 run.update(self.active[run["run_id"]])
         snapshot["scheduler_error"] = self.error
         return snapshot
 
+    def _pending(self):
+        return {path.stem: json.loads(path.read_text()) for path in self.results.glob("*.json")}
+
     async def cursor(self, definition):
         if definition.trigger == "file":
             path = Path(definition.trigger_path).expanduser()
-            root = Path(definition.folder).resolve(strict=True)
+            root = Path(definition.folder).resolve()
+            if not root.is_dir():
+                raise ValueError("Workflow folder is missing. Restore it to resume checks.")
             path = (path if path.is_absolute() else root / path).resolve()
             if not path.is_relative_to(root):
                 raise ValueError("The watched file must be inside the workflow folder.")
@@ -159,6 +185,8 @@ class JobScheduler:
         )
 
     async def launch(self, job, *, manual=False, cursor=None):
+        if manual and any(r["job_id"] == job["job_id"] for r in self._pending().values()):
+            raise SpineClientError("The last run finished. Waiting for the Palace to confirm.")
         definition = WorkflowDefinition.model_validate(job["definition"])
         run_id, thread_id = generate_ulid(), str(uuid4())
         scheduled = job.get("next_run_at")
@@ -189,12 +217,20 @@ class JobScheduler:
         while True:
             try:
                 snapshot = await self.spine.jobs(self.settings.machine_id)
+                pending = self._pending()
+                for run_id, result in pending.items():
+                    if run_id not in self.tasks:
+                        await self._deliver(run_id, result)
                 if not recovered:
                     for run in snapshot["runs"]:
                         self.definitions[run["thread_id"]] = WorkflowDefinition.model_validate(
                             run["definition"]
                         )
-                        if run["state"] == "running" and run["run_id"] not in self.tasks:
+                        if (
+                            run["state"] == "running"
+                            and run["run_id"] not in self.tasks
+                            and run["run_id"] not in pending
+                        ):
                             await self._finish(
                                 run["run_id"],
                                 "interrupted",
@@ -203,23 +239,44 @@ class JobScheduler:
                             )
                     recovered = True
                 running = {run["job_id"] for run in snapshot["runs"] if run["state"] == "running"}
+                errors = {}
                 for job in snapshot["jobs"]:
                     if not job["enabled"] or job["job_id"] in running:
                         continue
-                    definition = WorkflowDefinition.model_validate(job["definition"])
-                    cursor = await self.cursor(definition)
-                    due = job["next_run_at"] and datetime.fromisoformat(
-                        job["next_run_at"]
-                    ) <= datetime.now(UTC)
-                    changed = cursor is not None and cursor != job["trigger_cursor"]
-                    if definition.trigger == "queue":
-                        changed = cursor > (job["trigger_cursor"] or "")
-                    if due or changed:
-                        await self.launch(job, cursor=cursor)
+                    try:
+                        await self._check(job)
+                    except ValueError as exc:
+                        errors[job["job_id"]] = str(exc)
+                    except SpineClientError:
+                        errors[job["job_id"]] = (
+                            "The Palace could not check or start this workflow. Retrying."
+                        )
+                    except (OSError, RuntimeError):
+                        errors[job["job_id"]] = (
+                            "Cannot read the trigger. Check the watched path and permissions."
+                        )
+                self.check_errors = errors
                 self.error = None
             except (SpineClientError, OSError, ValueError) as exc:
                 self.error = f"Jobs unavailable: {exc}"
             await asyncio.sleep(5)
+
+    async def _check(self, job):
+        definition = WorkflowDefinition.model_validate(job["definition"])
+        cursor = await self.cursor(definition)
+        due = job["next_run_at"] and datetime.fromisoformat(job["next_run_at"]) <= datetime.now(UTC)
+        changed = cursor is not None and cursor != job["trigger_cursor"]
+        if definition.trigger == "queue":
+            changed = cursor > (job["trigger_cursor"] or "")
+        if due or changed:
+            await self.launch(job, cursor=cursor)
+
+    async def _deliver(self, run_id, result):
+        try:
+            await self._finish(run_id, result["state"], result["verdict"])
+        except SpineClientError:
+            return
+        (self.results / f"{run_id}.json").unlink(missing_ok=True)
 
     async def _finish(self, run_id, state, verdict):
         await self.spine.job_write(
@@ -293,17 +350,23 @@ class JobScheduler:
         except Exception as exc:
             verdict = f"Workflow failed: {exc}"
         finally:
+            result = {
+                "job_id": run["job_id"],
+                "name": definition.name,
+                "state": state,
+                "verdict": verdict,
+            }
             if crossings is not None:
                 crossings.thread.difference_update(definition.allow)
                 crossings.tools = None
             if sealed is not None:
                 sealed.close()
-            await self.loop.detach(observe)
-            self.active.pop(run_id, None)
             try:
-                await self._finish(run_id, state, verdict)
-            except SpineClientError as exc:
-                self.error = f"Run result awaiting recovery: {exc}"
+                _atomic_write_config(self.results / f"{run_id}.json", json.dumps(result))
+            finally:
+                self.active.pop(run_id, None)
+                await self.loop.detach(observe)
+                await self._deliver(run_id, result)
 
     def mount(self, app: FastAPI):
         from harness.targets import mount_targets
