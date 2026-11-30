@@ -86,7 +86,7 @@ def owner_devices(status):
         and not p.get("Expired")
         and not p.get("Tags")
         and p.get("TailscaleIPs")
-        and _DNS.fullmatch((p.get("DNSName") or "").rstrip("."))
+        and _DNS.fullmatch((p.get("DNSName") or "").rstrip(".").lower())
     ]
 
 
@@ -101,23 +101,29 @@ async def open_https(authority):
 
 async def check_private_https(front, dial):
     # The named certificate and a fresh challenge confirm the private route to this front.
-    front.startup_check = secrets.token_hex(16)
     try:
         async with asyncio.timeout(90):
-            reader, writer = await dial(front.authority)
-            try:
-                probe = (
-                    f"GET / HTTP/1.1\r\nHost: {front.authority}\r\n"
-                    f"X-Nocturne-Phone-Check: {front.startup_check}\r\nConnection: close\r\n\r\n"
-                )
-                writer.write(probe.encode("ascii"))
-                await writer.drain()
-                status = (await reader.readline()).split()
-                if status[1:2] == [b"403"] and front.startup_check is None:
-                    return
-            finally:
-                writer.close()
-    except (OSError, TimeoutError):
+            while True:
+                front.startup_check = secrets.token_hex(16)
+                try:
+                    reader, writer = await dial(front.authority)
+                    try:
+                        probe = (
+                            f"GET / HTTP/1.1\r\nHost: {front.authority}\r\n"
+                            f"X-Nocturne-Phone-Check: {front.startup_check}\r\n"
+                            "Connection: close\r\n\r\n"
+                        )
+                        writer.write(probe.encode("ascii"))
+                        await writer.drain()
+                        status = (await reader.readline()).split()
+                        if status[1:2] == [b"403"] and front.startup_check is None:
+                            return
+                    finally:
+                        writer.close()
+                except OSError:
+                    pass
+                await asyncio.sleep(0.25)
+    except TimeoutError:
         pass
     raise OnboardingError(
         "Nocturne could not verify private HTTPS from the Tailscale Mac app. "
@@ -125,18 +131,41 @@ async def check_private_https(front, dial):
     )
 
 
+def _field(record, *keys):
+    for key in keys:
+        if record is None:
+            return None
+        if not isinstance(record, dict):
+            raise OnboardingError("Tailscale returned an unreadable Serve configuration.")
+        record = record.get(key)
+    return record
+
+
+async def _serve_consent(stream, inform):
+    message = None
+    async for line in stream:
+        link = re.search(
+            rb"(?:^|\s)(https://login\.tailscale\.com/[A-Za-z0-9./_?=%&+~-]+)(?=\s|$)", line
+        )
+        if link:
+            message = "Open this Tailscale consent page on the Mac: " + link[1].decode(
+                "ascii", "replace"
+            )
+            if inform:
+                inform(message)
+    return message
+
+
 @contextlib.asynccontextmanager
-async def private_mapping(daemon_port, dial):
+async def private_mapping(daemon_port, dial, inform=None):
     tailnet = Tailnet()
     status = await asyncio.to_thread(tailnet.status)
-    authority = (status.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
-    if not _DNS.fullmatch(authority) or authority not in (status.get("CertDomains") or []):
+    authority = (_field(status, "Self", "DNSName") or "").rstrip(".").lower()
+    if not _DNS.fullmatch(authority):
         raise OnboardingError("In Tailscale DNS settings, enable MagicDNS and HTTPS certificates.")
     configs = await asyncio.to_thread(tailnet.read, "serve", "status")
     for cfg in [configs, *(configs.get("Foreground") or {}).values()]:
-        if "443" in (cfg.get("TCP") or {}) or (cfg.get("AllowFunnel") or {}).get(
-            authority + ":443"
-        ):
+        if "443" in (_field(cfg, "TCP") or {}) or _field(cfg, "AllowFunnel", authority + ":443"):
             raise OnboardingError(
                 "Tailscale port 443 is already in use. Free it on this Mac first."
             )
@@ -158,6 +187,17 @@ async def private_mapping(daemon_port, dial):
         server.capture_signals = contextlib.nullcontext  # The outer daemon owns OS signals.
         serving = asyncio.create_task(server.serve(sockets=[listener]))
         child = None
+        consent = None
+        waiting = asyncio.Event()
+
+        def report_consent(message):
+            waiting.set()
+            if inform:
+                inform(message)
+
+        remedy = (
+            "Tailscale could not open private HTTPS. Check Serve permission and access on this Mac."
+        )
         try:
             child = await asyncio.create_subprocess_exec(
                 sys.executable,
@@ -166,56 +206,72 @@ async def private_mapping(daemon_port, dial):
                 tailnet.cli,
                 backend,
                 stdin=asyncio.subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
             )
+            consent = asyncio.create_task(_serve_consent(child.stdout, report_consent))
             # Read the configuration. CLI announcements vary between releases.
-            async with asyncio.timeout(12):
+            async with asyncio.timeout(12) as startup:
                 while child.returncode is None:
+                    if waiting.is_set():
+                        startup.reschedule(
+                            None
+                        )  # Keep the pending Serve session alive for the owner.
                     cfg = await asyncio.to_thread(tailnet.read, "serve", "status")
                     owned = [
                         c
                         for c in (cfg.get("Foreground") or {}).values()
-                        if (c.get("Web") or {})
-                        .get(authority + ":443", {})
-                        .get("Handlers", {})
-                        .get("/", {})
-                        .get("Proxy")
-                        == backend
-                        and c.get("TCP", {}).get("443", {}).get("HTTPS")
+                        if _field(c, "Web", authority + ":443", "Handlers", "/", "Proxy") == backend
+                        and _field(c, "TCP", "443", "HTTPS")
                     ]
                     if len(owned) == 1:
                         break
                     await asyncio.sleep(0.1)
                 else:
-                    raise OnboardingError(
-                        "Tailscale could not open private HTTPS. Check its DNS settings."
-                    )
+                    raise OnboardingError(await consent or remedy)
             if any(
-                (c.get("AllowFunnel") or {}).get(authority + ":443")
+                _field(c, "AllowFunnel", authority + ":443")
                 for c in [cfg, *(cfg.get("Foreground") or {}).values()]
             ):
                 raise OnboardingError("Tailscale did not confirm a private HTTPS address.")
+            if authority not in {
+                name.lower().rstrip(".") for name in status.get("CertDomains") or []
+            }:
+                refreshed = await asyncio.to_thread(tailnet.status)
+                if authority not in {
+                    name.lower().rstrip(".") for name in refreshed.get("CertDomains") or []
+                }:
+                    raise OnboardingError("In Tailscale DNS settings, enable HTTPS certificates.")
             await check_private_https(front, dial)
             yield front, tailnet, child
         except TimeoutError:
-            raise OnboardingError(
-                "Tailscale could not open HTTPS. Check its DNS settings."
-            ) from None
+            raise OnboardingError(remedy) from None
         finally:
             front.revoke()
             if child:
                 child.stdin.close()
                 await child.wait()
+            if consent:
+                consent.cancel()
+                await asyncio.gather(consent, return_exceptions=True)
             server.should_exit = True
             await serving
 
 
 def _read(path):
     try:
-        return json.loads(path.read_text())
-    except FileNotFoundError:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
         return None
+    if (
+        isinstance(state, list)
+        and len(state) == 3
+        and isinstance(state[0], str)
+        and (state[1] is None or isinstance(state[1], bool))
+        and isinstance(state[2], str)
+    ):
+        return state
+    return None
 
 
 def _save(path, value):
@@ -227,9 +283,18 @@ def _read_choice(path):
         choice = json.loads(path.read_text())
     except FileNotFoundError:
         return None
-    except ValueError:
+    except (OSError, ValueError):
         return _DAMAGED
-    if not isinstance(choice, dict) or not choice.get("revision"):
+    if (
+        not isinstance(choice, dict)
+        or not isinstance(choice.get("revision"), str)
+        or not choice["revision"]
+    ):
+        return _DAMAGED
+    if any(
+        choice.get(key) is not None and not isinstance(choice[key], str)
+        for key in ("id", "name", "address")
+    ):
         return _DAMAGED
     if choice.get("id") and not choice.get("name"):
         return _DAMAGED
@@ -269,9 +334,16 @@ class PhoneService:
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
-            self.clear()
-            os.close(self.lock)
-            self.task = self.lock = None
+            self.release()
+            self.task = None
+
+    def release(self):
+        if self.lock is not None:
+            try:
+                self.clear()
+            finally:
+                os.close(self.lock)
+                self.lock = None
 
     async def watch(self):
         session = previous = None
@@ -294,13 +366,17 @@ class PhoneService:
             if session:
                 session.cancel()
                 await asyncio.gather(session, return_exceptions=True)
+            self.release()
 
     async def run(self, choice):
+        def inform(message):
+            _save(self.state, [choice["revision"], False, message])
+
         while True:
             if not self.state.exists():
                 _save(self.state, [choice["revision"], None, "Starting private HTTPS."])
             try:
-                async with private_mapping(self.port, self.dial) as (front, tailnet, child):
+                async with private_mapping(self.port, self.dial, inform) as (front, tailnet, child):
                     await self.admit(choice, front, tailnet, child)
             except (OnboardingError, OSError, ValueError, subprocess.SubprocessError) as exc:
                 self.clear()
@@ -331,7 +407,8 @@ class PhoneService:
                     return
                 if expiry:
                     expiry.cancel()
-                if received - sampled > _REPLY_WINDOW:
+                late = received - sampled > _REPLY_WINDOW
+                if late:
                     addresses = set()
                 if addresses != front.addresses:
                     expire()
@@ -357,7 +434,13 @@ class PhoneService:
                     )
                 else:
                     message = f"On. No phone approved. Address: {address}"
-                state = [choice["revision"], bool(addresses) or not device, message]
+                if late:
+                    message = "Private entry closed while waiting for a fresh device status."
+                state = [
+                    choice["revision"],
+                    None if late else bool(addresses) or not device,
+                    message,
+                ]
                 if _read(self.state) != state:
                     _save(self.state, state)
                 await asyncio.sleep(max(0, next_poll - time.monotonic()))
@@ -392,7 +475,9 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
             print(_REPAIR, file=stdout)
             return
         choice = None
-    if action == "status" or (action == "on" and choice and choice.get("id")):
+    approved = choice and choice.get("id")
+    live = running and (home / "private-device-proof.sha256").is_file()
+    if action == "status" or (action == "on" and approved and live):
         state = _read(state_path)
         if not choice:
             message = "Phone link off."
@@ -418,7 +503,13 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
             message += " To change phones, run nocturne phone revoke, then nocturne phone on."
         print(message, file=stdout)
         return
-    if action == "on":
+    if action == "on" and approved:
+        if not running:
+            raise OnboardingError("Start Nocturne on the Mac first.")
+        state = _read(state_path)
+        if state and state[0] == choice["revision"] and "https://login.tailscale.com/" in state[2]:
+            raise OnboardingError(state[2])
+    elif action == "on":
         if not running:
             raise OnboardingError("Start Nocturne on the Mac first.")
         status = Tailnet().status()
@@ -433,7 +524,7 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
             raise OnboardingError("No phone approved.")
         peer = devices[int(answer) - 1]
         choice = {"id": peer["ID"], "name": peer["DNSName"].rstrip(".")}
-        authority = (status.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
+        authority = (_field(status, "Self", "DNSName") or "").rstrip(".").lower()
         if _DNS.fullmatch(authority):
             choice["address"] = "https://" + authority
     elif action == "revoke" and choice:
@@ -441,7 +532,12 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
     else:
         choice = None
     if choice is None:
-        choice_path.unlink(missing_ok=True)
+        try:
+            choice_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise OnboardingError(
+                "Move the damaged phone-device.json aside, then run nocturne phone off."
+            ) from exc
     else:
         choice["revision"] = secrets.token_hex(8)
         _save(choice_path, choice)
@@ -451,7 +547,7 @@ def phone_nocturne(config, stdout, action="status", stdin=None):
         for name in ("private-origin", "private-device-proof.sha256", "phone-state.json"):
             (home / name).unlink(missing_ok=True)
     else:
-        deadline = time.monotonic() + 110
+        deadline = time.monotonic() + 125
         while _running(home) and time.monotonic() < deadline:
             if _read_choice(choice_path) != choice:
                 raise OnboardingError("Another phone command changed the switch.")

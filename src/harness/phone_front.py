@@ -181,6 +181,8 @@ class PhoneFront:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
             with contextlib.suppress(WebSocketDisconnect, RuntimeError):
-                await socket.close(
-                    upstream.close_code if upstream.close_code in (1000, 1008) else 1001
-                )
+                code = upstream.close_code
+                if code in (1000, 1008, 1013):
+                    await socket.close(code, upstream.close_reason or "")
+                else:
+                    await socket.close(1001)
