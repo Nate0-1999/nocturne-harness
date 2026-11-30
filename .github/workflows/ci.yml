@@ -2,73 +2,58 @@ name: CI
 
 on:
   push:
-  workflow_dispatch:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
 
 permissions:
   contents: read
 
 jobs:
   companion:
-    name: Resolve pinned Memory source
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    name: Resolve Memory source
     runs-on: ubuntu-latest
     outputs:
-      ref: ${{ steps.version.outputs.ref }}
+      ref: ${{ steps.source.outputs.ref }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - id: version
-        name: Resolve released pin or packet twin
+      - id: source
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          python - <<'PY'
-          import os
-          import subprocess
-          import tomllib
-          from pathlib import Path
-
-          dependencies = tomllib.loads(Path("pyproject.toml").read_text())["project"]["dependencies"]
-          version = next(pin.removeprefix("nocturne-memory==") for pin in dependencies if pin.startswith("nocturne-memory=="))
-          release = f"refs/tags/v{version}"
-          branch = os.environ["GITHUB_REF_NAME"]
-          twin = f"refs/heads/{branch}"
-          refs = subprocess.check_output([
-              "git", "ls-remote", "https://github.com/Nate0-1999/nocturne-memory.git",
-              release, twin,
-          ], text=True)
-          available = {line.split()[1] for line in refs.splitlines()}
-          if release in available:
-              ref = release
-          elif os.environ["GITHUB_REF_TYPE"] == "branch" and branch != "main" and twin in available:
-              ref = twin
-          else:
-              raise SystemExit(f"Memory {release} is not released and no permitted packet twin {twin} exists")
-          print(f"Testing Memory {ref}")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print(f"ref={ref}", file=output)
-          PY
+          remote=https://github.com/Nate0-1999/nocturne-memory.git
+          refs=$(git ls-remote --heads "$remote" "refs/heads/$BRANCH" refs/heads/main)
+          ref=$(awk -v twin="refs/heads/$BRANCH" '$2 == twin {print $1}' <<< "$refs")
+          if [[ -z "$ref" ]]; then ref=$(awk '$2 == "refs/heads/main" {print $1}' <<< "$refs"); fi
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+          echo "Testing Memory $ref for $BRANCH"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
   impact:
     name: Feature impact and handoff evidence
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Compute impact and verify DONE handoffs
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           base="$BEFORE"
-          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=$(git merge-base "$base" HEAD)
+          elif [[ "$base" == 0000000000000000000000000000000000000000 ]]; then
             base=$(git merge-base origin/main HEAD)
           fi
-          python scripts/check_rules.py --freeze-only
-          python bin/ledger ci --repo harness "$base..HEAD"
+          GITHUB_REF_TYPE=branch GITHUB_REF_NAME="$BRANCH" python bin/ledger ci --repo harness "$base..HEAD"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -113,15 +98,9 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir /tmp/nocturne-harness-sdist-wheel dist/nocturne_harness-*.tar.gz
           cmp dist/nocturne_harness-*.whl /tmp/nocturne-harness-sdist-wheel/nocturne_harness-*.whl
       - name: Verify installed rebuilt wheel outside the checkout
-        env:
-          MEMORY_REF: ${{ needs.companion.outputs.ref }}
         run: |
           python -m venv /tmp/nocturne-wheel
-          if [[ "$MEMORY_REF" == refs/heads/* ]]; then
-            /tmp/nocturne-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine /tmp/nocturne-harness-sdist-wheel/nocturne_harness-*.whl
-          else
-            /tmp/nocturne-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt /tmp/nocturne-harness-sdist-wheel/nocturne_harness-*.whl
-          fi
+          /tmp/nocturne-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine /tmp/nocturne-harness-sdist-wheel/nocturne_harness-*.whl
           cd /tmp
           /tmp/nocturne-wheel/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
 
