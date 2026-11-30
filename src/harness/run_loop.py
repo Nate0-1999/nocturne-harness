@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -145,6 +146,10 @@ class _ThreadState:
 
 class ThreadWorkspaceMoved(ValueError):
     """F135 (M3EX-14): the thread's folder vanished and was not found beside it."""
+
+
+class PromptIdConflict(ValueError):
+    """The incoming message ID is already reserved for a run."""
 
 
 class ProjectBindingConflict(RuntimeError):
@@ -728,7 +733,7 @@ class RunLoop:
         )
         async with self._lock:
             self._require_open()
-            known = self._prompt_run_locked(thread_id, prompt_id)
+            known, interrupted = self._prior_prompt_locked(thread_id, turn)
             if known is not None:
                 # INCIDENT F193: the page re-sends a prompt a dropped connection may have
                 # lost; one the daemon already holds runs once.
@@ -766,6 +771,15 @@ class RunLoop:
             if self._transcript_journal is not None:
                 if image is not None:
                     self._capture_image_attachment(thread_id, prompt_id, image)
+                if interrupted is not None:
+                    messages = self._threads[thread_id].messages
+                    old = messages[interrupted]
+                    successor = (
+                        messages[interrupted + 1] if interrupted + 1 < len(messages) else None
+                    )
+                    self._withdraw_capture_locked(
+                        thread_id, old["run_id"], prompt_id, old.get("parentId"), successor
+                    )
                 turn.parent_id = self._captured_parent_id(thread_id)
                 self._capture_message(thread_id, user_message, parent_id=turn.parent_id)
                 self._pending_captured.setdefault(thread_id, deque()).append(turn)
@@ -820,6 +834,7 @@ class RunLoop:
         except BaseException:
             async with self._lock:
                 self._discard_pending_capture_locked(thread_id, turn)
+                self._withdraw_unstarted_turn_locked(thread_id, turn)
             raise
         return run_id
 
@@ -2140,20 +2155,39 @@ class RunLoop:
             # WALL owner files / D.2 082: shutdown has released the capture resources.
             raise RuntimeError("run loop is closed")
 
-    def _prompt_run_locked(self, thread_id: str, prompt_id: str) -> str | None:
+    def _live_turns_locked(self, thread_id: str) -> list[_Turn]:
         state = self._threads.get(thread_id)
         turns = list(self._pending_captured.get(thread_id, ()))
         if state is not None:
             turns.extend(state.queued)
             if state.active is not None:
                 turns.append(state.active.turn)
+        return turns
+
+    def _prior_prompt_locked(
+        self, thread_id: str, incoming: _Turn
+    ) -> tuple[str | None, int | None]:
+        """Return an accepted run or the position of a captured prompt with no live owner."""
+        prompt_id = incoming.prompt_id
+        turns = self._live_turns_locked(thread_id)
+        state = self._threads.get(thread_id)
+        messages = state.messages if state else ()
+        if any(t.run_id == prompt_id for t in (incoming, *turns)) or any(
+            m.get("run_id") == prompt_id
+            or (m.get("role") != "user" and m.get("message_id") == prompt_id)
+            for m in messages
+        ):
+            # WALL D.2 082: reject a reserved identity before it can reach durable capture.
+            raise PromptIdConflict("This message ID already belongs to a run.")
         for turn in turns:
             if turn.prompt_id == prompt_id:
-                return turn.run_id
-        for message in state.messages if state is not None else ():
-            if message.get("role") == "user" and message.get("message_id") == prompt_id:
-                return str(message.get("run_id") or "")
-        return None
+                return turn.run_id, None
+        for index, message in enumerate(messages):
+            if message.get("message_id") == prompt_id:
+                if message.get("state") == "queued" and message.get("run_id"):
+                    return None, index
+                return str(message.get("run_id") or ""), None
+        return None, None
 
     def _state_for_locked(self, thread_id: str) -> _ThreadState:
         state = self._threads.get(thread_id)
@@ -2349,9 +2383,13 @@ class RunLoop:
 
         history: list[object] = []
         messages = transcript.messages
-        for index in range(0, len(messages) - 1, 2):
-            user = messages[index]
-            assistant = messages[index + 1]
+        for user, assistant in pairwise(messages):
+            if (
+                user.get("role") != "user"
+                or assistant.get("role") != "assistant"
+                or assistant.get("parentId") != user.get("message_id")
+            ):
+                continue
             checkpoint = transcript.compaction_histories.get(assistant.get("run_id"))
             if checkpoint is not None:
                 history = list(ModelMessagesTypeAdapter.validate_python(checkpoint))
@@ -2359,9 +2397,7 @@ class RunLoop:
             prompt = user.get("content")
             answer = assistant.get("content")
             if (
-                user.get("role") != "user"
-                or assistant.get("role") != "assistant"
-                or user.get("state") != StopReason.END_TURN.value
+                user.get("state") != StopReason.END_TURN.value
                 or assistant.get("partial") is not False
                 or user.get("model_visible") is False
                 or not isinstance(prompt, str)
@@ -2397,6 +2433,47 @@ class RunLoop:
                 )
             )
         return tuple(history)
+
+    def _withdraw_unstarted_turn_locked(self, thread_id: str, turn: _Turn) -> None:
+        journal = self._transcript_journal
+        if journal is None or self._capture_failure is not None:
+            return
+        state = self._threads[thread_id]
+        if turn in state.queued:
+            return  # Already accepted. Its queued event can outlive the sending socket.
+        if state.active is not None and state.active.turn is turn:
+            if state.active.task is not None:
+                return
+            state.active = None
+        self._withdraw_capture_locked(thread_id, turn.run_id, turn.prompt_id, turn.parent_id)
+
+    def _withdraw_capture_locked(
+        self,
+        thread_id: str,
+        run_id: str,
+        prompt_id: str,
+        parent_id: str | None,
+        successor: dict[str, Any] | None = None,
+    ) -> None:
+        state = self._threads[thread_id]
+        state.messages[:] = [m for m in state.messages if m.get("run_id") != run_id]
+        for follower in self._live_turns_locked(thread_id):
+            if follower.parent_id in (prompt_id, run_id):
+                follower.parent_id = parent_id
+                successor = follower.user_message
+                break
+        if successor is not None:
+            successor["parentId"] = parent_id
+            if checkpoint := successor.get("checkpoint"):
+                checkpoint["parent_id"] = parent_id
+            self._capture_message(thread_id, successor, parent_id=parent_id, advance_tail=False)
+        tail = self._captured_parent_id(thread_id)
+        if tail in (prompt_id, run_id):
+            tail = parent_id
+        try:
+            self._transcript_journal.record_unstarted_run(thread_id, run_id, tail)
+        except Exception as exc:
+            self._fail_capture(exc)
 
     def _discard_pending_capture_locked(self, thread_id: str, turn: _Turn) -> None:
         pending = self._pending_captured.get(thread_id)
