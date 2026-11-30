@@ -86,7 +86,7 @@ jobs:
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           cat > notes.md <<EOF
           Both tags identify source trees carrying the previous package baseline. The published files are those trees stamped with $VERSION.
-          To rebuild with Python 3.12 in clean sibling checkouts named harness ($HARNESS_SHA) and spine ($MEMORY_SHA), run:
+          To rebuild in clean sibling checkouts named harness ($HARNESS_SHA) and spine ($MEMORY_SHA), activate a Python 3.12 environment with pip and run:
           \`bash harness/.github/workflows/build_train.sh $VERSION\`
           EOF
           for pair in 'harness harness' 'spine memory'; do
@@ -98,7 +98,7 @@ jobs:
             python -c 'import sys; assert tuple(map(int, sys.argv[1][1:].split("."))) < tuple(map(int, sys.argv[2].split(".")))' "$tag" "$VERSION"
             git -C "$folder" merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD
             echo "## nocturne-$product · $(git -C "$folder" rev-parse HEAD)" >> notes.md
-            for sha in $(git -C "$folder" rev-list --first-parent --reverse "$tag..HEAD"); do
+            for sha in $(git -C "$folder" rev-list --first-parent --reverse "refs/tags/$tag..HEAD"); do
               gh api --paginate "repos/$repo/commits/$sha/pulls" --jq ".[] | select(.base.ref == \"main\" and .merged_at != null and .merge_commit_sha == \"$sha\") | .html_url"
             done | sort -u >> notes.md
           done
@@ -109,7 +109,7 @@ jobs:
           python spine/scripts/check_rules.py --freeze-only
           diff <(jq -S 'del(.repository)' harness/docs/frozen-law.json) <(jq -S 'del(.repository)' spine/docs/frozen-law.json)
           bash harness/.github/workflows/build_train.sh "$VERSION"
-          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+          { printf '\n```text\n'; cat SHA256SUMS; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: release-candidate
@@ -223,4 +223,12 @@ jobs:
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "nocturne-harness $VERSION" --notes-file notes.md
           fi
-          echo "gh release create $tag --repo Nate0-1999/nocturne-memory --target $MEMORY_SHA --title 'nocturne-memory $VERSION' --notes-file notes.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          memory=Nate0-1999/nocturne-memory
+          command=$(cat <<EOF
+          (gh api --method POST repos/$memory/git/refs -f ref=refs/tags/$tag -f sha=$MEMORY_SHA --silent ||
+            test "\$(gh api repos/$memory/commits/refs/tags/$tag --jq .sha)" = "$MEMORY_SHA") &&
+          gh release create $tag --repo $memory --verify-tag --title 'nocturne-memory $VERSION' --notes-file notes.md
+          EOF
+          )
+          printf '\n```sh\n%s\n```\n' "$command" >> "$GITHUB_STEP_SUMMARY"
+          echo "$command"

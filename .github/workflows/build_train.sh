@@ -4,6 +4,9 @@ set -euo pipefail
 export VERSION=${1:?supply the cut version}
 [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 root=$PWD
+for project in spine harness; do
+  [[ ! -e "$project/dist" ]] || { echo "Use a fresh checkout: $project/dist exists" >&2; exit 1; }
+done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 python - <<'PY'
@@ -28,10 +31,12 @@ def unique(pairs):
         raise ValueError("duplicate OpenAPI or fingerprint history field")
     return fields
 
-for project in ("spine", "harness"):
-    replace_once(Path(project, "src", project, "__init__.py"), r'^__version__ = "[0-9.]+"$', f'__version__ = "{version}"')
 path = Path("harness/pyproject.toml")
 pin, = [dep for dep in tomllib.loads(path.read_text())["project"]["dependencies"] if dep.startswith("nocturne-memory==")]
+if not re.fullmatch(r"nocturne-memory==[0-9]+\.[0-9]+\.[0-9]+", pin):
+    raise ValueError(f"expected an unqualified nocturne-memory==X.Y.Z dependency, found {pin!r}")
+for project in ("spine", "harness"):
+    replace_once(Path(project, "src", project, "__init__.py"), r'^__version__ = "[0-9.]+"$', f'__version__ = "{version}"')
 replace_once(path, r"""(["'])""" + re.escape(pin) + r"\1", f'"nocturne-memory=={version}"')
 
 path = Path("spine/openapi.json")
@@ -48,7 +53,6 @@ PY
 
 python -m pip install build twine
 for project in spine harness; do
-  [[ ! -e "$project/dist" ]] || { echo "Use a fresh checkout: $project/dist exists" >&2; exit 1; }
   (cd "$project" && python -m build --sdist --wheel)
   if [[ $project == harness ]]; then python harness/scripts/verify_sdist.py harness/dist/*.tar.gz; fi
   python -m pip wheel --no-deps --wheel-dir "$tmp/$project" "$project"/dist/*.tar.gz
@@ -60,5 +64,5 @@ python -m venv "$tmp/smoke"
 for project in spine harness; do
   (cd "$tmp" && "$tmp/smoke/bin/python" "$root/$project/scripts/verify_wheel.py")
 done
-sha256sum {harness,spine}/dist/* > SHA256SUMS
+shasum -a 256 {harness,spine}/dist/* > SHA256SUMS
 cat SHA256SUMS
