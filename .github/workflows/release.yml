@@ -156,7 +156,15 @@ jobs:
     environment: pypi
     permissions:
       id-token: write
+      actions: read
     steps:
+      - name: Verify the owner approved this deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[]; .state == "approved" and .user.login == "Nate0-1999" and any(.environments[]; .name == "pypi"))'
+
       - uses: actions/download-artifact@v4
         with:
           name: sealed-train
@@ -166,13 +174,31 @@ jobs:
         run: |
           openssl cms -decrypt -binary -inform DER -in train.cms -inkey <(printf '%s\n' "$PRIVATE_KEY") | tar xf -
           sha256sum -c SHA256SUMS
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+          for product, folder in [('memory', 'spine'), ('harness', 'harness')]:
+              try:
+                  with urlopen(f'https://pypi.org/pypi/nocturne-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
+                      existing = json.load(response)['urls']
+              except HTTPError as error:
+                  if error.code == 404: continue
+                  raise
+              files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(folder, 'dist').iterdir()}
+              if any(f['yanked'] or files.get(f['filename']) != f['digests']['sha256'] for f in existing):
+                  raise SystemExit(f'{product}: an existing file differs from this candidate')
+          PY
       - name: Publish Memory
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
+          skip-existing: true
           packages-dir: spine/dist/
       - name: Publish Harness
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
+          skip-existing: true
           packages-dir: harness/dist/
       - uses: actions/upload-artifact@v4
         with:
@@ -237,5 +263,10 @@ jobs:
             sha=$HARNESS_SHA
             credential=$GH_TOKEN
             if [[ $product == memory ]]; then sha=$MEMORY_SHA; credential=$MEMORY_TAG_TOKEN; fi
+            if GH_TOKEN="$credential" gh release view "v$VERSION" --repo "$repo" > /dev/null 2>&1; then
+              target=$(GH_TOKEN="$credential" gh api "repos/$repo/commits/v$VERSION" --jq .sha)
+              [[ "$target" == "$sha" ]]
+              continue
+            fi
             GH_TOKEN="$credential" gh release create "v$VERSION" --repo "$repo" --target "$sha" --title "nocturne-$product $VERSION" --notes-file notes.md
           done
