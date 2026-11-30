@@ -1354,8 +1354,8 @@ def _restore_transcripts_from_palace(
         return journal.restore_cloud_records(tuple(records))
     except OSError as exc:
         raise OnboardingError(
-            "Conversation restore could not finish. Check free space and write access "
-            "in your Nocturne home, then run `nocturne up` again. The Palace keeps your backup."
+            "Conversation restore could not finish. The Palace keeps your backup. "
+            "Run `nocturne up` again to retry."
         ) from exc
     except TranscriptJournalUnavailable as exc:
         raise OnboardingError(str(exc)) from exc

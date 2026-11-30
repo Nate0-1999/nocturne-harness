@@ -68,9 +68,9 @@ class _Spine:
     async def transcript_status(self, principal_id: str) -> TranscriptStatus:
         return TranscriptStatus(
             principal_id=principal_id,
-            thread_count=0,
-            record_count=0,
-            latest_received_at=None,
+            thread_count=int(bool(self.requests)),
+            record_count=len(self.requests[-1].records) if self.requests else 0,
+            latest_received_at=datetime(2026, 8, 14, 12, tzinfo=UTC) if self.requests else None,
         )
 
 
@@ -98,8 +98,12 @@ async def test_a057_sync_is_optional_exact_and_owner_visible(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_idle_backup_after_ack_and_restart_sends_nothing(tmp_path):
-    """A-057: idle backup costs zero requests, including after reopening the home."""
+async def test_idle_backup_checks_remote_state_without_uploading_history(tmp_path, monkeypatch):
+    """A-057: an idle home verifies its checkpoint at most once per minute and on reopen."""
+    from unittest.mock import AsyncMock
+
+    now = 100
+    monkeypatch.setattr("harness.transcript_sync.monotonic", lambda: now)
     journal = TranscriptJournal(tmp_path / "journal")
     journal.append_message(THREAD_ID, _message(), parent_id=None)
     spine = _Spine()
@@ -107,13 +111,17 @@ async def test_idle_backup_after_ack_and_restart_sends_nothing(tmp_path):
     await engine.sync_once()
     assert len(spine.requests) == 1
 
-    async def unexpected_status(principal):
-        pytest.fail("idle pass asked the Palace for status")
-
-    spine.transcript_status = unexpected_status
+    spine.transcript_status = AsyncMock(wraps=spine.transcript_status)
     await engine.sync_once()
+    now += 59
+    await engine.sync_once()
+    assert spine.transcript_status.await_count == 1
+    now += 1
+    await engine.sync_once()
+    assert spine.transcript_status.await_count == 2
     reopened = TranscriptSyncEngine(journal, spine, "local", enabled=True)
     await reopened.sync_once()
+    assert spine.transcript_status.await_count == 3
     assert len(spine.requests) == 1
     journal.append_message(THREAD_ID, dict(_message(), message_id="next"), parent_id=None)
     await reopened.sync_once()
@@ -174,3 +182,91 @@ async def test_lost_backup_ack_retries_exact_rows_and_changed_prefix_reaches_pal
     await reopened.sync_once()
     assert spine.requests[-1].records[0].sequence == 1
     assert spine.requests[-1].records[0].sha256 != spine.requests[0].records[0].sha256
+
+
+@pytest.mark.asyncio
+async def test_idle_palace_rollback_refills_unchanged_journal(tmp_path, monkeypatch):
+    """A-057: losing the remote database must not silently destroy the only off-machine copy."""
+    now = 100
+    monkeypatch.setattr("harness.transcript_sync.monotonic", lambda: now, raising=False)
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message(THREAD_ID, _message(), parent_id=None)
+    spine = _Spine()
+    engine = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    await engine.sync_once()
+    first = spine.requests[0]
+    await engine.sync_once()
+    spine.requests.clear()  # This Palace now reports zero rows.
+    now += 60
+    await engine.sync_once()
+    assert spine.requests == [first]
+    assert engine.snapshot().state == "synced"
+
+
+@pytest.mark.asyncio
+async def test_palace_sequence_gap_replays_from_first_row_before_next_probe(tmp_path):
+    """A-057: an out-of-order refusal invalidates a saved prefix immediately."""
+    import httpx
+
+    from harness.spine_client import ProblemDetail, SpineProblemError
+
+    class Gap(_Spine):
+        async def append_transcripts(self, request):
+            if request.records[0].sequence > 1:
+                raise SpineProblemError(
+                    httpx.Response(409),
+                    ProblemDetail(detail="Transcript append refused: non_contiguous_sequence."),
+                )
+            return await super().append_transcripts(request)
+
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message(THREAD_ID, _message(), parent_id=None)
+    spine = Gap()
+    engine = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    await engine.sync_once()
+    await engine.sync_once()
+    journal.append_message(THREAD_ID, dict(_message(), message_id="next"), parent_id=None)
+    await engine.sync_once()
+    assert engine.snapshot().state == "waiting"
+    await engine.sync_once()
+    assert [r.sequence for r in spine.requests[-1].records] == [1, 2]
+    assert engine.snapshot().state == "synced"
+
+
+def test_restore_preserves_nonjournal_entries_through_interrupted_publication(
+    tmp_path, monkeypatch
+):
+    """A-057: a killed restore preserves unrelated files and never publishes half a history."""
+    import multiprocessing
+    import os
+
+    source = TranscriptJournal(tmp_path / "source")
+    source.append_message(THREAD_ID, _message(), parent_id=None)
+    records = source.cloud_records()
+    dst = TranscriptJournal(tmp_path / "restored")
+    (dst.root / ".DS_Store").write_bytes(b"finder")
+    (dst.root / "folder").mkdir()
+    (dst.root / "folder" / "note").write_text("keep")
+    (dst.root / "link").symlink_to("folder")
+
+    def interrupt():
+        replace = os.replace
+
+        def kill_before_publish(src, dest, *args, **kwargs):
+            if dest == dst.root:
+                os._exit(137)
+            return replace(src, dest, *args, **kwargs)
+
+        monkeypatch.setattr(os, "replace", kill_before_publish)
+        dst.restore_cloud_records(records)
+
+    child = multiprocessing.get_context("fork").Process(target=interrupt)
+    child.start()
+    child.join(10)
+    assert child.exitcode == 137
+    assert dst.cloud_records() == ()
+    assert dst.restore_cloud_records(records) == 1
+    assert dst.cloud_records() == records
+    assert (dst.root / ".DS_Store").read_bytes() == b"finder"
+    assert (dst.root / "folder" / "note").read_text() == "keep"
+    assert (dst.root / "link").readlink() == Path("folder")

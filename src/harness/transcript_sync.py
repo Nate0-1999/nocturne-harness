@@ -7,6 +7,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import groupby
+from time import monotonic
 
 from pydantic import BaseModel, Field
 
@@ -14,6 +15,7 @@ from harness.onboarding import _atomic_write_config
 from harness.spine_client import (
     AppendTranscriptsRequest,
     SpineClient,
+    SpineProblemError,
     TranscriptRecordInput,
     TranscriptStatus,
 )
@@ -63,6 +65,8 @@ class TranscriptSyncEngine:
             self._progress = _BackupProgress()
         self._error: str | None = None
         self._syncing = False
+        self._next_status_check = 0.0
+        self._status_request: asyncio.Task[TranscriptStatus] | None = None
 
     def start(self) -> None:
         if self._task is None:
@@ -80,6 +84,9 @@ class TranscriptSyncEngine:
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = enabled
         self._error = None
+        self._next_status_check = 0.0
+        if not enabled and self._status_request is not None:
+            self._status_request.cancel()  # Stop the GET's transport retries after Off.
         self._wake.set()
 
     def snapshot(self) -> TranscriptSyncSnapshot:
@@ -105,6 +112,23 @@ class TranscriptSyncEngine:
             return
         self._syncing = True
         try:
+            if self._progress.status is not None and monotonic() >= self._next_status_check:
+                self._status_request = asyncio.create_task(
+                    self._spine.transcript_status(self._principal_id)
+                )
+                try:
+                    status = await self._status_request
+                except asyncio.CancelledError:
+                    if not asyncio.current_task().cancelling():
+                        return
+                    raise
+                finally:
+                    self._status_request = None
+                local_count = sum(sequence for sequence, _ in self._progress.prefixes.values())
+                if status != self._progress.status or status.record_count < local_count:
+                    # Aggregate status cannot identify the missing thread. Verify all prefixes.
+                    self._progress = _BackupProgress(status=status)
+                self._next_status_check = monotonic() + 60
             stamps = {}
             for path in self._journal.root.glob("*.jsonl"):
                 info = path.lstat()
@@ -140,7 +164,14 @@ class TranscriptSyncEngine:
             self._progress.stamps = stamps
             self._save_progress()
             self._error = None
-        except Exception:
+        except Exception as exc:
+            if (
+                isinstance(exc, SpineProblemError)
+                and exc.status_code == 409
+                and (exc.problem.detail == "Transcript append refused: non_contiguous_sequence.")
+            ):
+                self._progress = _BackupProgress()
+            self._next_status_check = 0.0
             self._progress.stamps = None
             self._error = "Transcript backup is waiting for the Palace; it will retry."
         finally:
