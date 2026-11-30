@@ -7,16 +7,17 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "7d602f6bc2dbe72128edf01619ee0b0ddacbccbe"
+      "head": "e8d44b9a1b4e6a39add23c8e041a42ccebd70db8"
     }
   ],
   "unmapped": {
+    "harness/.github/workflows/build_train.sh": "Build, release or verification machinery only. The changed file is covered by the workflow inventory and failure tests in report 378.",
     "harness/.github/workflows/release.yml": "Build, release or verification machinery only. The changed file is covered by the workflow inventory and failure tests in report 378.",
-    "harness/verification/m8cd/ledger-report.json": "M8CD verification output for this repository. It changes no application feature.",
-    "harness/verification/m8cd/SHA256SUMS": "M8CD verification output for this repository. It changes no application feature.",
-    "harness/verification/m8cd/impacted.json": "M8CD verification output for this repository. It changes no application feature.",
     "harness/verification/m8cd/FL-195.png": "M8CD verification output for this repository. It changes no application feature.",
-    "harness/verification/m8cd/FL-196.png": "M8CD verification output for this repository. It changes no application feature."
+    "harness/verification/m8cd/FL-196.png": "M8CD verification output for this repository. It changes no application feature.",
+    "harness/verification/m8cd/SHA256SUMS": "M8CD verification output for this repository. It changes no application feature.",
+    "harness/verification/m8cd/ledger-report.json": "M8CD verification output for this repository. It changes no application feature.",
+    "harness/verification/m8cd/impacted.json": "M8CD verification output for this repository. It changes no application feature."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
