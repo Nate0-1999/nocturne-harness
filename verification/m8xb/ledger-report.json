@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "1dd38d61d07f7d8b4546199ec08cda1e98285a2f",
-      "head": "393c6e1bf24b9a15aa611795466e8a2b74e088f0"
+      "head": "add70a65be0269b40e0f75c381c86b428f58ee12"
     }
   ],
   "unmapped": {
@@ -39,47 +39,61 @@
     "harness/verification/m8jc/FL-206.png": "Inherited from the required M8JC parent branch.",
     "harness/verification/m8jc/SHA256SUMS": "Inherited from the required M8JC parent branch.",
     "harness/verification/m8jc/ledger-report.json": "Inherited from the required M8JC parent branch.",
-    "harness/web/dist/assets/index-Ba3n3wOi.js": "Compiled Jobs module and its generated asset reference.",
-    "harness/web/dist/assets/index-loWeJxzh.js": "Compiled Jobs module and its generated asset reference.",
-    "harness/web/dist/index.html": "Compiled Jobs module and its generated asset reference.",
-    "harness/verification/m8xb/FL-180.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-194.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-183.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-157.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-212.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-070.png": "M8XB evidence or its checksums.",
     "harness/verification/m8xb/FL-007.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-185.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-009.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-192.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-186.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-084.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-199.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-191.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-076.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-075.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-184.png": "M8XB evidence or its checksums.",
     "harness/verification/m8xb/FL-008.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-193.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-069.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-039.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-187.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-207.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/ledger-report.json": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-009.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-016.png": "M8XB evidence or its checksums.",
     "harness/verification/m8xb/FL-017.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-209.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/SHA256SUMS": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-182.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-079.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-206.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-213.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-201.png": "M8XB evidence or its checksums.",
     "harness/verification/m8xb/FL-018.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-190.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-210.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-170.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-039.png": "M8XB evidence or its checksums.",
     "harness/verification/m8xb/FL-044.png": "M8XB evidence or its checksums.",
-    "harness/verification/m8xb/FL-016.png": "M8XB evidence or its checksums."
+    "harness/verification/m8xb/FL-069.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-070.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-075.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-076.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-079.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-084.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-157.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-170.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-180.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-182.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-183.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-184.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-185.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-186.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-187.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-190.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-191.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-192.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-193.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-194.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-199.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-201.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-206.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-207.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-209.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-210.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-212.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-213.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/SHA256SUMS": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/jobs_check.mjs": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/ledger-report.json": "M8XB evidence or its checksums.",
+    "harness/web/dist/assets/index-BWYIIaiE.js": "Intermediate or final generated Jobs asset.",
+    "harness/web/dist/assets/index-Ba3n3wOi.js": "Compiled Jobs module and its generated asset reference.",
+    "harness/web/dist/index.html": "Compiled Jobs module and its generated asset reference.",
+    "harness/web/dist/assets/index-D2eX1C2O.js": "Intermediate or final generated Jobs asset.",
+    "harness/web/dist/assets/index-loWeJxzh.js": "Intermediate or final generated Jobs asset.",
+    "harness/verification/m8xb/FL-164.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-172.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-195.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-200.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-162.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-211.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-169.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-166.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-167.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-174.png": "M8XB evidence or its checksums.",
+    "harness/verification/m8xb/FL-208.png": "M8XB evidence or its checksums."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -191,6 +205,42 @@
       "flag": "F086",
       "observed": "The full FL-157 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
     },
+    "FL-166": {
+      "label": "A prompt when the app's memory use passes a threshold of the local system's memory, memory-leak guards, and no proceeding without write access at startup.",
+      "walk": "Start the daemon in a folder with no write access; it refuses to proceed, and doctor shows the app's memory use against its threshold.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-166.png",
+      "flag": "F086",
+      "observed": "The full FL-166 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-169": {
+      "label": "Client and cloud versions stay sync-locked or backward compatible, following industry practice, so version differences feel seamless.",
+      "walk": "Start a client whose version differs from the cloud Palace's; it either keeps working or refuses with a plain version message.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-169.png",
+      "flag": "F086",
+      "observed": "The full FL-169 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-172": {
+      "label": "Constitution: Palace export and portability (gate-day).",
+      "walk": "Run nocturne export to produce one file containing every principal-scoped memory and its lineage; import it into another Palace and compare the archive (A-071 CLI front door).",
+      "protected": true,
+      "verdict": "PASS",
+      "screenshot": "FL-172.png",
+      "flag": "",
+      "observed": "Return 1: the installed export counted one omitted damaged card. Four memories and the healthy card imported into a second fresh database. That card accepted feedback and a deny decision. The picture renders the CLI transcript."
+    },
+    "FL-174": {
+      "label": "Constitution: a doctor readout naming which identity the running daemon is (gate verification-identity work).",
+      "walk": "Run doctor; the readout names the daemon's identity and its home.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-174.png",
+      "flag": "F086",
+      "observed": "The full FL-174 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
     "FL-184": {
       "label": "A distinct module for scheduled jobs that makes them easy to monitor; the best visualization is still to be worked out.",
       "walk": "Open the scheduled-jobs module; every scheduled job is listed with its current state.",
@@ -198,7 +248,7 @@
       "verdict": "PASS",
       "screenshot": "FL-184.png",
       "flag": "",
-      "observed": "Jobs listed all three saved workflows. Watch invoices showed Check failed and explained its missing folder. Check calendar and File receipt showed completed with their exit verdicts."
+      "observed": "Return 1: Jobs showed the recorded and retained verdicts for Archive tally, unreadable result on Invoice copy and absent run on Prior dispatch. Manual rerun on the settled job completed. The previously walked missing folder and healthy neighbor were exercised again."
     },
     "FL-187": {
       "label": "Two repos, the spine (memory) and the Harness, not a mono repo.",
@@ -235,6 +285,15 @@
       "screenshot": "FL-194.png",
       "flag": "F086",
       "observed": "The full FL-194 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-195": {
+      "label": "The feature ledger generates coverage reports and requires evidence for the rows affected by a build.",
+      "walk": "Compute the composer fix's impact with --paths and see attunement rows; push a branch touching socket.ts and observe the hook print rows and write impacted.json; observe a DONE handoff without screenshots fail CI, then verify complete evidence passes.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-195.png",
+      "flag": "F086",
+      "observed": "The full FL-195 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
     },
     "FL-199": {
       "label": "Icons on buttons for the common things people would understand: a button whose meaning has a known icon (send, stop, add, remove, delete, refresh, open, settings, play, pause) carries it; primary actions show icon and word, row actions the icon alone with a tip; unusual actions keep their word; one icon set across every module and theme.",
@@ -280,6 +339,33 @@
       "screenshot": "FL-084.png",
       "flag": "F086",
       "observed": "The full FL-084 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-162": {
+      "label": "Easy onboarding from a single splash repo, needing only two secrets: a GCP credential and an OpenRouter key.",
+      "walk": "On a fresh machine, follow the splash repo's install steps; you are asked for a GCP credential and an OpenRouter key and nothing else before the app comes up.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-162.png",
+      "flag": "F086",
+      "observed": "The full FL-162 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-164": {
+      "label": "Local mode with no internet, cloud mode, and a way to mirror our cloud setup into your own provider.",
+      "walk": "M3WF fixture (harness/verification/m3wf/README.md): Start the Harness with the network off and send one message; the reply arrives and the memory lands in the local palace.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-164.png",
+      "flag": "F086",
+      "observed": "The full FL-164 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-167": {
+      "label": "One obvious start command with an update prompt; update, deploy, launch and doctor as one or two commands.",
+      "walk": "M3WF fixture (harness/verification/m3wf/README.md): Run the one start command when a newer release exists; it offers the update, then launches.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-167.png",
+      "flag": "F086",
+      "observed": "The full FL-167 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
     },
     "FL-170": {
       "label": "A fresh reinstall that reconnects to existing files and auto-finds the cloud palace.",
@@ -353,6 +439,15 @@
       "flag": "F086",
       "observed": "The full FL-193 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
     },
+    "FL-200": {
+      "label": "Spin up new palaces easily: one command creates a fresh palace with its own database, schema and token in the owner's project, reachable by name; the app can point at any palace the owner has; a test palace is where verification agents train and is dropped whole afterwards.",
+      "walk": "Run the new-palace command with a name; a fresh empty palace answers by that name; point the app at it, save a memory, then drop it whole; the owner's main palace is untouched throughout.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-200.png",
+      "flag": "F086",
+      "observed": "The full FL-200 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
     "FL-206": {
       "label": "Strategies and models: the strategies rail beside the model list, each strategy with its one-sentence meaning and the model it picks now; one plain summary of the model in use; the strategy named wherever the model is.",
       "walk": "Open the Model Device from the conversation's model chip: the strategies (Pinned, Max, Elbow, Floor, Budget once the ledger has a burn, Local when offline) stand beside the ranked model list, each with what it means and the model it picks now, the one in force marked; the model in use has one paragraph naming its price in and out (the price the chip quotes), context, rank, thinking level, which strategy chose it and why, and since when. Click Elbow; a new thread's header chip, thread-list row, conversation configuration legend and spend-module model row all read 'Elbow · <model>'. Pick Floor and Budget from the rail the same way.",
@@ -371,6 +466,15 @@
       "flag": "F086",
       "observed": "The full FL-207 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
     },
+    "FL-208": {
+      "label": "The vault: one owner-only env file per workflow holds the keys its tools need; a value is never printed, logged, journaled or packed, and no agent can read it.",
+      "walk": "Pipe a value into `nocturne vault set <workflow> <NAME>`: it lands in vault/<workflow>.env (mode 600 in a 700 folder) and the command prints the name and the path only. Run the saved bundle, then search every transcript, journal, log, the packed archive, the Palace database and the captures for the value: none. Save a job that tells its agent to read the vault file with the read tool and with cat: both are refused and no card offers to open it.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-208.png",
+      "flag": "F086",
+      "observed": "The full FL-208 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
     "FL-209": {
       "label": "A tool runs with its keys and the agent never sees them: `nocturne tool run <name>` executes the bundle's own code with the vault's variables; in a saved job that is not a boundary crossing, and the walls a recipe declares are crossed unattended once the owner confirmed them at save.",
       "walk": "In the bundle folder, `nocturne tool run <name> [args]` runs the tool with its key. Run the saved job: its thread carries one line per tool (the name and the --help first line), the agent runs the tool as one plain command, the service it calls accepts the key, and the thread shows the tool's output only. Save a recipe whose prompt needs curl and declares nothing: the run parks as waiting at its boundary card. Save the same recipe with allow [\"remote\"]: `nocturne jobs save` shows the wall and asks once (a no saves nothing); confirmed, the run completes with no card, and the Jobs module names what it crosses unattended.",
@@ -388,6 +492,15 @@
       "screenshot": "FL-210.png",
       "flag": "F086",
       "observed": "The full FL-210 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
+    },
+    "FL-211": {
+      "label": "SSH targets run the same product version, each with its own local Palace; initialization starts the localhost service and runs doctor.",
+      "walk": "Add stage and prod by SSH address. Initialize both hosts at the sender's version, inspect healthy doctor and verification identities, and inspect nocturne targets and the Jobs tier view. A version mismatch names the older side and never downgrades.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-211.png",
+      "flag": "F086",
+      "observed": "The full FL-211 journey was outside M8XB. The image records the Jobs walk only. This packet makes no independent feature claim for this row."
     },
     "FL-212": {
       "label": "Push proves a disabled candidate before enabling its trigger; failure keeps the previous proven digest enabled and key values never enter the bundle or transcript.",
@@ -556,18 +669,11 @@
     "FL-197": "outside diff",
     "FL-160": "outside diff",
     "FL-161": "outside diff",
-    "FL-162": "outside diff",
     "FL-163": "outside diff",
-    "FL-164": "outside diff",
     "FL-165": "outside diff",
-    "FL-166": "outside diff",
-    "FL-167": "outside diff",
     "FL-168": "outside diff",
-    "FL-169": "outside diff",
     "FL-171": "outside diff",
-    "FL-172": "outside diff",
     "FL-173": "outside diff",
-    "FL-174": "outside diff",
     "FL-175": "outside diff",
     "FL-176": "horizon",
     "FL-177": "horizon",
@@ -576,16 +682,12 @@
     "FL-181": "outside diff",
     "FL-188": "unverified",
     "FL-189": "dropped",
-    "FL-195": "outside diff",
     "FL-196": "outside diff",
     "FL-198": "outside diff",
-    "FL-200": "outside diff",
     "FL-202": "outside diff",
     "FL-203": "outside diff",
     "FL-204": "horizon",
     "FL-205": "outside diff",
-    "FL-208": "outside diff",
-    "FL-211": "outside diff",
     "FL-214": "outside diff",
     "FL-215": "outside diff"
   }
