@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import stat
+import subprocess
 import threading
 import uuid
 from collections.abc import Callable, Mapping
@@ -19,6 +20,19 @@ from typing import Any
 
 from harness.envelope import Envelope, ImageInput, ImageView, generate_ulid
 from harness.project_path import validate_artificial_project_path
+
+
+def is_linked_worktree(project, location):
+    try:
+        trees = subprocess.run(
+            ["git", "-C", str(project), "worktree", "list", "--porcelain", "-z"],
+            capture_output=True,
+            timeout=5,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return b"worktree " + os.fsencode(location) in trees.stdout.split(b"\0")
 
 
 class TranscriptJournalUnavailable(RuntimeError):
@@ -48,8 +62,11 @@ class HydratedTranscript:
     current_location: str | None = None
     compaction_histories: Mapping[str, list[Any]] = field(default_factory=dict)
     repository: str | None = None
+    imported_title: str | None = None
 
     def conversation_title(self, fallback: str | None = None) -> str:
+        if self.imported_title:
+            return self.imported_title
         placeholder = "Restored conversation" if self.messages else "New thread"
         for message in self.messages:
             if message.get("role") != "user":
@@ -638,11 +655,13 @@ class TranscriptJournal:
             if not self.path_for_thread(thread_id).exists():
                 return {}
             rows = map(json.loads, self._read_file_rows(self._filename_for_thread(thread_id)))
-            return {
-                r["native_message"]: r["prompt_id"]
-                for r in rows
-                if r.get("record_type") == "t3_front"
-            }
+            prompts = {}
+            for row in rows:
+                if row.get("record_type") == "t3_front":
+                    prompts[row["native_message"]] = row["prompt_id"]
+                elif row.get("record_type") == "t3_window":
+                    prompts.update(row.get("history_prompts", {}))
+            return prompts
 
     def front_thread(self, thread_id: str, environment: str) -> str | None:
         with self._lock:
@@ -656,7 +675,9 @@ class TranscriptJournal:
                     return row["native_thread"]
             return None
 
-    def bind_front_window(self, thread_id: str, environment: str) -> None:
+    def bind_front_window(
+        self, thread_id: str, environment: str, *, native=None, prompts=None
+    ) -> None:
         """An existing journal keeps its identity when its T3 window is created."""
         with self._lock:
             if self.front_thread(thread_id, environment) is None:
@@ -665,8 +686,9 @@ class TranscriptJournal:
                     {
                         "version": 1,
                         "record_type": "t3_window",
-                        "native_thread": thread_id,
+                        "native_thread": native or thread_id,
                         "environment": environment,
+                        **({"history_prompts": prompts} if prompts else {}),
                     },
                 )
 
@@ -693,6 +715,63 @@ class TranscriptJournal:
         """A-095: persist native identities before a prompt can be accepted remotely."""
         with self._lock:
             self._append(thread_id, {"version": 1, "record_type": "subscription", **binding})
+
+    def adopt_subscription(self, thread_id, binding, project, title, messages):
+        """Publish a complete journal once, including across concurrent imports and crashes."""
+        path = self.path_for_thread(thread_id)
+        if path.exists():
+            return False
+        root = Path(project).resolve()
+        location = Path(binding["location"]).resolve()
+        project = validate_artificial_project_path(str(root))
+        workspace = root
+        if not location.is_relative_to(root):
+            if not is_linked_worktree(root, location):
+                # WALL files / SD-130: a project selection grants only its linked checkout.
+                raise ValueError("The original worktree is no longer linked to this project.")
+            workspace = location
+        binding = {**binding, "location": str(location)}
+        records = [
+            dict(
+                record_type="thread_context",
+                project_key=project,
+                workspace_root=str(workspace),
+                current_location=binding["location"],
+                project_label=Path(project).name,
+            ),
+            dict(record_type="subscription", **binding, imported_title=title),
+        ]
+        parent = None
+        for message in messages:
+            records.append(
+                dict(
+                    record_type="message",
+                    message={**message, "parentId": parent},
+                    tail_message_id=message["message_id"],
+                )
+            )
+            parent = message["message_id"]
+        with self._lock:
+            directory = self._open_root_descriptor()
+            name = f".adopt-{uuid.uuid4().hex}"
+            try:
+                fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
+                try:
+                    with os.fdopen(fd, "wb") as staging:
+                        for record in records:
+                            staging.write(self._encode_record(thread_id, {"version": 1, **record}))
+                        staging.flush()
+                        os.fsync(staging.fileno())
+                    try:
+                        os.link(name, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+                    except FileExistsError:
+                        return False
+                    os.fsync(directory)
+                finally:
+                    os.unlink(name, dir_fd=directory)
+            finally:
+                os.close(directory)
+        return True
 
     def subscription_binding(self, thread_id: str) -> dict | None:
         with self._lock:
@@ -973,6 +1052,7 @@ class TranscriptJournal:
         saw_rewind = False
         saw_message_row = False
         resolved_model: str | None = None
+        imported_title = None
         project_key: str | None = None
         project_label: str | None = None
         workspace_root: str | None = None
@@ -1015,6 +1095,10 @@ class TranscriptJournal:
                         deepcopy(message.get("image")),
                     )
                 )
+                # Early project imports gave a historical reply two IDs. Keep its journal
+                # identity and parent chain while restoring the assistant snapshot contract.
+                if message.get("imported") and message.get("role") == "assistant":
+                    message["run_id"] = message_id
                 latest_messages[message_id] = deepcopy(message)
                 if "tail_message_id" in row:
                     candidate_tail = row["tail_message_id"]
@@ -1038,6 +1122,10 @@ class TranscriptJournal:
                         "starting Nocturne."
                     )
                 attachments[attachment.prompt_id] = attachment
+            elif row.get("record_type") == "subscription" and "imported_title" in row:
+                if imported_title is None:
+                    imported_title = row["imported_title"]
+                    resolved_model = row["source"]
             elif row.get("record_type") == "event":
                 event = row.get("event")
                 if isinstance(event, dict):
@@ -1086,6 +1174,33 @@ class TranscriptJournal:
                         )
                     root_path = Path(raw_root)
                     location_path = Path(raw_location)
+                    if (
+                        raw is rows[0]
+                        and len(rows) > 1
+                        and raw_root == project_key
+                        and root_path.is_absolute()
+                        and location_path.is_absolute()
+                        and not location_path.is_relative_to(root_path)
+                    ):
+                        # Early imports recorded a sibling checkout against the selected root.
+                        # Recover the narrow grant only for that original adoption record pair.
+                        try:
+                            adopted = json.loads(rows[1])
+                        except (UnicodeDecodeError, ValueError):
+                            adopted = None
+                        if (
+                            isinstance(adopted, dict)
+                            and adopted.get("thread_id") == candidate
+                            and adopted.get("record_type") == "subscription"
+                            and "imported_title" in adopted
+                            and adopted.get("native_session")
+                            and adopted.get("location") == raw_location
+                        ):
+                            if is_linked_worktree(root_path, location_path):
+                                raw_root, root_path = raw_location, location_path
+                            else:
+                                # Preserve display. Submit reports the missing original location.
+                                raw_location, location_path = raw_root, root_path
                     if (
                         not root_path.is_absolute()
                         or not location_path.is_absolute()
@@ -1160,6 +1275,7 @@ class TranscriptJournal:
                     current_location,
                     compaction_histories,
                     repository,
+                    imported_title,
                 )
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
@@ -1206,6 +1322,7 @@ class TranscriptJournal:
             current_location,
             compaction_histories,
             repository,
+            imported_title,
         )
 
     def _existing_attachments(self, thread_id: str) -> Mapping[str, ImageAttachment]:

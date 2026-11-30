@@ -83,6 +83,7 @@ from harness.run_protocol import (
 )
 from harness.spend_walls import SpendWalls
 from harness.symphony_experience import SymphonyExperience
+from harness.t3_client import T3Error
 from harness.transcript import HydratedTranscript, TranscriptJournal
 
 type EnvelopeSink = Callable[[Envelope], Awaitable[None]]
@@ -103,6 +104,7 @@ class _Turn:
     image: BinaryContent | None = None
     image_view: ImageView | None = None
     model_target: str | None = None
+    original_session: str | None = None
     symphony: SymphonyLaunchPayload | None = None
     symphony_intervention: SymphonyInterventionPayload | None = None
     open_symphony_draft_ids: tuple[str, ...] = ()
@@ -120,6 +122,7 @@ class _ActiveRun:
     task: asyncio.Task[None] | None = None
     gate_decision: asyncio.Future[GateCommitPayload] | None = None
     boundary_decision: asyncio.Future[str] | None = None
+    native_request_id: str | None = None
     gate_committing: bool = False
     model_candidate: ThreadModelResolution | None = None
     model_error: str | None = None
@@ -141,6 +144,7 @@ class _ThreadState:
     workspace_root: str | None = None
     current_location: str | None = None
     repository: str | None = None
+    imported: bool = False
 
 
 class ThreadWorkspaceMoved(ValueError):
@@ -204,11 +208,14 @@ class _Emitter(RunEmitter):
         """F198: publish a boundary card and wait for the owner's answer on the Deck."""
         decision: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._active.boundary_decision = decision
+        if card.get("wall") == "subscription":
+            self._active.native_request_id = str(card["card_id"])
         try:
             await self._loop._emit_event(self._thread_id, self._active, card)
             return await decision
         finally:
             self._active.boundary_decision = None
+            self._active.native_request_id = None
 
     async def dismiss_gate(self) -> None:
         await self._loop._dismiss_gate(self._thread_id, self._active)
@@ -241,6 +248,7 @@ class RunLoop:
         symphony_experience: SymphonyExperience | None = None,
         spend_walls: SpendWalls | None = None,
         checkpoints: WorkspaceCheckpoints | None = None,
+        check_import=None,
     ) -> None:
         self._runner = runner
         self._factory = factory
@@ -254,6 +262,7 @@ class RunLoop:
         self._symphony_experience = symphony_experience
         self._spend_walls = spend_walls
         self._checkpoints = checkpoints
+        self._check_import = check_import
         self._lock = asyncio.Lock()
         self._submission_locks: dict[str, asyncio.Lock] = {}
         self._pending_captured: dict[str, deque[_Turn]] = {}
@@ -691,6 +700,20 @@ class RunLoop:
     ) -> str:
         """Accept a prompt, starting it now or reserving one FIFO run ID."""
 
+        original_session = None
+        original_resolution = None
+        state = self._threads.get(thread_id)
+        if state and state.imported and self._check_import and self._transcript_journal:
+            binding = self._transcript_journal.subscription_binding(thread_id)
+            if binding and binding.get("native_session"):
+                await self._check_import(binding, state.current_location)
+                try:
+                    original_resolution = await self._resolution_for_thread(thread_id)
+                except NamedModelResolutionError as exc:
+                    # WALL money / SD-130: refuse before saving an unexecutable prompt.
+                    raise T3Error(str(exc)) from None
+                original_session = binding["native_session"]
+
         if image is not None and self._transcript_journal is None:
             # WALL owner files / D.2 082: capture accepted input before running it.
             raise RuntimeError("image input requires the mandatory transcript journal")
@@ -723,6 +746,7 @@ class RunLoop:
             image=binary_image,
             image_view=image_view,
             model_target=model_target,
+            original_session=original_session,
             symphony=symphony,
             symphony_intervention=symphony_intervention,
         )
@@ -780,7 +804,9 @@ class RunLoop:
                     or self._symphony_experience.is_trigger(prompt)
                 )
                 model_resolution = (
-                    None if local_symphony else await self._resolution_for_thread(thread_id)
+                    None
+                    if local_symphony
+                    else original_resolution or await self._resolution_for_thread(thread_id)
                 )
 
                 async with self._lock:
@@ -823,12 +849,17 @@ class RunLoop:
             raise
         return run_id
 
-    async def decide_boundary(self, *, thread_id: str, run_id: str, decision: str) -> None:
+    async def decide_boundary(
+        self, *, thread_id: str, run_id: str, decision: str, card_id: str | None = None
+    ) -> None:
         """F198: the owner's Allow once / Allow for this thread / Deny on a waiting card."""
         async with self._lock:
             state = self._threads.get(thread_id)
             active = None if state is None else state.active
             waiting = None if active is None else active.boundary_decision
+            # WALL workspace / A-099: an old click must not release a later native request.
+            if active is not None and active.native_request_id != card_id:
+                raise ValueError("This is no longer the waiting request.")
             if active is None or active.turn.run_id != run_id or waiting is None or waiting.done():
                 # F198: an answer belongs to the card its own run still waits on.
                 raise ValueError("No boundary card is waiting on this run.")
@@ -1100,8 +1131,14 @@ class RunLoop:
                 in self._transcript_journal.front_prompts(thread_id).values()
                 and active.turn.model_target is None
             ):
-                # WALL tool calls / SD-114: the front conversation cannot delegate to a native tool.
-                raise ValueError("Select a Nocturne model for this T3 conversation.")
+                # WALL tool calls / SD-130: only the verified imported session may resume here.
+                binding = self._transcript_journal.subscription_binding(thread_id)
+                if not active.turn.original_session or not binding:
+                    # WALL tool calls / SD-114: ordinary front threads use Nocturne's agent.
+                    raise ValueError("Select a Nocturne model for this T3 conversation.")
+                if binding.get("native_session") != active.turn.original_session:
+                    # WALL tool calls / SD-130: a queued prompt cannot change native sessions.
+                    raise T3Error("The original tool session has changed.")
             if model_resolution is not None and self._offline_resolution is not None:
                 available = await self._offline_resolution(model_resolution)
                 if available.model != model_resolution.model:
@@ -1511,10 +1548,7 @@ class RunLoop:
                 message = (
                     f"This conversation now uses {model} through {tool}. "
                     "The first message to this tool includes earlier user and assistant text "
-                    "from the conversation history. The tool starts in an empty private folder "
-                    "inside your Nocturne home. Your project files stay in their own folder. "
-                    "The tool can read other paths if its own permissions allow it. "
-                    "The tool controls its own actions outside Nocturne’s fence."
+                    "from the conversation history."
                 )
             elif previous.model == resolution.model:
                 message = (
@@ -2330,25 +2364,35 @@ class RunLoop:
         if journal is None:
             return {}
         return {
-            transcript.thread_id: _ThreadState(
-                messages=[deepcopy(message) for message in transcript.messages],
-                message_history=self._rehydrate_model_history(transcript),
-                resolved_model=transcript.resolved_model or self._initial_resolved_model,
-                project_key=transcript.project_key,
-                project_label=transcript.project_label,
-                workspace_root=transcript.workspace_root,
-                current_location=transcript.current_location,
-                repository=transcript.repository,
-            )
+            transcript.thread_id: self._restored_state(transcript)
             for transcript in journal.hydrate_threads()
         }
+
+    def register_import(self, thread_id: str) -> None:
+        if thread_id not in self._threads and self._transcript_journal:
+            transcript = self._transcript_journal.current_thread(thread_id)
+            if transcript:
+                self._threads[thread_id] = self._restored_state(transcript)
+
+    def _restored_state(self, transcript: HydratedTranscript) -> _ThreadState:
+        return _ThreadState(
+            messages=[deepcopy(message) for message in transcript.messages],
+            message_history=self._rehydrate_model_history(transcript),
+            resolved_model=transcript.resolved_model or self._initial_resolved_model,
+            project_key=transcript.project_key,
+            project_label=transcript.project_label,
+            workspace_root=transcript.workspace_root,
+            current_location=transcript.current_location,
+            repository=transcript.repository,
+            imported=transcript.imported_title is not None,
+        )
 
     @staticmethod
     def _rehydrate_model_history(transcript: HydratedTranscript) -> tuple[object, ...]:
         from pydantic_ai.messages import ModelMessagesTypeAdapter
 
         history: list[object] = []
-        messages = transcript.messages
+        messages = [message for message in transcript.messages if not message.get("imported")]
         for index in range(0, len(messages) - 1, 2):
             user = messages[index]
             assistant = messages[index + 1]
