@@ -328,7 +328,23 @@ def test_a_thread_born_in_t3_is_the_open_thread_only_once_the_journal_holds_it(t
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "kind", ["image", "file", "damaged", "multiple", "oversize", "recover_text", "recover_image"]
+    "kind",
+    [
+        "image",
+        "file",
+        "damaged",
+        "multiple",
+        "oversize",
+        "recover_text",
+        "recover_image",
+        "blank",
+        "spaces",
+        "compact_image",
+        "move_image",
+        "compact_case",
+        "empty_file",
+        "size_mismatch",
+    ],
 )
 async def test_paperclip_preserves_image_bytes_or_explains_the_refusal(tmp_path, kind):
     """P4 / FL-070: files from T3 must not disappear into a text-only paid turn."""
@@ -338,8 +354,15 @@ async def test_paperclip_preserves_image_bytes_or_explains_the_refusal(tmp_path,
     block = {"type": "image", "mimeType": "image/gif", "data": base64.b64encode(data).decode()}
     files = [{"type": "image", "mimeType": "image/gif", "sizeBytes": len(data)}]
     blocks = [{"type": "text", "text": "T3 instructions"}, block]
-    if kind == "file":
+    if kind in {"file", "empty_file"}:
         files = [{"type": "file", "mimeType": "text/plain"}]
+        blocks.pop()
+        if kind == "empty_file":
+            blocks.clear()
+    elif kind == "size_mismatch":
+        files[0]["sizeBytes"] -= 1
+    elif kind == "compact_case":
+        files.clear()
         blocks.pop()
     elif kind == "damaged":
         block["data"] = "AA=="
@@ -354,6 +377,13 @@ async def test_paperclip_preserves_image_bytes_or_explains_the_refusal(tmp_path,
             blocks.pop()
     run = dict(status="running", providerInstanceId="nocturne", userMessageId="current")
     message = dict(role="user", id="current", text="Describe this", attachments=files)
+    message["text"] = {
+        "blank": "",
+        "spaces": "   ",
+        "compact_image": "/compact",
+        "move_image": "/move docs",
+        "compact_case": " /COMPACT ",
+    }.get(kind, message["text"])
     client = SimpleNamespace(
         environment_id="env",
         call=AsyncMock(return_value=dict(thread={}, runs=[run], messages=[message])),
@@ -386,7 +416,9 @@ async def test_paperclip_preserves_image_bytes_or_explains_the_refusal(tmp_path,
     session.session, session.cwd = "thread", tmp_path
     session.send, session.text = AsyncMock(), AsyncMock()
     await session.prompt(7, blocks)
-    session.send.assert_awaited_once_with(id=7, result={"stopReason": "end_turn"})
+    session.send.assert_awaited_once_with(
+        id=7, result={"stopReason": "refusal" if kind == "compact_case" else "end_turn"}
+    )
     if kind == "recover_text":
         assert loop.submit.await_args.kwargs["image"] is None
     elif kind in {"image", "recover_image"}:
@@ -395,7 +427,9 @@ async def test_paperclip_preserves_image_bytes_or_explains_the_refusal(tmp_path,
         assert sent["image"].decoded_bytes() == data
     else:
         loop.submit.assert_not_awaited()
-        assert "image" in session.text.await_args.args[0].lower()
+        assert ("compact" if kind == "compact_case" else "image") in session.text.await_args.args[
+            0
+        ].lower()
 
 
 @pytest.mark.asyncio
@@ -583,6 +617,7 @@ async def test_stop_while_queued_cancels_only_the_second_turn(tmp_path):
     )
     session.session, session.cwd = "thread", tmp_path
     session.send = AsyncMock()
+    session.text = AsyncMock()
     turn = asyncio.create_task(session.prompt(1, [{"type": "text", "text": "second"}]))
     try:
         await asyncio.wait_for(queued.wait(), 2)
@@ -598,3 +633,313 @@ async def test_stop_while_queued_cancels_only_the_second_turn(tmp_path):
         release_second.set()
         await turn
         await loop.close()
+
+
+async def acp_exchange(session, *requests):
+    import asyncio
+    import json
+    from unittest.mock import Mock
+
+    session.reader = asyncio.StreamReader()
+    session.writer = Mock(drain=AsyncMock())
+    for rid, method, params in requests:
+        session.reader.feed_data(
+            json.dumps(dict(id=rid, method=method, params=params)).encode() + b"\n"
+        )
+    session.reader.feed_eof()
+    await session.serve()
+    return [json.loads(call.args[0]) for call in session.writer.write.call_args_list]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["session/new", "session/load"])
+async def test_a_moved_project_gets_a_reply_and_keeps_the_connection(tmp_path, method):
+    """P4 / FL-076: a stale project address must explain the failure without losing the client."""
+    session = FrontSession(None, None, None, None)
+    frames = await acp_exchange(
+        session, (1, method, {"cwd": str(tmp_path / "gone")}), (2, "initialize", {})
+    )
+    assert "folder" in frames[0]["error"]["message"].lower()
+    assert frames[1]["result"]["protocolVersion"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "caps,enabled",
+    [
+        (None, False),
+        ({"session": {"compaction": False}}, False),
+        ({"session": {"compaction": {}}}, True),
+    ],
+)
+async def test_compaction_updates_require_the_negotiated_capability(caps, enabled):
+    """P4 / SD-114: an absent or disabled capability cannot opt the client into notifications."""
+    session = FrontSession(None, None, None, None)
+    await acp_exchange(session, (1, "initialize", {"clientCapabilities": caps}))
+    assert session.can_show_compaction is enabled
+
+
+@pytest.mark.asyncio
+async def test_stop_after_compaction_still_displays_its_receipt(tmp_path):
+    """P4 / FL-044: Stop during streaming does not undo a committed compaction."""
+    journal = TranscriptJournal(tmp_path)
+    journal.append_compaction_record("thread", {"run_id": "r", "event_uid": "receipt"})
+    session = FrontSession(SimpleNamespace(journal=journal), None, None, None)
+    session.thread, session.can_show_compaction = "thread", True
+    session.send, session.update = AsyncMock(), AsyncMock()
+    await session.finish(7, "cancelled", "r", "keep working", True)
+    session.update.assert_awaited_once_with(
+        sessionUpdate="compaction_update", compactionId="receipt", status="completed"
+    )
+    session.send.assert_awaited_once_with(id=7, result={"stopReason": "cancelled"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad", [{"text": "hello"}, {"messageId": None, "text": "hello"}, {"messageId": "m"}]
+)
+async def test_malformed_t3_history_only_marks_its_own_thread(tmp_path, bad):
+    """P4 / SD-114: one unreadable user item must not end the shared catalog follower."""
+    from harness.t3_front import OUT_OF_STEP, FrontServer
+
+    j = TranscriptJournal(tmp_path)
+    key = j.bind_front_prompt("thread", "env", "native", "m")
+    j.append_message(
+        "thread",
+        dict(role="user", message_id=key, content="hello", state="end_turn"),
+        parent_id=None,
+    )
+    j.append_message(
+        "thread", dict(role="assistant", message_id="answer", content="ok"), parent_id=key
+    )
+    client = SimpleNamespace(
+        environment_id="env",
+        call=AsyncMock(return_value=dict(thread={"title": "T"}, runs=[])),
+        orchestration_get=AsyncMock(
+            return_value={"items": [{"item": {"type": "user_message", **bad}}]}
+        ),
+        dispatch=AsyncMock(),
+    )
+    assert await FrontServer(tmp_path, None, j, tmp_path).sync_thread(client, j.catalog()[0])
+    client.dispatch.assert_awaited_once_with(
+        "native", "thread.metadata.update", title=OUT_OF_STEP + "T"
+    )
+
+
+@pytest.mark.asyncio
+async def test_deleted_t3_thread_is_not_an_openable_stage_route(tmp_path):
+    """P4 / SD-124: a deleted T3 projection still answers but its old URL cannot show the thread."""
+    from harness.t3_front import FrontServer
+
+    j = TranscriptJournal(tmp_path)
+    j.append_thread_context("thread", "project")
+    j.bind_front_window("thread", "env")
+    front = FrontServer(tmp_path, None, j, tmp_path)
+    front.client = AsyncMock(
+        return_value=SimpleNamespace(
+            environment_id="env",
+            origin="http://127.0.0.1:20000",
+            call=AsyncMock(
+                return_value={"thread": {"title": "T", "deletedAt": "today"}, "runs": []}
+            ),
+            orchestration_get=AsyncMock(return_value={"items": []}),
+        )
+    )
+    front.through.start = AsyncMock()
+    assert await front.frame_url("http://127.0.0.1:20001", "thread", paired=True) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("already_replaced", [False, True])
+async def test_a_steering_cancel_waits_for_the_prompt_identity(tmp_path, already_replaced):
+    """P4 / FL-075: steering during the initial projection must preserve the first Nocturne run."""
+    import asyncio
+
+    first_read, resume = asyncio.Event(), asyncio.Event()
+    initial = dict(
+        id="r",
+        rootNodeId="first",
+        status="running",
+        providerInstanceId="nocturne",
+        userMessageId="m",
+    )
+    changed = dict(
+        runs=[dict(id="r", activeAttemptId="b")],
+        attempts=[
+            dict(runId="r", id="a", rootNodeId="first", status="superseded"),
+            dict(
+                runId="r", id="b", rootNodeId="second", status="running", reason="steering_restart"
+            ),
+        ],
+    )
+
+    async def projection(*_):
+        if first_read.is_set():
+            return changed
+        first_read.set()
+        await resume.wait()
+        if already_replaced:
+            return dict(
+                thread={},
+                runs=[
+                    dict(initial, activeAttemptId="b", rootNodeId="second", userMessageId="next")
+                ],
+                attempts=changed["attempts"],
+                messages=[dict(id="next", role="user", text="second")],
+            )
+        return dict(thread={}, runs=[initial], messages=[dict(id="m", role="user", text="first")])
+
+    client = SimpleNamespace(
+        environment_id="env",
+        call=projection,
+        orchestration_get=AsyncMock(return_value={"items": [user_item("m", "first")]}),
+    )
+    loop = AsyncMock()
+
+    async def snapshot(thread, sink, **kw):
+        await sink(SimpleNamespace(payload=SimpleNamespace(messages=[], active_run=None)))
+
+    loop.request_snapshot.side_effect = snapshot
+
+    async def submit(**kw):
+        for kind in ["run.started", "run.done"]:
+            await kw["sink"](
+                SimpleNamespace(
+                    type=kind, payload=SimpleNamespace(run_id="local", stop_reason="end_turn")
+                )
+            )
+        return "local"
+
+    loop.submit.side_effect = submit
+    session = FrontSession(
+        SimpleNamespace(
+            client=AsyncMock(return_value=client), loop=loop, journal=TranscriptJournal(tmp_path)
+        ),
+        "native",
+        None,
+        None,
+    )
+    session.session, session.cwd = "thread", tmp_path
+    session.send, session.text = AsyncMock(), AsyncMock()
+    session.turn = asyncio.create_task(session.prompt(1, [{"type": "text", "text": "first"}]))
+    await first_read.wait()
+    interrupt = asyncio.create_task(session.window_cancel())
+    await asyncio.sleep(0)
+    resume.set()
+    await asyncio.gather(interrupt, session.turn)
+    if already_replaced:
+        loop.submit.assert_not_awaited()
+        assert "resend" in session.text.await_args.args[0]
+    else:
+        loop.submit.assert_awaited_once()
+    loop.cancel.assert_not_awaited()
+    assert session.superseded
+
+
+@pytest.mark.asyncio
+async def test_replacement_waits_for_superseded_response_cleanup():
+    """P4 / FL-075: T3 can send the replacement as soon as the cancelled response is visible."""
+    import asyncio
+
+    session = FrontSession(None, "native", None, None)
+    session.session = "s"
+    session.superseded = True
+    session.turn = asyncio.create_task(asyncio.sleep(0))
+    session.prompt = AsyncMock()
+    frames = await acp_exchange(
+        session,
+        (2, "session/prompt", {"sessionId": "s", "prompt": [{"type": "text", "text": "next"}]}),
+    )
+    assert not any("error" in f for f in frames)
+    session.prompt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_waiting_turn_points_to_the_first_answer_and_relays_its_review(tmp_path):
+    """P4 / FL-075: a queued turn cannot leave its predecessor's review invisible in T3."""
+    s = SimpleNamespace
+    client = s(
+        environment_id="env",
+        call=AsyncMock(
+            return_value=dict(
+                thread={},
+                runs=[dict(status="running", providerInstanceId="nocturne", userMessageId="m")],
+                messages=[dict(id="m", role="user", text="second")],
+            )
+        ),
+        orchestration_get=AsyncMock(return_value={"items": [user_item("m", "second")]}),
+    )
+    loop = AsyncMock()
+
+    async def snapshot(thread, sink, **kw):
+        await sink(s(payload=s(messages=[], active_run=s(run_id="one"), open_gate=None)))
+
+    async def submit(**kw):
+        for kind, run in [
+            ("gate.open", "one"),
+            ("run.done", "one"),
+            ("run.started", "two"),
+            ("run.done", "two"),
+        ]:
+            await kw["sink"](s(type=kind, payload=s(run_id=run, stop_reason="end_turn")))
+        return "two"
+
+    loop.request_snapshot.side_effect = snapshot
+    loop.submit.side_effect = submit
+    session = FrontSession(
+        s(client=AsyncMock(return_value=client), loop=loop, journal=TranscriptJournal(tmp_path)),
+        "native",
+        None,
+        None,
+    )
+    session.session, session.cwd = "thread", tmp_path
+    session.send, session.text, session.show_card, session.dismiss_card = (
+        AsyncMock(),
+        AsyncMock(),
+        AsyncMock(),
+        AsyncMock(),
+    )
+    await session.prompt(2, [{"type": "text", "text": "second"}])
+    assert "Nocturne" in session.text.await_args.args[0]
+    session.show_card.assert_awaited_once()
+    assert session.dismiss_card.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_load_shows_an_already_captured_image_with_no_caption(tmp_path):
+    """P4 / FL-070: reopening an older captionless image must still show the user's turn."""
+    from harness.envelope import ImageInput, generate_ulid
+
+    journal = TranscriptJournal(tmp_path)
+    prompt = generate_ulid()
+    image = ImageInput(kind="image", media_type="image/gif", data_base64="R0lGODlh")
+    view = journal.append_image_attachment("thread", prompt, image)
+    journal.append_message(
+        "thread",
+        dict(role="user", message_id=prompt, content="", image=view.model_dump()),
+        parent_id=None,
+    )
+    session = FrontSession(SimpleNamespace(journal=journal), None, None, None)
+    frames = await acp_exchange(
+        session, (1, "session/load", {"sessionId": "thread", "cwd": str(tmp_path)})
+    )
+    updates = [f["params"]["update"] for f in frames if "params" in f]
+    assert any(
+        u["sessionUpdate"] == "user_message_chunk" and "image" in u["content"]["text"].lower()
+        for u in updates
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["archivedAt", "deletedAt"])
+async def test_t3_retired_thread_does_not_accept_a_late_prompt(tmp_path, field):
+    """P4 / FL-124: a provider request racing a T3 archive or delete must explain the refusal."""
+    client = SimpleNamespace(
+        orchestration_get=AsyncMock(return_value={"items": [user_item("m", "next")]})
+    )
+    session = FrontSession(
+        SimpleNamespace(journal=TranscriptJournal(tmp_path)), "native", None, None
+    )
+    session.thread = "thread"
+    reason = await session.admission_reason(client, {"thread": {field: "today"}}, "m")
+    assert ("archived" if field == "archivedAt" else "deleted") in reason.lower()

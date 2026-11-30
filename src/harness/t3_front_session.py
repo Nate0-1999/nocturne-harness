@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import quote
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+from harness.commands import move_command_text
 from harness.envelope import ImageInput, StopReason
 from harness.project_path import repository_root
 from harness.t3_client import T3Error
@@ -34,7 +35,14 @@ def prompt_image(attachments, blocks):
         or block.get("mimeType") != attachment.get("mimeType")
     ):
         raise ValueError(IMAGE_GUIDE)
-    return ImageInput(kind="image", media_type=block.get("mimeType"), data_base64=block.get("data"))
+    image = ImageInput(
+        kind="image", media_type=block.get("mimeType"), data_base64=block.get("data")
+    )
+    if attachment.get("sizeBytes") is not None and attachment["sizeBytes"] != len(
+        image.decoded_bytes()
+    ):
+        raise ValueError(IMAGE_GUIDE)
+    return image
 
 
 def captured_prompts(journal, thread, users):
@@ -73,6 +81,7 @@ class FrontSession:
         self.turn_client = None
         self.events = None
         self.superseded = False
+        self.pending_interrupt = False
         self.can_show_compaction = False
 
     async def send(self, **message):
@@ -92,6 +101,9 @@ class FrontSession:
 
     async def window_cancel(self):
         # T3 commits the replacement attempt before it interrupts the old provider.
+        if self.turn and not self.turn.done() and not self.native_run:
+            self.pending_interrupt = True
+            return
         if self.native_run and self.node:
             try:
                 projection = await self.turn_client.call(
@@ -134,8 +146,8 @@ class FrontSession:
                 params = request.get("params", {})
                 rid = request.get("id")
                 if method == "initialize":
-                    session_caps = params.get("clientCapabilities", {}).get("session", {})
-                    self.can_show_compaction = "compaction" in session_caps
+                    session_caps = (params.get("clientCapabilities") or {}).get("session") or {}
+                    self.can_show_compaction = isinstance(session_caps.get("compaction"), dict)
                     result = {
                         "protocolVersion": 1,
                         "agentCapabilities": {
@@ -164,7 +176,17 @@ class FrontSession:
                     if start + 256 < len(sessions):
                         result["nextCursor"] = str(start + 256)
                 elif method in {"session/new", "session/load"}:
-                    self.cwd = Path(params["cwd"]).resolve(strict=True)
+                    try:
+                        self.cwd = Path(params["cwd"]).resolve(strict=True)
+                    except (FileNotFoundError, NotADirectoryError):
+                        await self.send(
+                            id=rid,
+                            error={
+                                "code": -32602,
+                                "message": "Folder moved. Choose its new location in Nocturne.",
+                            },
+                        )
+                        continue
                     self.workspace_root = str(self.cwd)
                     journal_id = None
                     if self.native:
@@ -211,13 +233,16 @@ class FrontSession:
                                 self.workspace_root = transcript.workspace_root
                             for item in transcript.messages if transcript else ():
                                 role = item["role"]
-                                if role in {"user", "assistant"} and item.get("content"):
+                                content = item.get("content", "")
+                                if role == "user" and item.get("image") and not content.strip():
+                                    content = "Attached image"
+                                if role in {"user", "assistant"} and content:
                                     await self.update(
                                         sessionUpdate="user_message_chunk"
                                         if role == "user"
                                         else "agent_message_chunk",
                                         messageId=item["message_id"],
-                                        content={"type": "text", "text": item["content"]},
+                                        content={"type": "text", "text": content},
                                     )
                             result = dict(MODELS)
                         else:
@@ -239,12 +264,16 @@ class FrontSession:
                     await self.window_cancel()
                     continue
                 elif method == "session/prompt":
+                    if self.turn is not None and self.superseded:
+                        await self.turn  # T3 can already see its reply while detach is finishing.
                     if self.turn is not None and not self.turn.done():
                         await self.send(
                             id=rid, error={"code": -32600, "message": "A turn is already running."}
                         )
                     else:
-                        self.stopping = self.cancel_sent = self.superseded = False
+                        self.stopping = self.cancel_sent = self.superseded = (
+                            self.pending_interrupt
+                        ) = False
                         self.turn = asyncio.create_task(self.prompt(rid, params.get("prompt", [])))
                     continue
                 elif method == "session/set_model" and params.get("modelId") == "default":
@@ -273,6 +302,10 @@ class FrontSession:
                 await asyncio.gather(self.turn, return_exceptions=True)
 
     async def admission_reason(self, client, projection, message_id):
+        if projection["thread"].get("deletedAt"):
+            return "T3 deleted this thread. Open the conversation in Nocturne."
+        if projection["thread"].get("archivedAt"):
+            return "T3 archived this thread. Restore it in T3 before sending a message."
         if projection["thread"].get("forkedFrom"):
             return "This fork has T3-only history. Open the original conversation in Nocturne."
         transcript = await client.orchestration_get(
@@ -286,6 +319,8 @@ class FrontSession:
             if item.get("freshContext"):
                 return CLEARED
             through_current.append(item)
+            if not isinstance(item.get("messageId"), str):
+                return "T3 could not identify the earlier message. Open this thread in Nocturne."
             if item["messageId"] == message_id:
                 break
         else:
@@ -314,12 +349,12 @@ class FrontSession:
         await self.send(id=rid, result={"stopReason": "refusal"})
 
     async def finish(self, rid, state, run, text, show_compactions=False):
-        manual = text.strip() == "/compact"
-        if state == "end_turn" and (manual or (show_compactions and self.can_show_compaction)):
+        manual = text.strip().lower() == "/compact"
+        if manual or (show_compactions and self.can_show_compaction):
             records = [
                 r for r in self.front.journal.compaction_records(self.thread) if r["run_id"] == run
             ]
-            if manual and not records:
+            if state == "end_turn" and manual and not records:
                 # A completed ACP prompt for /compact would tell T3 it discarded old context.
                 state = "refusal"
             if self.can_show_compaction:
@@ -336,7 +371,7 @@ class FrontSession:
         events = asyncio.Queue()
         sink = events.put
         try:
-            if not self.native or self.cwd is None or not blocks:
+            if not self.native or self.cwd is None:
                 raise T3Error("Open a project conversation and send a prompt.")
             client = await self.front.client()
             projection = await client.call(
@@ -359,9 +394,25 @@ class FrontSession:
             self.node = runs[0].get("rootNodeId")
             self.native_run = runs[0].get("id")
             self.turn_client = client
+            steering = any(
+                a["id"] == runs[0].get("activeAttemptId") and a["reason"] == "steering_restart"
+                for a in projection.get("attempts", [])
+            )
+            if self.pending_interrupt:
+                if steering:
+                    # ACP supplies no attempt ID to distinguish this replacement.
+                    self.superseded = True
+                    return await self.refuse(
+                        rid,
+                        "The turn changed before Nocturne could identify it. "
+                        "Check the journal and resend the missing message.",
+                    )
+                await self.window_cancel()
             message = next(m for m in projection["messages"] if m["id"] == message_id)
             if message["role"] != "user":
                 raise T3Error("T3 could not match the user message for this turn.")
+            if not blocks and not message.get("attachments"):
+                raise T3Error("Open a project conversation and send a prompt.")
             replay = message_id.startswith("nocturne-journal-")
             if replay:
                 # Display an existing answer without selecting a thread or creating a model run.
@@ -381,8 +432,31 @@ class FrontSession:
                     await self.text(IMAGE_GUIDE)
                     await self.send(id=rid, result={"stopReason": "end_turn"})
                     return
+                text = message.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    await self.text(
+                        "Add a message describing what to do with the image."
+                        if image
+                        else "Enter a message to continue."
+                    )
+                    await self.send(id=rid, result={"stopReason": "end_turn"})
+                    return
+                compact = text.strip().lower() == "/compact"
+                if image and (
+                    compact or text.startswith("/compact ") or move_command_text(text) is not None
+                ):
+                    await self.text(
+                        "Send this command without an image, or describe what to do with the image."
+                    )
+                    await self.send(id=rid, result={"stopReason": "end_turn"})
+                    return
+                if compact and text != "/compact":
+                    return await self.refuse(
+                        rid, "Type /compact on its own to compact this conversation."
+                    )
                 await loop.request_snapshot(self.thread, sink, workspace_root=self.workspace_root)
-                messages = (await events.get()).payload.messages
+                snapshot = (await events.get()).payload
+                messages = snapshot.messages
                 prompt_id = self.front.journal.bind_front_prompt(
                     self.thread, client.environment_id, self.native, message_id
                 )
@@ -418,15 +492,27 @@ class FrontSession:
             self.events = events
             if self.superseded:
                 events.put_nowait(None)
+            elif getattr(snapshot, "active_run", None) or steering:
+                await self.text(
+                    "Open this conversation in Nocturne for the earlier turn’s full answer "
+                    "and any requests awaiting review.\n\n"
+                )
+                if getattr(snapshot, "open_gate", None):
+                    await self.show_card("Review the memories in Nocturne’s window")
             compacted = False
             while True:
                 envelope = await events.get()
                 if envelope is None:
+                    self.card = None  # T3 cancels this attempt’s pending requests on replacement.
                     self.run = None
                     await self.send(id=rid, result={"stopReason": "cancelled"})
                     return
                 payload = envelope.payload
-                if getattr(payload, "run_id", None) != run:
+                ours = getattr(payload, "run_id", None) == run
+                if not ours and (
+                    self.run
+                    or envelope.type not in {"run.delta", "gate.open", "gate.dismiss", "run.done"}
+                ):
                     continue
                 if envelope.type == "run.started":
                     # submit() also returns queued IDs. Stop can act once this run is active.
@@ -434,10 +520,11 @@ class FrontSession:
                     if self.stopping:
                         await self.cancel()
                 elif envelope.type == "run.delta":
-                    if payload.kind == "text":
+                    if ours and payload.kind == "text":
                         await self.text(payload.text)
                     elif (
-                        payload.kind == "event"
+                        ours
+                        and payload.kind == "event"
                         and payload.event.get("event_kind") == "compaction_completed"
                     ):
                         compacted = True
@@ -455,6 +542,8 @@ class FrontSession:
                     await self.dismiss_card(client)
                 elif envelope.type == "run.done":
                     await self.dismiss_card(client)
+                    if not ours:
+                        continue
                     if payload.stop_reason not in {"cancelled", "end_turn"}:
                         self.run = None
                         raise T3Error(payload.error_message or "Nocturne stopped the turn.")

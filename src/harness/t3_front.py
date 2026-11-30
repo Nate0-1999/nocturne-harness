@@ -137,12 +137,12 @@ class FrontServer(T3Server):
         if row is not None and not row.archived:
             try:
                 async with self.syncing:
-                    await self.sync_thread(client, row, opened=True)
+                    available = await self.sync_thread(client, row, opened=True)
+                native = self.journal.front_thread(thread, client.environment_id)
+                if native is not None and available is not None:
+                    route = f"/{client.environment_id}/{quote(native, safe='')}"
             except (OSError, T3Error, httpx.HTTPError, TimeoutError):
                 pass  # T3 still opens, on its own first screen.
-            native = self.journal.front_thread(thread, client.environment_id)
-            if native is not None:
-                route = f"/{client.environment_id}/{quote(native, safe='')}"
         if paired:
             return route and self.through.origin + route
         return await self.browser_url(self.through.origin, route or "/")
@@ -175,7 +175,7 @@ class FrontServer(T3Server):
                 try:
                     async with self.syncing:
                         settled = await self.sync_thread(client, row)
-                    if settled:
+                    if settled is not False:
                         seen[row.thread_id] = row.updated_at
                 except (OSError, T3Error, httpx.HTTPError, TimeoutError) as exc:
                     logging.getLogger(__name__).warning(
@@ -192,9 +192,10 @@ class FrontServer(T3Server):
         if not users and native is None and not opened:
             # An empty thread gets its T3 thread only when the owner opens it (SD-124).
             return True
-        if users and (
+        pending = users and (
             users[-1].get("state") not in StopReason or history.messages[-1]["role"] != "assistant"
-        ):
+        )
+        if pending and (not opened or native is None):
             return False
         if native is None:
             root = row.workspace_root or str(self.default_root)
@@ -238,15 +239,24 @@ class FrontServer(T3Server):
             )
             self.journal.bind_front_window(row.thread_id, client.environment_id)
         projection = await client.call("orchestration.getThreadProjection", {"threadId": native})
-        if any(r["status"] not in TERMINAL for r in projection["runs"]):
+        if projection["thread"].get("deletedAt"):
+            return None  # T3 retains a tombstone; the Stage cannot open its former route.
+        if projection["thread"].get("archivedAt"):
+            return True  # The archived window remains readable. Do not send a mirror into it.
+        if pending or any(r["status"] not in TERMINAL for r in projection["runs"]):
             return False
         transcript = await client.orchestration_get(f"threads/{quote(native, safe='')}/transcript")
         bindings = captured_prompts(self.journal, row.thread_id, users)
         visible = []
         for row in transcript["items"]:
             item = row["item"]
-            if item["type"] == "user_message" and (prompt := journal_prompt_id(item, bindings)):
-                visible.append((prompt, item["text"]))
+            if item["type"] != "user_message":
+                continue
+            if not isinstance(item.get("messageId"), str):
+                visible.append((None, None))  # Unidentifiable history cannot be mirrored safely.
+                break
+            if prompt := journal_prompt_id(item, bindings):
+                visible.append((prompt, item.get("text")))
         title = projection["thread"]["title"]
         if visible != [(m["message_id"], m["content"]) for m in users[: len(visible)]]:
             if not title.startswith(OUT_OF_STEP):
