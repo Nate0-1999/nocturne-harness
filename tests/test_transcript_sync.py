@@ -148,3 +148,29 @@ async def test_off_while_backup_is_on_the_wire_stops_the_next_request(tmp_path):
     engine.set_enabled(True)
     await engine.sync_once()
     assert [r.sequence for r in spine.requests[-1].records] == [101]
+
+
+@pytest.mark.asyncio
+async def test_lost_backup_ack_retries_exact_rows_and_changed_prefix_reaches_palace(tmp_path):
+    """A-057: the Palace can verify lost acknowledgements and reject a rewritten prefix."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message(THREAD_ID, _message(), parent_id=None)
+
+    class LostAck(_Spine):
+        async def append_transcripts(self, request):
+            result = await super().append_transcripts(request)
+            if len(self.requests) == 1:
+                raise ConnectionError("Palace reply lost")
+            return result
+
+    spine = LostAck()
+    await TranscriptSyncEngine(journal, spine, "local", enabled=True).sync_once()
+    reopened = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    await reopened.sync_once()
+    assert len(spine.requests) == 2
+    assert spine.requests[0] == spine.requests[1]
+    path = journal.path_for_thread(THREAD_ID)
+    path.write_bytes(path.read_bytes().replace(b"Restore my conversation", b"A different message"))
+    await reopened.sync_once()
+    assert spine.requests[-1].records[0].sequence == 1
+    assert spine.requests[-1].records[0].sha256 != spine.requests[0].records[0].sha256

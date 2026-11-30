@@ -3,11 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 
-from harness.spine_client import AppendTranscriptsRequest, SpineClient, TranscriptRecordInput
-from harness.transcript import TranscriptJournal
+from pydantic import BaseModel, Field
+
+from harness.onboarding import _atomic_write_config
+from harness.spine_client import (
+    AppendTranscriptsRequest,
+    SpineClient,
+    TranscriptRecordInput,
+    TranscriptStatus,
+)
+from harness.transcript import JournalCloudRecord, TranscriptJournal
+
+
+class _BackupProgress(BaseModel):
+    stamps: dict[str, tuple[int, int, int]] | None = None
+    prefixes: dict[str, tuple[int, str]] = Field(default_factory=dict)
+    status: TranscriptStatus | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,8 +54,13 @@ class TranscriptSyncEngine:
         self._interval_seconds = interval_seconds
         self._task: asyncio.Task[None] | None = None
         self._wake = asyncio.Event()
-        self._record_count: int | None = None
-        self._latest_received_at: datetime | None = None
+        destination = f"{getattr(spine, 'base_url', '')}\n{principal_id}"
+        key = hashlib.sha256(destination.encode()).hexdigest()
+        self._checkpoint = journal.root.with_name(f".{journal.root.name}-backup-{key}.json")
+        try:
+            self._progress = _BackupProgress.model_validate_json(self._checkpoint.read_bytes())
+        except (OSError, ValueError):
+            self._progress = _BackupProgress()
         self._error: str | None = None
         self._syncing = False
 
@@ -62,6 +83,7 @@ class TranscriptSyncEngine:
         self._wake.set()
 
     def snapshot(self) -> TranscriptSyncSnapshot:
+        status = self._progress.status
         if not self._enabled:
             state = "off"
         elif self._error is not None:
@@ -69,12 +91,12 @@ class TranscriptSyncEngine:
         elif self._syncing:
             state = "syncing"
         else:
-            state = "synced" if self._record_count is not None else "starting"
+            state = "synced" if self._progress.stamps is not None else "starting"
         return TranscriptSyncSnapshot(
             enabled=self._enabled,
             state=state,
-            record_count=self._record_count,
-            latest_received_at=self._latest_received_at,
+            record_count=status.record_count if status else None,
+            latest_received_at=status.latest_received_at if status else None,
             error=self._error,
         )
 
@@ -83,9 +105,17 @@ class TranscriptSyncEngine:
             return
         self._syncing = True
         try:
-            records = self._journal.cloud_records()
-            status = None
+            stamps = {}
+            for path in self._journal.root.glob("*.jsonl"):
+                info = path.lstat()
+                stamps[path.name] = (info.st_ino, info.st_size, info.st_ctime_ns)
+            if stamps == self._progress.stamps:
+                self._error = None
+                return
+            records = await asyncio.to_thread(self._pending_records)
             for offset in range(0, len(records), 100):
+                if not self._enabled:
+                    return
                 batch = records[offset : offset + 100]
                 result = await self._spine.append_transcripts(
                     AppendTranscriptsRequest(
@@ -97,20 +127,43 @@ class TranscriptSyncEngine:
                                 journal_line=record.journal_line,
                                 sha256=record.sha256,
                             )
-                            for record in batch
+                            for record, _ in batch
                         ],
                     )
                 )
-                status = result.status
-            if status is None:
-                status = await self._spine.transcript_status(self._principal_id)
-            self._record_count = status.record_count
-            self._latest_received_at = status.latest_received_at
+                for record, digest in batch:
+                    self._progress.prefixes[record.thread_id] = (record.sequence, digest)
+                self._progress.status = result.status
+                self._progress.stamps = None
+                if offset + len(batch) < len(records):
+                    self._save_progress()
+            self._progress.stamps = stamps
+            self._save_progress()
             self._error = None
         except Exception:
+            self._progress.stamps = None
             self._error = "Transcript backup is waiting for the Palace; it will retry."
         finally:
             self._syncing = False
+
+    def _save_progress(self) -> None:
+        _atomic_write_config(self._checkpoint, self._progress.model_dump_json())
+
+    def _pending_records(self) -> list[tuple[JournalCloudRecord, str]]:
+        pending = []
+        for thread, rows in groupby(self._journal.cloud_records(), key=lambda r: r.thread_id):
+            prefix = hashlib.sha256()
+            checked = []
+            start = 0
+            for row in rows:
+                prefix.update(bytes.fromhex(row.sha256))
+                digest = prefix.hexdigest()
+                checked.append((row, digest))
+                if self._progress.prefixes.get(thread) == (row.sequence, digest):
+                    start = len(checked)
+            # A different prefix must go back through the Palace's immutable-row check.
+            pending.extend(checked[start:])
+        return pending
 
     async def _run(self) -> None:
         while True:
