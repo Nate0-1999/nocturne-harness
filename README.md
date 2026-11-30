@@ -32,7 +32,7 @@ the local database volume. `nocturne open` reopens an already-running UI.
 
 1. **You, on both devices.** Install the Tailscale Mac app and the Tailscale phone app. Sign in to the same personal account and connect both devices.
 2. **You, in Tailscale.** In the admin console’s DNS settings, enable MagicDNS and HTTPS certificates. Choose a Mac device name you are comfortable publishing in the certificate transparency log. [HTTPS setup](https://tailscale.com/docs/how-to/set-up-https-certificates)
-3. **You, on the Mac.** Start Nocturne as usual. Run `nocturne phone on`. Match the name in the phone’s Tailscale app to the list and enter its number.
+3. **You, on the Mac.** Start Nocturne and run `nocturne phone on`. Enter the number matching the name in the phone’s Tailscale app. If the command prints a Tailscale consent link, open it on the Mac, approve Serve, then check `nocturne phone status`. [Tailscale Serve setup](https://tailscale.com/docs/features/tailscale-serve)
 4. **Nocturne, on the Mac.** It prints the approved device and private HTTPS address. You can close the approval terminal. The link runs while Nocturne runs and returns with the same approval when Nocturne restarts. Run `nocturne phone status` to see the device, address or a setup remedy.
 5. **You, on the phone.** Open and bookmark the printed address. Build in Conversation, answer the Deck card and see the receipt in Spend.
 6. **You, on the Mac.** For a lost phone, run `nocturne phone revoke`. Its open connection ends and it stays shut out across restarts. Run `nocturne phone off` to remove the private link and its saved approval. Local use continues.

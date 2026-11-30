@@ -531,3 +531,16 @@ test('an untouched work layer follows the window; an arranged one is kept', () =
     }
   }
 })
+
+/** A-118, SD-133: the owner's first private phone screen needs a working composer. */
+test('an untouched private phone opens Conversation in the local T3 slot', () => {
+  const modules = cloneFactoryStageLayout().layers[0].modules
+  const box = (layout, id) => {
+    const { x, y, width, height } = layout.modules.find(m => m.module_id === id)
+    return { x, y, width, height }
+  }
+  const local = openingStageArrangement(390, 844, modules)
+  const phone = openingStageArrangement(390, 844, modules, true)
+  assert.deepEqual(box(phone, 'conversation'), box(local, 't3'))
+  assert.deepEqual(box(phone, 't3'), box(local, 'conversation'))
+})

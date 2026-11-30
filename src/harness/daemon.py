@@ -923,6 +923,10 @@ def create_app(
                         )
                 else:
                     await not_implemented(message, send)
+        except asyncio.CancelledError:
+            if websocket.scope.get("private_origin"):
+                router.cancel()
+            raise
         except WebSocketDisconnect:
             return
         finally:
