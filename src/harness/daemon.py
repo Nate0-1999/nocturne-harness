@@ -1747,6 +1747,13 @@ def create_dev_app(
             temporary.replace(model_pin_path)
             return {"pins": pins}
 
+        @app.get("/v1/context-sources")
+        async def context_sources():
+            return {
+                "runs": owned_symphony_experience.context_runs(),
+                "delegates": loop.delegated_contexts(),
+            }
+
         @app.get("/v1/symphonies/{symphony_id}")
         async def read_symphony(symphony_id: str):
             stack = await owned_symphony_experience.read(symphony_id)
@@ -1764,6 +1771,7 @@ def create_dev_app(
                 "workers": [
                     {
                         **json.loads(path.read_text()),
+                        "round_scope": path.relative_to(home / "symphonies" / symphony_id).parts[0],
                         "state": json.loads(path.with_name("visualization.json").read_text())[
                             "state"
                         ],

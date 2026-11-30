@@ -4,7 +4,7 @@ import { FarmExplorer } from './FarmExplorer'
 import { Roots } from './Roots'
 import { useRackPlugin, useRackSelection, useRackSnapshot, type RackModuleId } from './rack'
 import { VisualizationScene } from './VisualizationScene'
-import { agentColor, fillKnownTrees, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
+import { agentColor, agentDescription, agentFolder, fillKnownTrees, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
 import { useFarmLayout } from './useFarmLayout'
 import './assets/work-visualization.css'
 import { Button, Select } from './kit'
@@ -184,7 +184,7 @@ export function WorkVisualization({ initialView }: { initialView: 'farm' | 'root
         {view === 'farm' ? farmLook === 'burrows' && <span title="Drag or Ctrl+arrows to orbit; scroll or +/− to zoom.">Pick an ant to follow its agent.</span> : <>
           <span title={`radius = hair + ${WIDTH}·√$ (a fork divides its cross-section by dollars; unpriced = hair; a parent whose trail rolled up less than a fork's price is drawn at its own spend plus its forks' prices) · across = ln(1 + gap / 0.5 s)^1.2 (a longer gap is always a longer bare stretch) · leaf = ${LEAF}·(compressed wait)^0.75 (or its own spend window, if longer), so a longer wait is always a longer reach`}>
             Read the root’s measures in Legend.</span></>}
-        {focused && <span style={{ color: agentColor(focused.id) }}>{focused.label} · {focused.location}</span>}
+        {focused && <span style={{ color: agentColor(focused.id) }}>{agentDescription(focused)} · {focused.location}</span>}
         {closedNote && <span role="status">{closedNote}</span>}
       </aside>
       {(!data || error) && <p className="work-viz__notice" role="status">{error ?? 'Recording the first real state…'}</p>}
@@ -199,10 +199,13 @@ export function WorkVisualization({ initialView }: { initialView: 'farm' | 'root
       {data?.errors.map((item) => <span key={item.feed}>The {item.feed} view could not be loaded. Reload to try again.</span>)}
     </footer>
     <details className="work-viz__data" open><summary>Agents and measured work</summary>
-      <table><thead><tr><th>Agent</th><th>Where</th><th>State</th><th>Spend</th></tr></thead><tbody>
+      <table><thead><tr><th>Agent</th><th>Where</th><th>Run</th><th>State</th><th>Spend</th></tr></thead><tbody>
         {agents.map((agent) => <tr key={agent.id} data-selected={agent.id === selectedId || undefined}>
-          <td><Button variant="bare" onClick={() => pick(agent)} title={agent.label} style={{ color: agentColor(agent.id) }}>{agent.label}</Button></td><td title={agent.location}>{agent.location.startsWith(agent.root) ? `.${agent.location.slice(agent.root.length)}` : agent.location}</td><td>{agent.state}</td>
-          <td>{agent.cost_usd === null ? 'Not yet priced' : `$${Number(agent.cost_usd).toFixed(5)}`}</td>
+          <td data-label="Agent"><Button variant="bare" onClick={() => pick(agent)} title={agent.label} style={{ color: agentColor(agent.id) }}>{agent.label}</Button></td>
+          <td data-label="Where" title={agent.location}>{agentFolder(agent)}</td>
+          <td data-label="Run" title={agent.run_id ?? undefined}>{agent.run_id && agent.parent_id === null && 'Turn '}{agent.run_id?.slice(-8) ?? '—'}</td>
+          <td data-label="State">{agent.outcome ?? agent.state}</td>
+          <td data-label="Spend">{agent.cost_usd === null ? 'Not yet priced' : `$${Number(agent.cost_usd).toFixed(5)}`}</td>
         </tr>)}
       </tbody></table>
     </details>

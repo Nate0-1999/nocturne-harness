@@ -1,4 +1,4 @@
-import { parentPath, type DirectoryEntry, type WorkAgent, type WorkProject } from './visualization.ts'
+import { agentDescription, parentPath, type DirectoryEntry, type WorkAgent, type WorkProject } from './visualization.ts'
 
 export type ExplorerRow = { id: string; node: DirectoryEntry; level: number; parent: string | null; root: string }
 
@@ -39,6 +39,6 @@ export function explorerPresence(agents: WorkAgent[]) {
   }
   return new Map(Array.from(paths, ([path, badges]) => [path, {
     visible: badges.slice(0, 3), remaining: Math.max(0, badges.length - 3),
-    names: badges.map(({ agent, touched }) => `${agent.label} · ${touched ? 'touched this file' : agent.state}`).join('; '),
+    names: badges.map(({ agent, touched }) => `${agentDescription(agent)}${touched ? ' · touched this file' : ''}`).join('; '),
   }]))
 }

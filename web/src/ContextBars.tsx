@@ -35,16 +35,17 @@ const CATEGORIES: Category[] = ['system', 'history', 'memory', 'tools']
 export function ContextBars({ workerSnapshot }: { workerSnapshot?: JsonValue } = {}) {
   const { events, query } = useRackPlugin()
   const rack = useRackSnapshot()
-  const [scope, setScope] = useState<Scope>('ATTUNED')
+  const [storedScope, setScope] = useState<Scope>('ATTUNED')
+  const scope = rack.contextScope ?? storedScope
   const [observation, setObservation] = useState<Observation | null>(null)
   const [failed, setFailed] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [collapsed, setCollapsed] = useState(() => globalThis.innerHeight < 120)
 
   useEffect(() => {
-    if (workerSnapshot !== undefined) return
+    if (workerSnapshot !== undefined || rack.contextScope !== undefined) return
     void events.dispatch({ type: 'rack.scope.get', module_id: 'context_bars' }).then(setScope)
-  }, [events, workerSnapshot])
+  }, [events, workerSnapshot, rack.contextScope])
 
   useEffect(() => {
     if (workerSnapshot !== undefined) return

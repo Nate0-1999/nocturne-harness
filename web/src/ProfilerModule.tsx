@@ -189,7 +189,7 @@ function Profiler({ threadId, liveId }: { threadId: string | null; liveId?: stri
       <ol>{row(shown, 0)}</ol>
     </div>}
     {picked?.given && <GoingIn agent={picked} onClose={() => setChosen(null)} />}
-    {!shown && profile && !liveId && <>
+    {!shown && (!threadId || profile) && !liveId && <>
       <EmptyState title={threadId ? 'No agents are running in this conversation.' : 'Select a conversation to profile its agents.'} />
       {finished.length > 0 && <ol className="profiler-runs" aria-label="Finished runs">
         {finished.map((entry) => <li key={entry.id}>

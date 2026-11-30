@@ -326,6 +326,17 @@ class SymphonyExperience:
             if stack.state == "running":
                 yield stack.thread_id, stack.symphony_id
 
+    def context_runs(self) -> list[dict[str, str]]:
+        """Pick a Symphony across conversations without loading their transcripts."""
+        return [
+            {
+                "symphony_id": stack.symphony_id,
+                "objective": stack.launch.objective,
+                "state": stack.state,
+            }
+            for stack in reversed(self._stacks.values())
+        ]
+
     async def read(self, symphony_id: str) -> SymphonyStackRecord | None:
         """Read one stack by its identity for headless and owner-path verification."""
 
