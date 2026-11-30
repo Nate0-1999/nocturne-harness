@@ -263,10 +263,15 @@ jobs:
             sha=$HARNESS_SHA
             credential=$GH_TOKEN
             if [[ $product == memory ]]; then sha=$MEMORY_SHA; credential=$MEMORY_TAG_TOKEN; fi
+            # Create without force. A retry may encounter the same ref; verify its object.
+            if ! GH_TOKEN="$credential" gh api --method POST "repos/$repo/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$sha" >/dev/null; then
+              target=$(GH_TOKEN="$credential" gh api "repos/$repo/commits/v$VERSION" --jq .sha)
+              [[ "$target" == "$sha" ]]
+            fi
             if GH_TOKEN="$credential" gh release view "v$VERSION" --repo "$repo" > /dev/null 2>&1; then
               target=$(GH_TOKEN="$credential" gh api "repos/$repo/commits/v$VERSION" --jq .sha)
               [[ "$target" == "$sha" ]]
               continue
             fi
-            GH_TOKEN="$credential" gh release create "v$VERSION" --repo "$repo" --target "$sha" --title "nocturne-$product $VERSION" --notes-file notes.md
+            GH_TOKEN="$credential" gh release create "v$VERSION" --repo "$repo" --verify-tag --title "nocturne-$product $VERSION" --notes-file notes.md
           done
