@@ -157,8 +157,54 @@ class _ExtensiblePayload(BaseModel):
     __pydantic_extra__: dict[str, JsonValue] = Field(init=False)
 
 
+class SymphonyDraftStep(BaseModel, extra="forbid"):
+    title: str = ""
+    done_when: str = ""
+    search: bool = False
+    stratagems: tuple[str, ...] = ()
+
+
+class SymphonyDraftCharter(BaseModel, extra="forbid"):
+    rubric: tuple[str, ...]
+    evidence_requirements: tuple[str, ...] = Field(
+        description="What this judge should inspect, such as the requested file, diff or result. "
+        "Use an empty list if the conversation supplies no evidence requirement."
+    )
+
+
+class SymphonyDraftLimits(BaseModel, extra="forbid"):
+    attempts: int | None = None
+    spend_wall_usd: Decimal | None = None
+    max_rounds: int | None = None
+    depth_cap: int | None = None
+    children_per_attempt: int | None = None
+    duration_minutes: int | None = None
+
+
+class SymphonyDraftPlan(BaseModel, extra="forbid"):
+    """Editable proposals may be incomplete. Only the launch payload carries a signature."""
+
+    objective: str = ""
+    motivation: str = ""
+    recipe: tuple[SymphonyDraftStep, ...] = ()
+    motivation_judge: SymphonyDraftCharter
+    implementation_judge: SymphonyDraftCharter
+    performance_judge: SymphonyDraftCharter
+    performance_metrics: tuple[str, ...] = Field(
+        default=(),
+        description="The performance judge’s measures, including targets and units supplied by "
+        "the owner. Leave empty if the conversation supplies no measure.",
+    )
+    limits: SymphonyDraftLimits = SymphonyDraftLimits()
+
+    @classmethod
+    def empty(cls) -> "SymphonyDraftPlan":
+        blank = SymphonyDraftCharter(rubric=(), evidence_requirements=())
+        return cls(motivation_judge=blank, implementation_judge=blank, performance_judge=blank)
+
+
 class SymphonyRecipeStepPayload(BaseModel):
-    """One human-authored recipe step frozen by Symphony deliberation. [ADR-012]"""
+    """One owner-ratified recipe step frozen by Symphony deliberation. [ADR-012]"""
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 

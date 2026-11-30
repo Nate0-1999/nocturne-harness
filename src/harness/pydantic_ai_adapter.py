@@ -1,13 +1,13 @@
 """The single adapter from harness capabilities to pydantic-ai v2."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StringConstraints
 from pydantic_ai import BinaryContent, ModelRetry, RunContext, ToolReturn
 from pydantic_ai.capabilities import AbstractCapability, Capability
 from pydantic_ai.messages import ModelRequest, ToolCallPart, UserPromptPart
@@ -17,6 +17,7 @@ from spine.tokens import cl100k_token_count
 
 from harness.capability import CapabilityHandler, CapabilityTool, HarnessCapability
 from harness.context_window import ContextCut, cut_notice
+from harness.envelope import SymphonyDraftPlan
 from harness.memory_capability import DEFAULT_MEMORY_FEATURE
 from harness.pydantic_harness_adapter import adopted_skills, message_tokens
 from harness.tools_memory import MemoryToolContext
@@ -535,6 +536,80 @@ class WorkspaceCapability(Capability[MemoryToolContext]):
                 Tool(function, sequential=function in BROWSER_TOOLS) for function in WORKSPACE_TOOLS
             ],
         )
+
+
+class SymphonyDraftCapability(Capability[MemoryToolContext]):
+    def __init__(
+        self, open_draft: Callable[[SymphonyDraftPlan, str], Awaitable[str | None]]
+    ) -> None:
+        self.finished = False
+
+        async def open_symphony_draft(
+            plan: SymphonyDraftPlan,
+            reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)],
+        ) -> str:
+            """Open an unsigned, editable Symphony draft. Use it when the owner requests a
+            Symphony or when a hard goal leaves the method to you and comparing independent
+            approaches would help resolve a consequential uncertainty. The card is accompanied
+            by your reason: in one or two sentences say what is uncertain and why one attempt
+            may be insufficient. For an explicit request you can cite the owner's stated reason
+            or request. Ground the plan in the conversation. Leave unknown fields empty and
+            identify them to the owner. Never invent a measure or budget."""
+            refusal = await open_draft(plan, reason)
+            self.finished = True
+            if refusal:
+                return f"Draft could not open. The owner was told: {refusal}"
+            missing = []
+            for label, value in (
+                ("goal", plan.objective.strip()),
+                ("why", plan.motivation.strip()),
+                ("recipe", plan.recipe),
+                ("performance measures", any(item.strip() for item in plan.performance_metrics)),
+            ):
+                if not value:
+                    missing.append(label)
+            for index, step in enumerate(plan.recipe, 1):
+                if not step.title.strip() or not step.done_when.strip():
+                    missing.append(f"step {index} title or done condition")
+            for seat in ("motivation", "implementation", "performance"):
+                charter = getattr(plan, f"{seat}_judge")
+                if not any(item.strip() for item in charter.rubric):
+                    missing.append(f"{seat} judge rubric")
+                if not any(item.strip() for item in charter.evidence_requirements):
+                    missing.append(f"{seat} judge evidence")
+            missing.extend(key for key, value in plan.limits.model_dump().items() if value is None)
+            return "Unsigned draft opened. Only the owner can sign on the card." + (
+                " Signing is unavailable. Tell the owner to complete: " + ", ".join(missing)
+                if missing
+                else ""
+            )
+
+        super().__init__(
+            id="symphony_draft",
+            tools=[Tool(open_symphony_draft)],
+            instructions=[
+                "When the owner leaves the method to you, offer a Symphony draft if the goal "
+                "is hard enough to benefit from competing approaches and judges. Do "
+                "straightforward, well-specified work directly. A mention or question about "
+                "Symphony alone opens nothing. For a requested or offered draft, call "
+                "open_symphony_draft first using "
+                "the conversation alone. Only the owner's signature on the card launches a "
+                "Symphony. If the owner declines or says 'just do it', do the ordinary work "
+                "in this conversation without arguing, offering again or asking for a signature."
+            ],
+            defer_loading=False,
+        )
+
+    async def prepare_tools(self, ctx, tool_defs):
+        # M8SE walk: the agent wrote the proposed file after opening its unsigned card.
+        return [] if self.finished else tool_defs
+
+    async def after_model_request(self, ctx, *, request_context, response):
+        calls = response.tool_calls
+        if len(calls) > 1 and any(call.tool_name == "open_symphony_draft" for call in calls):
+            # WALL owner files / ADR-012: a draft and a write cannot run in the same batch.
+            raise ModelRetry("Open the unsigned draft by itself and leave the work for signing.")
+        return response
 
 
 class DelegateCapability(Capability[MemoryToolContext]):

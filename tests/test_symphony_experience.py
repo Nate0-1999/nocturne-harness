@@ -202,7 +202,7 @@ def launch(draft_id: str, **changes: object) -> SymphonyLaunchPayload:
 
 
 @pytest.mark.asyncio
-async def test_explicit_phrase_opens_uninvented_deliberation_in_the_thread() -> None:
+async def test_picker_opens_unsigned_deliberation_in_the_thread() -> None:
     """SYM10 / ADR-012: escalation opens deliberation, not autonomous criteria."""
 
     experience = SymphonyExperience(id_factory=ids())
@@ -211,7 +211,8 @@ async def test_explicit_phrase_opens_uninvented_deliberation_in_the_thread() -> 
 
     outcome = await experience.run(
         thread_id="thread-a",
-        prompt="Take this to a symphony.",
+        prompt="Compose Symphony",
+        compose=True,
         launch=None,
         message_history=history,
         emit=emitter,
@@ -237,7 +238,8 @@ async def test_signed_deliberation_waits_for_execution_before_releasing_result()
     opening = RecordingEmitter()
     await experience.run(
         thread_id="thread-a",
-        prompt="take this to a symphony",
+        prompt="Compose Symphony",
+        compose=True,
         launch=None,
         message_history=(),
         emit=opening,
@@ -298,7 +300,8 @@ async def test_a_restart_reshows_every_symphony_and_stops_the_interrupted_one() 
     opening = RecordingEmitter()
     await experience.run(
         thread_id="thread-a",
-        prompt="take this to a symphony",
+        prompt="Compose Symphony",
+        compose=True,
         launch=None,
         message_history=(),
         emit=opening,
@@ -343,7 +346,8 @@ async def test_draft_cannot_be_launched_from_a_different_conversation() -> None:
     opening = RecordingEmitter()
     await experience.run(
         thread_id="thread-a",
-        prompt="take this to a symphony",
+        prompt="Compose Symphony",
+        compose=True,
         launch=None,
         message_history=(),
         emit=opening,
@@ -383,17 +387,18 @@ async def test_durable_thread_event_reopens_launch_after_daemon_restart() -> Non
 
 
 @pytest.mark.asyncio
-async def test_the_phrase_anywhere_opens_and_the_launching_chat_steers_the_run() -> None:
-    """M3W5B-09/10: the phrase inside a longer message opens the deliberation; while the
+async def test_a_mention_stays_chat_and_the_launching_chat_steers_the_run() -> None:
+    """M3W5B-09/10: a mention stays with the chat agent. While the
     Symphony runs, chat typed in its thread clarifies every running attempt; slash commands
     and other threads stay ordinary chat. [ADR-012, ADR-014]"""
 
     experience = SymphonyExperience(id_factory=ids())
-    assert not experience.is_trigger("What would a symphony cost here?")
+    assert not experience.handles("thread-a", "What does ‘take this to a symphony’ do?")
     opening = RecordingEmitter()
     await experience.run(
         thread_id="thread-a",
-        prompt="Keep scratch/README.md to one line, and take this to a Symphony please.",
+        prompt="Compose Symphony",
+        compose=True,
         launch=None,
         message_history=(),
         emit=opening,
@@ -451,7 +456,8 @@ async def test_live_stack_exercises_steering_without_manufacturing_completion() 
     opening = RecordingEmitter()
     await experience.run(
         thread_id="thread-a",
-        prompt="take this to a symphony",
+        prompt="Compose Symphony",
+        compose=True,
         launch=None,
         message_history=(),
         emit=opening,
@@ -631,7 +637,8 @@ async def test_run_loop_routes_both_symphony_turns_locally_and_keeps_fifo_events
     await loop.submit(
         thread_id=thread_id,
         prompt_id="00000000000000000000000090",
-        prompt="take this to a symphony",
+        prompt="Compose Symphony",
+        compose_symphony=True,
         sink=sink,
     )
     await asyncio.wait_for(sink.done.wait(), 1)
