@@ -1352,6 +1352,11 @@ def _restore_transcripts_from_palace(
         raise OnboardingError("The Palace returned an unreadable transcript backup.") from exc
     try:
         return journal.restore_cloud_records(tuple(records))
+    except OSError as exc:
+        raise OnboardingError(
+            "Conversation restore could not finish. The Palace keeps your backup. "
+            "Run `nocturne up` again to retry."
+        ) from exc
     except TranscriptJournalUnavailable as exc:
         raise OnboardingError(str(exc)) from exc
 

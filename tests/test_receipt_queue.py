@@ -58,7 +58,7 @@ class RecordingGateway:
 
 
 @pytest.mark.asyncio
-async def test_failed_batch_is_mode_0600_estimated_and_replays_by_stable_id(
+async def test_failed_batch_is_mode_0600_and_replays_the_original_receipt(
     tmp_path: Path,
 ) -> None:
     """A-038: the durable spool preserves identity and deletes only after acceptance."""
@@ -70,13 +70,8 @@ async def test_failed_batch_is_mode_0600_estimated_and_replays_by_stable_id(
     assert stat.S_IMODE(files[0].stat().st_mode) == 0o600
 
     queued = SpendEventsRequest.model_validate_json(files[0].read_text("utf-8"))
-    assert queued.events[0].event_uid == request().events[0].event_uid
-    assert queued.events[0].basis == "estimated"
-    assert queued.events[0].meta["receipt_queue"] == {
-        "original_basis": "measured",
-        "queued_at": NOW.isoformat(),
-        "reason": "ledger_unavailable",
-    }
+    assert queued == request()
+    assert queue.snapshot().oldest_queued_at == NOW
 
     reopened = SpendReceiptQueue(queue.root)
     gateway = RecordingGateway()
@@ -104,3 +99,90 @@ async def test_unwritable_spool_retains_degraded_memory_batch(
     assert snapshot.status == "degraded"
     assert snapshot.pending_lines == 1
     assert snapshot.oldest_queued_at == NOW
+
+
+@pytest.mark.asyncio
+async def test_lost_ack_replays_exact_receipt_and_refusal_cannot_starve_later_batch(tmp_path):
+    """ADR-024: retain a conflicting receipt while reconciling every independent turn."""
+    import httpx
+
+    from harness.spine_client import SpineResponseError
+
+    original = request()
+    other = SpendEventsRequest(
+        events=[
+            original.events[0].model_copy(
+                update={"event_uid": "01K1ABCDEF0123456789ABCDEG"},
+            )
+        ]
+    )
+    queue = SpendReceiptQueue(tmp_path)
+    await queue.enqueue(original)
+    gateway = RecordingGateway()
+    await queue.flush(gateway)
+    assert gateway.requests == [original]
+
+    class Refusing(RecordingGateway):
+        async def record_spend_events(self, value):
+            if value == original:
+                raise SpineResponseError(httpx.Response(409), "Conflicting receipt")
+            return await super().record_spend_events(value)
+
+    await queue.enqueue(original)
+    await queue.enqueue(other)
+    refusing = Refusing()
+    assert not await queue.flush(refusing)
+    assert refusing.requests == [other]
+    reopened = SpendReceiptQueue(tmp_path)
+    assert reopened.snapshot().pending_lines == 1
+    assert await reopened.flush(gateway)
+    assert gateway.requests == [original, original]
+
+
+@pytest.mark.asyncio
+async def test_damaged_spool_metadata_cannot_hide_or_starve_valid_receipts(tmp_path, caplog):
+    """A-038: local spool damage must preserve readable receipts and independent replay."""
+    import json
+    import os
+
+    queue = SpendReceiptQueue(tmp_path)
+    await queue.enqueue(request())
+    damaged = tmp_path / "a.json"
+    data = request().model_dump(mode="json")
+    data["events"][0]["event_uid"] = "01K1ABCDEF0123456789ABCDEG"
+    data["queued_at"] = "2026-08-01T12:00:00"
+    damaged.write_text(json.dumps(data))
+    os.utime(damaged, (NOW.timestamp(), NOW.timestamp()))
+    (tmp_path / "0000.json").mkdir()
+    snapshot = queue.snapshot()
+    assert snapshot.pending_lines == 2 and snapshot.oldest_queued_at == NOW
+    gateway = RecordingGateway()
+    assert not await queue.flush(gateway)
+    assert [r.events[0].event_uid for r in gateway.requests] == [
+        request().events[0].event_uid,
+        data["events"][0]["event_uid"],
+    ]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["0000.json"]
+    assert "0000.json" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_legacy_spool_replays_original_payload_and_queue_age(tmp_path):
+    """A-027: an upgrade must reconcile receipts already committed before an old reply was lost."""
+    import json
+
+    original = request()
+    legacy = original.model_dump(mode="json")
+    event = legacy["events"][0]
+    event["basis"] = "estimated"
+    event["meta"]["receipt_queue"] = {
+        "original_basis": "measured",
+        "reason": "ledger_unavailable",
+        "queued_at": NOW.isoformat(),
+    }
+    (tmp_path / "legacy.json").write_text(json.dumps(legacy))
+    queue = SpendReceiptQueue(tmp_path)
+    gateway = RecordingGateway()
+    assert queue.snapshot().oldest_queued_at == NOW
+    assert await queue.flush(gateway)
+    assert gateway.requests == [original]

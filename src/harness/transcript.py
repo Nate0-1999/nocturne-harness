@@ -6,10 +6,12 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import stat
 import threading
 import uuid
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -107,6 +109,10 @@ class TranscriptJournal:
         self._catalog_cache: dict[str, tuple[tuple[int, int], TranscriptCatalogEntry | None]] = {}
         self._reject_git_ancestor()
         self._preflight()
+        self._restore_stage = self._root.with_name(f".{self._root.name}.restore")
+        if self._restore_stage.is_dir() and not self._restore_stage.is_symlink():
+            # Finish local cleanup even when backup is Off or new conversations exist.
+            self.restore_cloud_records(())
 
     @property
     def root(self) -> Path:
@@ -400,13 +406,13 @@ class TranscriptJournal:
             return tuple(records)
 
     def restore_cloud_records(self, records: tuple[JournalCloudRecord, ...]) -> int:
-        """Restore exact Palace rows only into a completely empty local journal."""
+        """Restore exact Palace rows only into a journal with no local conversations."""
 
         with self._lock:
             existing = [
                 name for name in os.listdir(self._root) if self._is_transcript_filename(name)
             ]
-            if existing:
+            if existing and records:
                 # WALL files / D.2 082: restore verified rows into an empty journal.
                 raise TranscriptJournalUnavailable(
                     "Conversation resurrection refuses to overwrite existing local transcripts."
@@ -442,22 +448,53 @@ class TranscriptJournal:
                     raise TranscriptJournalUnavailable(
                         f"Palace transcript for thread {thread_id} has a sequence gap."
                     )
-            created: list[Path] = []
-            try:
+            stage = self._restore_stage
+
+            def discard_stage() -> None:
+                # A crash can leave unrelated entries in the stage just before publication.
+                if stage.is_dir() and not stage.is_symlink():
+                    for entry in stage.iterdir():
+                        if self._is_transcript_filename(entry.name):
+                            continue
+                        target = self._root / entry.name
+                        if os.path.lexists(target):
+                            # Both versions survived a crash (e.g. Finder recreated its file).
+                            recovered = self._root / f".restore-recovered-{uuid.uuid4().hex}"
+                            recovered.mkdir(mode=0o700)
+                            target = recovered / entry.name
+                        entry.rename(target)
+                    shutil.rmtree(stage)
+
+            with ExitStack() as cleanup:
+                parent = os.open(self._root.parent, os.O_RDONLY | os.O_DIRECTORY)
+                cleanup.callback(os.close, parent)
+                # Serialize recovery of the same staging directory across starts.
+                fcntl.flock(parent, fcntl.LOCK_EX)
+                discard_stage()
+                if not grouped:
+                    return 0
+                cleanup.callback(discard_stage)
+                staged = TranscriptJournal(stage)
                 for thread_id, rows in grouped.items():
-                    path = self.path_for_thread(thread_id)
+                    path = staged.path_for_thread(thread_id)
                     with path.open("xb") as stream:
                         os.chmod(path, 0o600)
                         for row in rows:
                             stream.write(row.journal_line.encode("utf-8") + b"\n")
                         stream.flush()
                         os.fsync(stream.fileno())
-                    created.append(path)
-                self.hydrate_threads()
-            except BaseException:
-                for path in created:
-                    path.unlink(missing_ok=True)
-                raise
+                staged.hydrate_threads()
+                for entry in self._root.iterdir():
+                    if not self._is_transcript_filename(entry.name):
+                        entry.rename(stage / entry.name)
+                directory = os.open(stage, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+                # POSIX directory replacement also refuses a concurrent local append.
+                os.replace(stage, self._root)
+                os.fsync(parent)
             return sum(len(rows) for rows in grouped.values())
 
     def catalog(self) -> tuple[TranscriptCatalogEntry, ...]:

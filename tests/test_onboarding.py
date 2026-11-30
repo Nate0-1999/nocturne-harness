@@ -1360,3 +1360,67 @@ def test_readiness_stops_on_the_first_plain_web_refusal(monkeypatch: pytest.Monk
     assert str(error.value) == (
         "Nocturne's web app is missing. Install Node.js, then run the web build."
     )
+
+
+@pytest.mark.parametrize("fault", ["kill", "full"])
+def test_interrupted_restore_reopens_with_every_conversation(tmp_path, monkeypatch, fault):
+    """A-057: a process death or a failed disk write must never publish partial history."""
+    import multiprocessing
+    import os
+
+    source = TranscriptJournal(tmp_path / "source")
+    for thread in range(3):
+        source.append_message(
+            f"00000000-0000-4000-8000-{thread:012d}",
+            {"message_id": "one", "role": "user", "content": "hello", "state": "complete"},
+            parent_id=None,
+        )
+    records = source.cloud_records()
+    config = onboarding.NocturneConfig(
+        home=tmp_path / "home",
+        openrouter_api_key="fixture",
+        spine_token="fixture",
+        database_password="fixture",
+        machine_id="fixture",
+        transcript_backup=True,
+    )
+    monkeypatch.setattr(
+        onboarding,
+        "_palace_json",
+        lambda *a, **kw: {
+            "records": [asdict(row) for row in records],
+        },
+    )
+    original = Path.open
+    opened = 0
+
+    def interrupt(path, mode="r", *args, **kwargs):
+        nonlocal opened
+        stream = original(path, mode, *args, **kwargs)
+        if mode == "xb" and path.suffix == ".jsonl":
+            opened += 1
+            if opened == 2:
+                stream.write(b"{")
+                stream.close()
+                if fault == "kill":
+                    os._exit(137)
+                raise OSError(28, "disk full")
+        return stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", interrupt)
+        if fault == "kill":
+            child = multiprocessing.get_context("fork").Process(
+                target=onboarding._restore_transcripts_from_palace,
+                args=(config,),
+            )
+            child.start()
+            child.join(10)
+            assert child.exitcode == 137
+        else:
+            with pytest.raises(onboarding.OnboardingError, match="(?i)restore|restor"):
+                onboarding._restore_transcripts_from_palace(config)
+    journal = TranscriptJournal(config.home / "transcripts")
+    assert journal.cloud_records() == ()
+    assert onboarding._restore_transcripts_from_palace(config) == len(records)
+    assert journal.cloud_records() == records
