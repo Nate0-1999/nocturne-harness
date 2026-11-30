@@ -1041,6 +1041,12 @@ class TranscriptJournal:
                         # D.2 082: old retries copied their own ID from the tail. The
                         # preceding capture still supplies the parent for this run.
                         message["parentId"] = previous["parentId"]
+                        checkpoint = message.get("checkpoint")
+                        if (
+                            isinstance(checkpoint, dict)
+                            and checkpoint.get("parent_id") == message_id
+                        ):
+                            checkpoint["parent_id"] = previous["parentId"]
                         recovered_runs[message_id] = run
                 message_image_rows.append(
                     (
