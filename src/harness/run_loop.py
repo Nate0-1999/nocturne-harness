@@ -10,6 +10,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -820,6 +821,7 @@ class RunLoop:
         except BaseException:
             async with self._lock:
                 self._discard_pending_capture_locked(thread_id, turn)
+                self._withdraw_unstarted_turn_locked(thread_id, turn)
             raise
         return run_id
 
@@ -2349,9 +2351,13 @@ class RunLoop:
 
         history: list[object] = []
         messages = transcript.messages
-        for index in range(0, len(messages) - 1, 2):
-            user = messages[index]
-            assistant = messages[index + 1]
+        for user, assistant in pairwise(messages):
+            if (
+                user.get("role") != "user"
+                or assistant.get("role") != "assistant"
+                or assistant.get("parentId") != user.get("message_id")
+            ):
+                continue
             checkpoint = transcript.compaction_histories.get(assistant.get("run_id"))
             if checkpoint is not None:
                 history = list(ModelMessagesTypeAdapter.validate_python(checkpoint))
@@ -2359,9 +2365,7 @@ class RunLoop:
             prompt = user.get("content")
             answer = assistant.get("content")
             if (
-                user.get("role") != "user"
-                or assistant.get("role") != "assistant"
-                or user.get("state") != StopReason.END_TURN.value
+                user.get("state") != StopReason.END_TURN.value
                 or assistant.get("partial") is not False
                 or user.get("model_visible") is False
                 or not isinstance(prompt, str)
@@ -2397,6 +2401,32 @@ class RunLoop:
                 )
             )
         return tuple(history)
+
+    def _withdraw_unstarted_turn_locked(self, thread_id: str, turn: _Turn) -> None:
+        journal = self._transcript_journal
+        if journal is None or self._capture_failure is not None:
+            return
+        state = self._threads[thread_id]
+        if turn in state.queued:
+            return  # Already accepted. Its queued event can outlive the sending socket.
+        if state.active is not None and state.active.turn is turn:
+            if state.active.task is not None:
+                return
+            state.active = None
+        state.messages[:] = [m for m in state.messages if m.get("run_id") != turn.run_id]
+        # Preserve an already-captured successor, even when its own lookup is still waiting.
+        for follower in self._pending_captured.get(thread_id, ()):
+            if follower.parent_id in (turn.prompt_id, turn.run_id):
+                follower.parent_id = turn.parent_id
+                self._capture_message(
+                    thread_id, follower.user_message, parent_id=turn.parent_id, advance_tail=False
+                )
+                return
+        if self._captured_parent_id(thread_id) in (turn.prompt_id, turn.run_id):
+            try:
+                journal.rewind(thread_id, turn.parent_id)
+            except Exception as exc:
+                self._fail_capture(exc)
 
     def _discard_pending_capture_locked(self, thread_id: str, turn: _Turn) -> None:
         pending = self._pending_captured.get(thread_id)

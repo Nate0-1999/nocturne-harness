@@ -30,7 +30,7 @@ from harness.envelope import (
     StopReason,
     ThreadSnapshotResponsePayload,
 )
-from harness.model_policy import ThreadModelResolution
+from harness.model_policy import ModelCatalogUnavailable, ThreadModelResolution
 from harness.run_loop import RunLoop
 from harness.run_protocol import RunEmitter, TurnOutcome, UsageSnapshot
 from harness.transcript import JournalCloudRecord, TranscriptJournal, TranscriptJournalUnavailable
@@ -975,11 +975,169 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
             prompt="persist me first",
         )
 
-    rows = records(journal, "thread-1")
-    assert len(rows) == 1
-    assert rows[0]["record_type"] == "message"
-    assert rows[0]["message"]["content"] == "persist me first"  # type: ignore[index]
+    assert [row["content"] for row in journal.read_messages("thread-1")] == ["persist me first"]
     await loop.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["catalog", "cancel", "checkpoint", "start_publication"])
+async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failure):
+    """SPEC D.2 082 preserves a browser resend after an outage or interruption during acceptance."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    journal = TranscriptJournal(tmp_path / "journal")
+    runner, sink = RecordingRunner(), Sink()
+    checkpoints = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    loop = RunLoop(runner, factory(Ids()), transcript_journal=journal, checkpoints=checkpoints)
+    await loop.request_snapshot("thread", sink, workspace_root=str(workspace))
+    prompt = dict(thread_id="thread", prompt_id=ulid(1), prompt="same message", sink=sink)
+
+    with monkeypatch.context() as patch:
+
+        def fail(*args):
+            raise RuntimeError("temporarily unavailable")
+
+        async def interrupt(*args):
+            raise asyncio.CancelledError()
+
+        async def unavailable(thread_id):
+            raise ModelCatalogUnavailable("catalog unavailable")
+
+        if failure == "checkpoint":
+            patch.setattr(checkpoints, "capture", fail)
+        elif failure == "start_publication":
+            patch.setattr(loop, "_publish_locked", interrupt)
+        else:
+            patch.setattr(
+                loop, "_resolution_for_thread", interrupt if failure == "cancel" else unavailable
+            )
+        with pytest.raises((RuntimeError, ModelCatalogUnavailable, asyncio.CancelledError)):
+            await loop.submit(**prompt)
+
+    await loop.submit(**prompt)
+    await wait_for_done(sink, 1)
+    assert len(runner.histories) == 1
+    assert all(row["message_id"] != row["parentId"] for row in journal.read_messages("thread"))
+    await loop.close()
+    restarted = RunLoop(
+        runner, factory(Ids(500)), transcript_journal=TranscriptJournal(journal.root)
+    )
+    assert [m["content"] for m in journal.current_thread("thread").messages] == [
+        "same message",
+        "durable answer",
+    ]
+    await restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_lookup_preserves_concurrently_captured_successor(tmp_path):
+    """SPEC D.2 082 keeps a second captured prompt when the first lookup is cancelled."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    resolver, sink = BlockingFirstResolver(), Sink()
+    loop = RunLoop(
+        RecordingRunner(), factory(Ids()), model_resolver=resolver, transcript_journal=journal
+    )
+    first = asyncio.create_task(loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first"))
+    await asyncio.wait_for(resolver.first_started.wait(), 1)
+    second = asyncio.create_task(
+        loop.submit(thread_id="thread", prompt_id=ulid(2), prompt="second", sink=sink)
+    )
+    await asyncio.sleep(0)
+    assert journal.next_parent_id("thread") == ulid(2)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+    await wait_for_done(sink, 1)
+    await loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first", sink=sink)
+    await wait_for_done(sink, 2)
+    assert [m["content"] for m in journal.current_thread("thread").messages] == [
+        "second",
+        "durable answer",
+        "first",
+        "durable answer",
+    ]
+    await loop.close()
+
+
+@pytest.mark.asyncio
+async def test_unanswered_message_preserves_later_model_history(tmp_path):
+    """D.2 082 and ADR-016 keep a later completed exchange available after a restart."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message(
+        "thread",
+        dict(
+            message_id=ulid(1), run_id=ulid(10), role="user", state="queued", content="unanswered"
+        ),
+        parent_id=None,
+    )
+    loop = RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
+    sink = Sink()
+    await loop.submit(thread_id="thread", prompt_id=ulid(2), prompt="later", sink=sink)
+    await wait_for_done(sink, 1)
+    await loop.close()
+    runner, sink = RecordingRunner(), Sink()
+    restarted = RunLoop(
+        runner, factory(Ids(500)), transcript_journal=TranscriptJournal(journal.root)
+    )
+    await restarted.submit(thread_id="thread", prompt_id=ulid(3), prompt="follow up", sink=sink)
+    await wait_for_done(sink, 1)
+    assert [m.parts[0].content for m in runner.histories[0]] == ["later", "durable answer"]
+    assert journal.current_thread("thread").messages[0]["content"] == "unanswered"
+    await restarted.close()
+
+
+def test_append_rejects_self_parent_without_writing(tmp_path):
+    """SPEC D.2 082 refuses "A conversation message cannot be its own parent." before a write."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    message = {"message_id": ulid(1), "role": "user"}
+    journal.append_message("thread", message, parent_id=None)
+    path = journal.path_for_thread("thread")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="own parent"):
+        journal.append_message("thread", message, parent_id=ulid(1))
+    assert path.read_bytes() == before
+    assert journal.next_parent_id("thread") == ulid(1)
+
+
+@pytest.mark.parametrize("retry_text", ["hello", "different message"])
+def test_startup_recovers_legacy_resend_without_rewriting(tmp_path, retry_text):
+    """SPEC D.2 082 reconciles the old duplicate retry using its recorded non-root parent."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message("other", {"message_id": "other-root"}, parent_id=None)
+    journal.append_message("thread", {"message_id": "original-root"}, parent_id=None)
+    user = dict(message_id=ulid(1), run_id=ulid(10), role="user", content="hello", state="queued")
+    journal.append_message("thread", user, parent_id="original-root")
+    row = records(journal, "thread")[-1]
+    path = journal.path_for_thread("thread")
+    with path.open("a") as stream:
+        for state in ("queued", "running", "end_turn"):
+            row["message"].update(
+                parentId=ulid(1), run_id=ulid(11), state=state, content=retry_text
+            )
+            stream.write(json.dumps(row) + "\n")
+    journal.append_message(
+        "thread",
+        dict(
+            message_id=ulid(11), run_id=ulid(11), role="assistant", content="answer", partial=False
+        ),
+        parent_id=ulid(1),
+    )
+    before = path.read_bytes()
+    reopened = TranscriptJournal(journal.root)
+    if retry_text != "hello":
+        with pytest.raises(TranscriptJournalUnavailable, match="contains a history cycle"):
+            RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=reopened)
+        assert path.read_bytes() == before
+        return
+    RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=reopened)
+    assert reopened.current_thread("other").messages[0]["message_id"] == "other-root"
+    root, prompt, answer = reopened.current_thread("thread").messages
+    assert prompt["parentId"] == root["message_id"]
+    assert prompt["state"] == "end_turn" and prompt["run_id"] == answer["run_id"]
+    assert path.read_bytes() == before
 
 
 @pytest.mark.asyncio

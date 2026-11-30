@@ -130,6 +130,9 @@ class TranscriptJournal:
         captured = deepcopy(dict(message))
         captured["parentId"] = parent_id
         message_id = self._message_id(captured)
+        if parent_id == message_id:
+            # WALL files / D.2 082: a self-parent makes the durable branch unreadable.
+            raise ValueError("A conversation message cannot be its own parent.")
         with self._lock:
             if thread_id not in self._next_parent_ids:
                 self._next_parent_ids[thread_id] = self._read_last_tail_id(thread_id)
@@ -966,6 +969,7 @@ class TranscriptJournal:
     ) -> HydratedTranscript | None:
         thread_id: str | None = None
         latest_messages: dict[str, dict[str, Any]] = {}
+        recovered_runs: dict[str, str] = {}
         attachments: dict[str, ImageAttachment] = {}
         message_image_rows: list[tuple[str, object, bool, object]] = []
         tail_message_id: str | None = None
@@ -1007,6 +1011,32 @@ class TranscriptJournal:
                 parent_id = message.get("parentId")
                 if parent_id is not None and (not isinstance(parent_id, str) or not parent_id):
                     continue
+                if parent_id == message_id:
+                    previous = latest_messages.get(message_id)
+                    run = message.get("run_id")
+                    if (
+                        previous is not None
+                        and "parentId" in previous
+                        and previous["parentId"] != message_id
+                        and previous.get("role") == message.get("role") == "user"
+                        and isinstance(message.get("content"), str)
+                        and previous.get("content") == message.get("content")
+                        and isinstance(run, str)
+                        and run
+                        and (
+                            recovered_runs.get(message_id) == previous.get("run_id") == run
+                            or (
+                                previous.get("state") == message.get("state") == "queued"
+                                and isinstance(previous.get("run_id"), str)
+                                and previous.get("run_id") != run
+                                and tail_message_id == message_id
+                            )
+                        )
+                    ):
+                        # D.2 082: old retries copied their own ID from the tail. The
+                        # preceding capture still supplies the parent for this run.
+                        message["parentId"] = previous["parentId"]
+                        recovered_runs[message_id] = run
                 message_image_rows.append(
                     (
                         message_id,
