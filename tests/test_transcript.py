@@ -976,6 +976,9 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
         )
 
     assert [row["content"] for row in journal.read_messages("thread-1")] == ["persist me first"]
+    reopened = TranscriptJournal(journal.root)
+    assert reopened.next_parent_id("thread-1") is None
+    assert reopened.current_thread("thread-1").messages == ()
     await loop.close()
 
 
@@ -994,6 +997,14 @@ async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failur
     workspace.mkdir()
     loop = RunLoop(runner, factory(Ids()), transcript_journal=journal, checkpoints=checkpoints)
     await loop.request_snapshot("thread", sink, workspace_root=str(workspace))
+    first = await loop.submit(thread_id="thread", prompt_id=ulid(9), prompt="first", sink=sink)
+    await wait_for_done(sink, 1)
+    journal.bind_subscription(
+        "thread",
+        {"source": "s", "environment": "e", "native_project": "project", "native_thread": "native"},
+    )
+    binding = journal.subscription_binding("thread")
+    assert binding["native_thread"] == "native"
     prompt = dict(thread_id="thread", prompt_id=ulid(1), prompt="same message", sink=sink)
 
     with monkeypatch.context() as patch:
@@ -1025,27 +1036,40 @@ async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failur
         with pytest.raises((RuntimeError, ModelCatalogUnavailable, asyncio.CancelledError)):
             await loop.submit(**prompt)
 
+    assert journal.subscription_binding("thread") == binding
+    reopened = TranscriptJournal(journal.root)
+    assert reopened.subscription_binding("thread") == binding
+    assert reopened.next_parent_id("thread") == first
     if failure == "shutdown":
-        loop = RunLoop(
-            runner, factory(Ids(300)), transcript_journal=TranscriptJournal(journal.root)
-        )
+        loop = RunLoop(runner, factory(Ids(300)), transcript_journal=reopened)
     await loop.submit(**prompt)
-    await wait_for_done(sink, 1)
-    assert len(runner.histories) == 1
+    await wait_for_done(sink, 2)
+    assert len(runner.histories) == 2
     assert all(row["message_id"] != row["parentId"] for row in journal.read_messages("thread"))
     await loop.close()
+    reopened = TranscriptJournal(journal.root)
     restarted = RunLoop(
-        runner, factory(Ids(500)), transcript_journal=TranscriptJournal(journal.root)
+        runner, factory(Ids(500)), transcript_journal=reopened, checkpoints=checkpoints
     )
-    assert [m["content"] for m in journal.current_thread("thread").messages] == [
+    expected = [
+        "first",
+        "durable answer",
         "same message",
         "durable answer",
     ]
+    assert [m["content"] for m in reopened.current_thread("thread").messages] == expected
+    assert reopened.subscription_binding("thread") == binding
+    await restarted.submit(thread_id="thread", prompt_id=ulid(3), prompt="follow up", sink=sink)
+    await wait_for_done(sink, 3)
+    assert [m.parts[0].content for m in runner.histories[-1]] == expected
+    await restarted.rewind("thread", ulid(3), "conversation")
+    assert reopened.subscription_binding("thread") is None
+    assert TranscriptJournal(journal.root).subscription_binding("thread") is None
     await restarted.close()
 
 
 @pytest.mark.asyncio
-async def test_interrupted_queue_publication_keeps_accepted_turn(tmp_path, monkeypatch):
+async def test_control_interrupted_queue_publication_keeps_accepted_turn(tmp_path, monkeypatch):
     """SPEC C.7 and D.2 082 run an accepted queue entry once when its acknowledgement is lost."""
     journal = TranscriptJournal(tmp_path / "journal")
     runner, sink = BlockingRunner(), Sink()
@@ -1092,6 +1116,15 @@ async def test_interrupted_lookup_preserves_concurrently_captured_successor(tmp_
         await first
     await second
     await wait_for_done(sink, 1)
+    rows = [
+        json.loads(line) for line in journal.path_for_thread("thread").read_bytes().splitlines()
+    ]
+    failed_run = rows[0]["message"]["run_id"]
+    assert [
+        (row["run_id"], row["tail_message_id"])
+        for row in rows
+        if row["record_type"] == "unstarted_run"
+    ] == [(failed_run, ulid(2))]
     await loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first", sink=sink)
     await wait_for_done(sink, 2)
     assert [m["content"] for m in journal.current_thread("thread").messages] == [
@@ -1143,7 +1176,9 @@ def test_append_rejects_self_parent_without_writing(tmp_path):
     assert journal.next_parent_id("thread") == ulid(1)
 
 
-@pytest.mark.parametrize("retry_text", ["hello", "different message"])
+@pytest.mark.parametrize(
+    "retry_text", ["hello", pytest.param("different message", id="control-conflicting-text")]
+)
 def test_startup_recovers_legacy_resend_without_rewriting(tmp_path, retry_text):
     """SPEC D.2 082 reconciles the old duplicate retry using its recorded non-root parent."""
     journal = TranscriptJournal(tmp_path / "journal")

@@ -2421,12 +2421,14 @@ class RunLoop:
                 self._capture_message(
                     thread_id, follower.user_message, parent_id=turn.parent_id, advance_tail=False
                 )
-                return
-        if self._captured_parent_id(thread_id) in (turn.prompt_id, turn.run_id):
-            try:
-                journal.rewind(thread_id, turn.parent_id)
-            except Exception as exc:
-                self._fail_capture(exc)
+                break
+        tail = self._captured_parent_id(thread_id)
+        if tail in (turn.prompt_id, turn.run_id):
+            tail = turn.parent_id
+        try:
+            journal.record_unstarted_run(thread_id, turn.run_id, tail)
+        except Exception as exc:
+            self._fail_capture(exc)
 
     def _discard_pending_capture_locked(self, thread_id: str, turn: _Turn) -> None:
         pending = self._pending_captured.get(thread_id)
