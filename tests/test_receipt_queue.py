@@ -104,3 +104,37 @@ async def test_unwritable_spool_retains_degraded_memory_batch(
     assert snapshot.status == "degraded"
     assert snapshot.pending_lines == 1
     assert snapshot.oldest_queued_at == NOW
+
+
+@pytest.mark.asyncio
+async def test_lost_ack_replays_exact_receipt_and_refusal_cannot_starve_later_batch(tmp_path):
+    """ADR-024: retain a conflicting receipt while reconciling every independent turn."""
+    import httpx
+
+    from harness.spine_client import SpineResponseError
+
+    original = request()
+    other = SpendEventsRequest(events=[original.events[0].model_copy(
+        update={"event_uid": "01K1ABCDEF0123456789ABCDEG"},
+    )])
+    queue = SpendReceiptQueue(tmp_path)
+    await queue.enqueue(original)
+    gateway = RecordingGateway()
+    await queue.flush(gateway)
+    assert gateway.requests == [original]
+
+    class Refusing(RecordingGateway):
+        async def record_spend_events(self, value):
+            if value == original:
+                raise SpineResponseError(httpx.Response(409), "Conflicting receipt")
+            return await super().record_spend_events(value)
+
+    await queue.enqueue(original)
+    await queue.enqueue(other)
+    refusing = Refusing()
+    assert not await queue.flush(refusing)
+    assert refusing.requests == [other]
+    reopened = SpendReceiptQueue(tmp_path)
+    assert reopened.snapshot().pending_lines == 1
+    assert await reopened.flush(gateway)
+    assert gateway.requests == [original, original]

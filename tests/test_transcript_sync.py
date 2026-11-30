@@ -95,3 +95,56 @@ async def test_a057_sync_is_optional_exact_and_owner_visible(tmp_path: Path) -> 
     assert sent.journal_line == journal.cloud_records()[0].journal_line
     assert engine.snapshot().state == "synced"
     assert engine.snapshot().record_count == 1
+
+
+@pytest.mark.asyncio
+async def test_idle_backup_after_ack_and_restart_sends_nothing(tmp_path):
+    """A-057: idle backup costs zero requests, including after reopening the home."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message(THREAD_ID, _message(), parent_id=None)
+    spine = _Spine()
+    engine = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    await engine.sync_once()
+    assert len(spine.requests) == 1
+
+    async def unexpected_status(principal):
+        pytest.fail("idle pass asked the Palace for status")
+
+    spine.transcript_status = unexpected_status
+    await engine.sync_once()
+    reopened = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    await reopened.sync_once()
+    assert len(spine.requests) == 1
+    journal.append_message(THREAD_ID, dict(_message(), message_id="next"), parent_id=None)
+    await reopened.sync_once()
+    assert [r.sequence for r in spine.requests[-1].records] == [2]
+
+
+@pytest.mark.asyncio
+async def test_off_while_backup_is_on_the_wire_stops_the_next_request(tmp_path):
+    """A-057: revoking backup consent ends disclosure after the in-flight batch."""
+    import asyncio
+
+    journal = TranscriptJournal(tmp_path / "journal")
+    for i in range(101):
+        journal.append_message(THREAD_ID, dict(_message(), message_id=str(i)), parent_id=None)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class Held(_Spine):
+        async def append_transcripts(self, request):
+            started.set()
+            await release.wait()
+            return await super().append_transcripts(request)
+
+    spine = Held()
+    engine = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    running = asyncio.create_task(engine.sync_once())
+    await started.wait()
+    engine.set_enabled(False)
+    release.set()
+    await running
+    assert len(spine.requests) == 1
+    assert engine.snapshot().state == "off"
+    engine.set_enabled(True)
+    await engine.sync_once()
+    assert [r.sequence for r in spine.requests[-1].records] == [101]
