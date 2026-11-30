@@ -42,6 +42,7 @@ CANONS = (
             ("stage", "verification/m2st1/browser_check.mjs"),
             ("controls", "verification/m2st2/browser_check.mjs"),
             ("human-numbers", "verification/m2st3/browser_check.mjs"),
+            ("job-errors", "verification/m8xb/jobs_check.mjs"),
         ),
     ),
     (

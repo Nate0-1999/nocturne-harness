@@ -337,6 +337,7 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             result = json.loads(response.read())
+            omitted = response.headers.get("X-Nocturne-Omitted-Curator-Cards", "0")
         if action == "export":
             with os.fdopen(
                 os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
@@ -344,6 +345,11 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
                 json.dump(result, handle, ensure_ascii=False, indent=2)
                 handle.write("\n")
             print(f"Saved {len(result['memories'])} memories with lineage to {path}.", file=stdout)
+            if omitted != "0":
+                print(
+                    f"Curator cards left out with incomplete review history: {omitted}.",
+                    file=stdout,
+                )
         else:
             print(f"Imported {result['memories']} memories with lineage.", file=stdout)
     except urllib.error.HTTPError as exc:
