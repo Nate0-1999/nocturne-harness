@@ -43,9 +43,7 @@
     "harness/verification/m8so/FL-213.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/FL-214.png": "M8SO verification evidence or its checksum.",
     "harness/verification/m8so/SHA256SUMS": "M8SO verification evidence or its checksum.",
-    "harness/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum.",
-    "harness/src/harness/__init__.py": "Version location moved under the old pairing rule, then returned to main's baseline; no net change.",
-    "harness/pyproject.toml": "Memory pin moved under the old pairing rule, then returned to main's baseline; no net change."
+    "harness/verification/m8so/ledger-report.json": "M8SO verification evidence or its checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
