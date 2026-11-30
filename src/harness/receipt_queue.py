@@ -75,13 +75,15 @@ class SpendReceiptQueue:
             for path in paths:
                 try:
                     batch = _read_batch(path)
+                except (OSError, ValueError, TypeError):
+                    logger.warning("Unreadable spend receipt retained at %s", path.name)
+                    clear = False
+                    continue
+                try:
                     if await _acknowledged(gateway, batch.request):
                         path.unlink()
                     else:
                         clear = False
-                except (ValueError, TypeError):
-                    logger.warning("Unreadable spend receipt retained at %s", path.name)
-                    clear = False
                 except Exception:
                     return False
 
@@ -176,7 +178,11 @@ def _read_batch(path: Path) -> _MemoryBatch:
                 del meta["receipt_queue"]
                 event = event.model_copy(update={"basis": marker["original_basis"], "meta": meta})
             events.append(event)
-    return _MemoryBatch(SpendEventsRequest(events=events), queued_at or events[0].ts)
+    queued_at = queued_at or events[0].ts
+    if queued_at.utcoffset() is None:
+        # The stored instant is ambiguous. The spool file has a dated write of its own.
+        queued_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+    return _MemoryBatch(SpendEventsRequest(events=events), queued_at)
 
 
 async def _acknowledged(gateway: SpendGateway, request: SpendEventsRequest) -> bool:

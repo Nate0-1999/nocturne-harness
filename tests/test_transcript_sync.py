@@ -49,28 +49,22 @@ def test_a057_exact_rows_restore_and_derive_the_catalog(tmp_path: Path) -> None:
 class _Spine:
     def __init__(self) -> None:
         self.requests = []
+        self.rows = set()
 
     async def append_transcripts(self, request):
         self.requests.append(request)
-        return type(
-            "Result",
-            (),
-            {
-                "status": TranscriptStatus(
-                    principal_id="local",
-                    thread_count=1,
-                    record_count=len(request.records),
-                    latest_received_at=datetime(2026, 8, 14, 12, tzinfo=UTC),
-                )
-            },
-        )()
+        self.rows.update((r.thread_id, r.sequence) for r in request.records)
+        return type("Result", (), {"status": self._status("local")})()
 
     async def transcript_status(self, principal_id: str) -> TranscriptStatus:
+        return self._status(principal_id)
+
+    def _status(self, principal_id: str) -> TranscriptStatus:
         return TranscriptStatus(
             principal_id=principal_id,
-            thread_count=int(bool(self.requests)),
-            record_count=len(self.requests[-1].records) if self.requests else 0,
-            latest_received_at=datetime(2026, 8, 14, 12, tzinfo=UTC) if self.requests else None,
+            thread_count=len({thread for thread, _ in self.rows}),
+            record_count=len(self.rows),
+            latest_received_at=datetime(2026, 8, 14, 12, tzinfo=UTC) if self.rows else None,
         )
 
 
@@ -120,6 +114,7 @@ async def test_idle_backup_checks_remote_state_without_uploading_history(tmp_pat
     await engine.sync_once()
     assert spine.transcript_status.await_count == 2
     reopened = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    assert reopened.snapshot().state == "starting"
     await reopened.sync_once()
     assert spine.transcript_status.await_count == 3
     assert len(spine.requests) == 1
@@ -177,6 +172,8 @@ async def test_lost_backup_ack_retries_exact_rows_and_changed_prefix_reaches_pal
     await reopened.sync_once()
     assert len(spine.requests) == 2
     assert spine.requests[0] == spine.requests[1]
+    await reopened.sync_once()
+    assert len(spine.requests) == 2  # The acknowledged replay ends the retry.
     path = journal.path_for_thread(THREAD_ID)
     path.write_bytes(path.read_bytes().replace(b"Restore my conversation", b"A different message"))
     await reopened.sync_once()
@@ -196,11 +193,56 @@ async def test_idle_palace_rollback_refills_unchanged_journal(tmp_path, monkeypa
     await engine.sync_once()
     first = spine.requests[0]
     await engine.sync_once()
-    spine.requests.clear()  # This Palace now reports zero rows.
+    assert spine.requests == [first]
+    spine.rows.clear()
     now += 60
     await engine.sync_once()
-    assert spine.requests == [first]
+    assert spine.requests == [first, first]
     assert engine.snapshot().state == "synced"
+
+
+@pytest.mark.asyncio
+async def test_empty_home_confirms_palace_status_before_claiming_sync(tmp_path):
+    """A-057: empty local history cannot establish whether a remote backup exists."""
+    from unittest.mock import AsyncMock
+
+    spine = _Spine()
+    spine.transcript_status = AsyncMock(side_effect=ConnectionError)
+    engine = TranscriptSyncEngine(TranscriptJournal(tmp_path / "j"), spine, "local", enabled=True)
+    await engine.sync_once()
+    assert engine.snapshot().state == "waiting"
+    spine.transcript_status.side_effect = None
+    spine.transcript_status.return_value = TranscriptStatus(
+        principal_id="local", record_count=10, thread_count=1, latest_received_at=None
+    )
+    await engine.sync_once()
+    assert engine.snapshot().state == "synced"
+    assert engine.snapshot().record_count == 10
+    await engine.sync_once()
+    assert spine.transcript_status.await_count == 2
+    assert spine.requests == []
+
+
+@pytest.mark.asyncio
+async def test_new_thread_ack_detects_missing_history_before_next_status_probe(
+    tmp_path, monkeypatch
+):
+    """A-057: even a successful new-thread append can reveal that earlier rows were lost."""
+    monkeypatch.setattr("harness.transcript_sync.monotonic", lambda: 100)
+    spine = _Spine()
+    journal = TranscriptJournal(tmp_path / "j")
+    journal.append_message(THREAD_ID, _message(), parent_id=None)
+    engine = TranscriptSyncEngine(journal, spine, "local", enabled=True)
+    await engine.sync_once()
+    await engine.sync_once()
+    spine.rows.clear()
+    journal.append_message(str(UUID(int=2)), _message(), parent_id=None)
+    await engine.sync_once()
+    if engine.snapshot().state == "synced":
+        assert len(spine.rows) == 2
+    await engine.sync_once()
+    assert engine.snapshot().state == "synced"
+    assert spine.rows == {(UUID(THREAD_ID), 1), (UUID(int=2), 1)}
 
 
 @pytest.mark.asyncio
@@ -265,6 +307,8 @@ def test_restore_preserves_nonjournal_entries_through_interrupted_publication(
     child.join(10)
     assert child.exitcode == 137
     assert dst.cloud_records() == ()
+    dst = TranscriptJournal(dst.root)  # Ordinary reopen, with no call to restore.
+    assert (dst.root / "folder" / "note").read_text() == "keep"
     assert dst.restore_cloud_records(records) == 1
     assert dst.cloud_records() == records
     assert (dst.root / ".DS_Store").read_bytes() == b"finder"

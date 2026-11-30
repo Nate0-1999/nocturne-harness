@@ -109,6 +109,10 @@ class TranscriptJournal:
         self._catalog_cache: dict[str, tuple[tuple[int, int], TranscriptCatalogEntry | None]] = {}
         self._reject_git_ancestor()
         self._preflight()
+        self._restore_stage = self._root.with_name(f".{self._root.name}.restore")
+        if self._restore_stage.is_dir() and not self._restore_stage.is_symlink():
+            # Finish local cleanup even when backup is Off or new conversations exist.
+            self.restore_cloud_records(())
 
     @property
     def root(self) -> Path:
@@ -403,7 +407,7 @@ class TranscriptJournal:
             existing = [
                 name for name in os.listdir(self._root) if self._is_transcript_filename(name)
             ]
-            if existing:
+            if existing and records:
                 # WALL files / D.2 082: restore verified rows into an empty journal.
                 raise TranscriptJournalUnavailable(
                     "Conversation resurrection refuses to overwrite existing local transcripts."
@@ -439,7 +443,7 @@ class TranscriptJournal:
                     raise TranscriptJournalUnavailable(
                         f"Palace transcript for thread {thread_id} has a sequence gap."
                     )
-            stage = self._root.with_name(f".{self._root.name}.restore")
+            stage = self._restore_stage
 
             def discard_stage() -> None:
                 # A crash can leave unrelated entries in the stage just before publication.

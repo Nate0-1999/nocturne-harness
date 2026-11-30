@@ -140,6 +140,33 @@ async def test_lost_ack_replays_exact_receipt_and_refusal_cannot_starve_later_ba
 
 
 @pytest.mark.asyncio
+async def test_damaged_spool_metadata_cannot_hide_or_starve_valid_receipts(tmp_path, caplog):
+    """A-038: local spool damage must preserve readable receipts and independent replay."""
+    import json
+    import os
+
+    queue = SpendReceiptQueue(tmp_path)
+    await queue.enqueue(request())
+    damaged = tmp_path / "a.json"
+    data = request().model_dump(mode="json")
+    data["events"][0]["event_uid"] = "01K1ABCDEF0123456789ABCDEG"
+    data["queued_at"] = "2026-08-01T12:00:00"
+    damaged.write_text(json.dumps(data))
+    os.utime(damaged, (NOW.timestamp(), NOW.timestamp()))
+    (tmp_path / "0000.json").mkdir()
+    snapshot = queue.snapshot()
+    assert snapshot.pending_lines == 2 and snapshot.oldest_queued_at == NOW
+    gateway = RecordingGateway()
+    assert not await queue.flush(gateway)
+    assert [r.events[0].event_uid for r in gateway.requests] == [
+        request().events[0].event_uid,
+        data["events"][0]["event_uid"],
+    ]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["0000.json"]
+    assert "0000.json" in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_legacy_spool_replays_original_payload_and_queue_age(tmp_path):
     """A-027: an upgrade must reconcile receipts already committed before an old reply was lost."""
     import json

@@ -27,6 +27,12 @@ class _BackupProgress(BaseModel):
     prefixes: dict[str, tuple[int, str]] = Field(default_factory=dict)
     status: TranscriptStatus | None = None
 
+    def minimum_record_count(self) -> int:
+        return max(
+            self.status.record_count if self.status else 0,
+            sum(sequence for sequence, _ in self.prefixes.values()),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class TranscriptSyncSnapshot:
@@ -64,6 +70,7 @@ class TranscriptSyncEngine:
         except (OSError, ValueError):
             self._progress = _BackupProgress()
         self._error: str | None = None
+        self._confirmed = False
         self._syncing = False
         self._next_status_check = 0.0
         self._status_request: asyncio.Task[TranscriptStatus] | None = None
@@ -84,13 +91,14 @@ class TranscriptSyncEngine:
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = enabled
         self._error = None
+        self._confirmed = False
         self._next_status_check = 0.0
         if not enabled and self._status_request is not None:
             self._status_request.cancel()  # Stop the GET's transport retries after Off.
         self._wake.set()
 
     def snapshot(self) -> TranscriptSyncSnapshot:
-        status = self._progress.status
+        status = self._progress.status if self._confirmed else None
         if not self._enabled:
             state = "off"
         elif self._error is not None:
@@ -98,7 +106,9 @@ class TranscriptSyncEngine:
         elif self._syncing:
             state = "syncing"
         else:
-            state = "synced" if self._progress.stamps is not None else "starting"
+            state = (
+                "synced" if status is not None and self._progress.stamps is not None else "starting"
+            )
         return TranscriptSyncSnapshot(
             enabled=self._enabled,
             state=state,
@@ -112,7 +122,16 @@ class TranscriptSyncEngine:
             return
         self._syncing = True
         try:
-            if self._progress.status is not None and monotonic() >= self._next_status_check:
+            stamps = {}
+            for path in self._journal.root.glob("*.jsonl"):
+                info = path.lstat()
+                stamps[path.name] = (info.st_ino, info.st_size, info.st_ctime_ns)
+            records = None
+            if self._progress.status is None:
+                records = await asyncio.to_thread(self._pending_records)
+            if not records and monotonic() >= self._next_status_check:
+                if not self._enabled:
+                    return
                 self._status_request = asyncio.create_task(
                     self._spine.transcript_status(self._principal_id)
                 )
@@ -124,19 +143,19 @@ class TranscriptSyncEngine:
                     raise
                 finally:
                     self._status_request = None
-                local_count = sum(sequence for sequence, _ in self._progress.prefixes.values())
-                if status != self._progress.status or status.record_count < local_count:
+                if (
+                    status != self._progress.status
+                    or status.record_count < self._progress.minimum_record_count()
+                ):
                     # Aggregate status cannot identify the missing thread. Verify all prefixes.
                     self._progress = _BackupProgress(status=status)
                 self._next_status_check = monotonic() + 60
-            stamps = {}
-            for path in self._journal.root.glob("*.jsonl"):
-                info = path.lstat()
-                stamps[path.name] = (info.st_ino, info.st_size, info.st_ctime_ns)
-            if stamps == self._progress.stamps:
+                self._confirmed = True
+            if self._confirmed and stamps == self._progress.stamps:
                 self._error = None
                 return
-            records = await asyncio.to_thread(self._pending_records)
+            if records is None:
+                records = await asyncio.to_thread(self._pending_records)
             for offset in range(0, len(records), 100):
                 if not self._enabled:
                     return
@@ -157,6 +176,13 @@ class TranscriptSyncEngine:
                 )
                 for record, digest in batch:
                     self._progress.prefixes[record.thread_id] = (record.sequence, digest)
+                self._confirmed = True
+                if result.status.record_count < self._progress.minimum_record_count():
+                    # A new thread can succeed even when older threads have disappeared.
+                    self._progress = _BackupProgress(status=result.status)
+                    self._save_progress()
+                    self._error = None
+                    return
                 self._progress.status = result.status
                 self._progress.stamps = None
                 if offset + len(batch) < len(records):
