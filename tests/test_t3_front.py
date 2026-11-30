@@ -1034,9 +1034,10 @@ async def test_front_continues_after_catalog_failure_and_refuses_real_rewind(tmp
     """P4 / SD-133: retrying across a catalog outage must neither bill twice nor lose history."""
     from unittest.mock import patch
 
+    from test_transcript import Ids, RecordingRunner, factory
+
     from harness.model_policy import ModelCatalogUnavailable
     from harness.run_loop import RunLoop
-    from test_transcript import Ids, RecordingRunner, factory
 
     root = tmp_path / "journal"
     journal = TranscriptJournal(root)
@@ -1086,3 +1087,53 @@ async def test_front_continues_after_catalog_failure_and_refuses_real_rewind(tmp
         assert len(runner.histories) == 1
     finally:
         await front.loop.close()
+
+
+@pytest.mark.asyncio
+async def test_embedded_stage_pairs_the_page_with_only_conversation_scopes(tmp_path, monkeypatch):
+    """SD-128 / P2.5: embedding T3 must not give its page direct file, Git or terminal access."""
+    from harness.t3_front import FrontServer
+
+    front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
+    client = SimpleNamespace(
+        origin="http://127.0.0.1:1234",
+        session="fixture",
+        environment_id="env",
+        call=AsyncMock(return_value={"providers": [{"instanceId": "nocturne", "enabled": True}]}),
+    )
+    front.client = AsyncMock(return_value=client)
+    front.through = SimpleNamespace(
+        start=AsyncMock(), close=AsyncMock(), origin="http://127.0.0.1:5678"
+    )
+    front.follow_catalog = AsyncMock()
+    pairing = AsyncMock(return_value=httpx.Response(200, json={"credential": "fixture"}))
+    monkeypatch.setattr(httpx.AsyncClient, "post", pairing)
+    try:
+        url = await front.frame_url("http://127.0.0.1:9012")
+        assert url.startswith(front.through.origin + "/#")
+        assert set(pairing.await_args.kwargs["json"]["scopes"]) == {
+            "orchestration:read",
+            "orchestration:operate",
+        }
+    finally:
+        await front.close()
+
+
+@pytest.mark.asyncio
+async def test_relocated_folder_cannot_resume_inside_a_private_t3_worktree(tmp_path):
+    """SD-128 / FL-076: reconnecting after a move must retain the private worktree refusal."""
+    from harness.t3_front import FrontServer
+
+    front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
+    checkout = front.root / "state/worktrees/task"
+    checkout.mkdir(parents=True)
+    session = FrontSession(front, "native", None, None)
+    frames = await acp_exchange(
+        session,
+        (1, "session/load", {"sessionId": "old", "cwd": str(tmp_path / "missing")}),
+        (2, "session/load", {"sessionId": "old", "cwd": str(checkout)}),
+        (3, "session/prompt", {"sessionId": "old", "prompt": [{"type": "text", "text": "hello"}]}),
+    )
+    assert "Folder moved" in frames[0]["error"]["message"]
+    assert frames[-1]["result"] == {"stopReason": "refusal"}
+    assert session.thread is None and not front.journal.catalog()
