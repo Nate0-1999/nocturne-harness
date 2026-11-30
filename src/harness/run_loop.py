@@ -2433,6 +2433,10 @@ class RunLoop:
                 return
             state.active = None
         state.messages[:] = [m for m in state.messages if m.get("run_id") != turn.run_id]
+        try:
+            journal.record_unstarted_run(thread_id, turn.run_id)
+        except Exception as exc:
+            self._fail_capture(exc)
         # Preserve an already-captured successor, even when its own lookup is still waiting.
         for follower in self._pending_captured.get(thread_id, ()):
             if follower.parent_id in (turn.prompt_id, turn.run_id):

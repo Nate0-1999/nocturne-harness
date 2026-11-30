@@ -51,7 +51,11 @@ def captured_prompts(journal, thread, users):
     if all(prompt in active for prompt in bindings.values()):
         return bindings
     # A binding may precede a failed submit. A captured prompt survives even a journal rewind.
-    captured = {m["message_id"] for m in journal.read_messages(thread) if m["role"] == "user"}
+    captured = {
+        m["message_id"]
+        for m in journal.read_messages(thread, exclude_unstarted=True)
+        if m["role"] == "user"
+    }
     return {native: prompt for native, prompt in bindings.items() if prompt in captured}
 
 
@@ -68,6 +72,7 @@ class FrontSession:
         self.native = native
         self.session = None
         self.cwd = None
+        self.worktree_refused = False
         self.workspace_root = None
         self.turn = None
         self.thread = None
@@ -187,7 +192,11 @@ class FrontSession:
                             },
                         )
                         continue
-                    if cwd.is_relative_to((self.front.root / "state/worktrees").resolve()):
+                    root = getattr(self.front, "root", None)
+                    self.worktree_refused = root is not None and cwd.is_relative_to(
+                        (root / "state/worktrees").resolve()
+                    )
+                    if self.worktree_refused:
                         # T3 hides session-open errors. Keep only an ACP id to display the refusal.
                         self.cwd = self.workspace_root = self.thread = None
                         self.session = (
@@ -276,7 +285,7 @@ class FrontSession:
                     await self.window_cancel()
                     continue
                 elif method == "session/prompt":
-                    if self.cwd is None:
+                    if self.worktree_refused:
                         await self.text(
                             "A worktree conversation is unavailable here. "
                             "Use the project's own folder."

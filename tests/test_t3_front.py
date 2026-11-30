@@ -1026,3 +1026,63 @@ async def test_t3_retired_thread_does_not_accept_a_late_prompt(tmp_path, field):
     session.thread = "thread"
     reason = await session.admission_reason(client, {"thread": {field: "today"}}, "m")
     assert ("archived" if field == "archivedAt" else "deleted") in reason.lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("next_id", ["first", "second"])
+async def test_front_continues_after_catalog_failure_and_refuses_real_rewind(tmp_path, next_id):
+    """P4 / SD-133: retrying across a catalog outage must neither bill twice nor lose history."""
+    from unittest.mock import patch
+
+    from harness.model_policy import ModelCatalogUnavailable
+    from harness.run_loop import RunLoop
+    from test_transcript import Ids, RecordingRunner, factory
+
+    root = tmp_path / "journal"
+    journal = TranscriptJournal(root)
+    runner = RecordingRunner()
+    loop = RunLoop(runner, factory(Ids()), transcript_journal=journal)
+    client = SimpleNamespace(environment_id="env", call=AsyncMock(), orchestration_get=AsyncMock())
+    front = SimpleNamespace(loop=loop, journal=journal, client=AsyncMock(return_value=client))
+    items = []
+
+    async def send(key):
+        # T3 opens a fresh provider session on reconnection, with the same native thread.
+        session = FrontSession(front, "native", None, None)
+        session.session, session.cwd, session.workspace_root = "thread", tmp_path, str(tmp_path)
+        session.send, session.text = AsyncMock(), AsyncMock()
+        if not any(row["item"]["messageId"] == key for row in items):
+            items.append(user_item(key, key))
+        client.orchestration_get.return_value = {"items": items}
+        client.call.return_value = {
+            "thread": {},
+            "runs": [dict(status="running", providerInstanceId="nocturne", userMessageId=key)],
+            "messages": [dict(role="user", id=key, text=key)],
+        }
+        await session.prompt(1, [{"type": "text", "text": key}])
+        return session.send.await_args.kwargs
+
+    try:
+        with patch.object(loop, "_resolution_for_thread", side_effect=ModelCatalogUnavailable()):
+            assert "error" in await send("first")
+        assert not runner.histories
+        assert (await send(next_id)).get("result") == {"stopReason": "end_turn"}
+        assert len(runner.histories) == 1
+        assert [m["content"] for m in journal.current_thread("thread").messages] == [
+            next_id,
+            "durable answer",
+        ]
+    finally:
+        await loop.close()
+    front.journal = TranscriptJournal(root)
+    front.loop = RunLoop(runner, factory(Ids(400)), transcript_journal=front.journal)
+    try:
+        assert [m["content"] for m in front.journal.current_thread("thread").messages] == [
+            next_id,
+            "durable answer",
+        ]
+        front.journal.rewind("thread", None)
+        assert (await send("after-rewind")).get("result") == {"stopReason": "refusal"}
+        assert len(runner.histories) == 1
+    finally:
+        await front.loop.close()
