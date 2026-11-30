@@ -7,14 +7,15 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 
 from harness.envelope import StopReason
 from harness.t3_client import TERMINAL, T3Client, T3Error, new_id
-from harness.t3_front_session import FrontSession
+from harness.t3_front_session import FrontSession, captured_prompts, journal_prompt_id
+from harness.t3_passthrough import T3PassThrough
 from harness.t3_server import T3Server
 
 BROWSER_SCOPES = ["orchestration:read", "orchestration:operate"]
@@ -36,6 +37,9 @@ class FrontServer(T3Server):
         self.directory = None
         self.connections = set()
         self.sync = None
+        self.syncing = asyncio.Lock()
+        self.shown = (None, None)
+        self.through = T3PassThrough()
 
     def _settings(self):
         # The entire inventory at the pin. No native binary discovery on this server.
@@ -71,7 +75,11 @@ class FrontServer(T3Server):
             parent = self.root if len(os.fsencode(self.root)) < 78 else None
             self.directory = tempfile.TemporaryDirectory(prefix="nt3-", dir=parent)
             self.socket_path = Path(self.directory.name) / "agent"
-            self.listener = await asyncio.start_unix_server(self._session, path=self.socket_path)
+            # T3 0.1.11 permits 80 MiB of images per turn, base64 on one ACP line.
+            # Accept its frame so the ordinary image validator can explain our smaller limit.
+            self.listener = await asyncio.start_unix_server(
+                self._session, path=self.socket_path, limit=128 * 1024 * 1024
+            )
         return await super()._start()
 
     async def _session(self, reader, writer):
@@ -91,7 +99,7 @@ class FrontServer(T3Server):
         await client.authenticate(code, scopes=" ".join([*BROWSER_SCOPES, "access:write"]))
         return client
 
-    async def browser_url(self):
+    async def browser_url(self, through=None, route="/"):
         client = await self.client()
         config = await client.call("server.getConfig", {})
         enabled = [row["instanceId"] for row in config["providers"] if row["enabled"]]
@@ -108,7 +116,51 @@ class FrontServer(T3Server):
             )
         if response.status_code != 200:
             raise T3Error("T3 could not pair the conversation window.")
-        return client.origin + "/#" + urlencode({"token": response.json()["credential"]})
+        origin = through or client.origin
+        return origin + route + "#" + urlencode({"token": response.json()["credential"]})
+
+    async def frame_url(self, page, thread=None, paired=False):
+        """The same paired window, for the one Nocturne page allowed to host it (A-101).
+
+        SD-124: with a journal thread it opens on T3's own address for that thread. A page that
+        is already paired gets the address alone, or nothing when T3 cannot show the thread yet.
+        """
+        client = await self.client()
+        await self.through.start(
+            urlsplit(client.origin).port, page, self.root / "frame-port", client.environment_id
+        )
+        route = None
+        row = next((r for r in self.journal.catalog() if r.thread_id == thread), None)
+        if row is not None and not row.archived:
+            try:
+                async with self.syncing:
+                    available = await self.sync_thread(client, row, opened=True)
+                native = self.journal.front_thread(thread, client.environment_id)
+                if native is not None and available is not None:
+                    route = f"/{client.environment_id}/{quote(native, safe='')}"
+            except (OSError, T3Error, httpx.HTTPError, TimeoutError):
+                pass  # T3 still opens, on its own first screen.
+        if paired:
+            return route and self.through.origin + route
+        return await self.browser_url(self.through.origin, route or "/")
+
+    def open_thread(self):
+        """The journal thread T3's page is on, once the journal holds that T3 thread (SD-124)."""
+        native = self.through.thread
+        if native is None or self._client is None:
+            return None
+        if self.shown[0] == native:
+            return self.shown[1]
+        environment = self._client.environment_id
+        born_in_t3 = str(uuid5(NAMESPACE_URL, f"nocturne:t3:{environment}/{native}"))
+        for thread in (native, born_in_t3):
+            if (
+                self.journal.path_for_thread(thread).exists()
+                and self.journal.front_thread(thread, environment) == native
+            ):
+                self.shown = (native, thread)
+                return thread
+        return None
 
     async def follow_catalog(self, client):
         """Use T3's published project and session imports while its window is available."""
@@ -118,7 +170,9 @@ class FrontServer(T3Server):
                 if row.archived or seen.get(row.thread_id) == row.updated_at:
                     continue
                 try:
-                    if await self.sync_thread(client, row):
+                    async with self.syncing:
+                        settled = await self.sync_thread(client, row)
+                    if settled is not False:
                         seen[row.thread_id] = row.updated_at
                 except (OSError, T3Error, httpx.HTTPError, TimeoutError) as exc:
                     logging.getLogger(__name__).warning(
@@ -126,17 +180,19 @@ class FrontServer(T3Server):
                     )
             await asyncio.sleep(3)
 
-    async def sync_thread(self, client, row):
+    async def sync_thread(self, client, row, opened=False):
         history = self.journal.current_thread(row.thread_id)
         if not history:
             return True
         native = self.journal.front_thread(row.thread_id, client.environment_id)
         users = [m for m in history.messages if m["role"] == "user"]
-        if not users and native is None:
+        if not users and native is None and not opened:
+            # An empty thread gets its T3 thread only when the owner opens it (SD-124).
             return True
-        if users and (
+        pending = users and (
             users[-1].get("state") not in StopReason or history.messages[-1]["role"] != "assistant"
-        ):
+        )
+        if pending and (not opened or native is None):
             return False
         if native is None:
             root = row.workspace_root or str(self.default_root)
@@ -180,16 +236,26 @@ class FrontServer(T3Server):
             )
             self.journal.bind_front_window(row.thread_id, client.environment_id)
         projection = await client.call("orchestration.getThreadProjection", {"threadId": native})
-        if any(r["status"] not in TERMINAL for r in projection["runs"]):
+        if projection["thread"].get("deletedAt"):
+            return None  # T3 retains a tombstone; the Stage cannot open its former route.
+        if projection["thread"].get("archivedAt"):
+            return True  # The archived window remains readable. Do not send a mirror into it.
+        if pending or any(r["status"] not in TERMINAL for r in projection["runs"]):
             return False
         transcript = await client.orchestration_get(f"threads/{quote(native, safe='')}/transcript")
-        visible = [
-            row["item"]["text"]
-            for row in transcript["items"]
-            if row["item"]["type"] == "user_message"
-        ]
+        bindings = captured_prompts(self.journal, row.thread_id, users)
+        visible = []
+        for row in transcript["items"]:
+            item = row["item"]
+            if item["type"] != "user_message":
+                continue
+            if not isinstance(item.get("messageId"), str):
+                visible.append((None, None))  # Unidentifiable history cannot be mirrored safely.
+                break
+            if prompt := journal_prompt_id(item, bindings):
+                visible.append((prompt, item.get("text")))
         title = projection["thread"]["title"]
-        if visible != [m["content"] for m in users[: len(visible)]]:
+        if visible != [(m["message_id"], m["content"]) for m in users[: len(visible)]]:
             if not title.startswith(OUT_OF_STEP):
                 await client.dispatch(native, "thread.metadata.update", title=OUT_OF_STEP + title)
             return True  # follow_catalog waits for the next journal change.
@@ -216,6 +282,7 @@ class FrontServer(T3Server):
             self.sync.cancel()
             await asyncio.gather(self.sync, return_exceptions=True)
             self.sync = None
+        await self.through.close()
         try:
             await super().close()
         finally:
