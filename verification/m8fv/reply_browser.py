@@ -8,7 +8,11 @@ from playwright.sync_api import sync_playwright
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", required=True)
 parser.add_argument("--profile", required=True, type=Path)
+parser.add_argument("--thread", help="A saved conversation with a two-step Symphony")
+parser.add_argument("--run", help="The Symphony in that conversation")
 args = parser.parse_args()
+if bool(args.thread) != bool(args.run):
+    parser.error("Supply --thread and --run together.")
 host = args.url.rstrip("/")
 stack = {
     "event_kind": "symphony_result",
@@ -134,6 +138,26 @@ with sync_playwright() as pw:
         checks["focused agent"] = (
             "Reviewer · fail · 12345678" in f.locator(".work-viz__readout").inner_text()
         )
+        if args.thread:
+            # Use the actual Stage host to exercise its projection into the module frame.
+            page.goto(host)
+            rail = page.frame_locator('[data-rack-module="threads"] iframe').first
+            rail.locator(f'[data-thread-id="{args.thread}"] .thread-item__select').press("Enter")
+            page.evaluate("""()=>{
+              const key='nocturne.stage.layout.v5', layout=JSON.parse(localStorage[key]);
+              const layer=layout.layers.find(item=>item.layer_id===layout.active_layer_id);
+              layer.modules=['context_bars','threads'].map((id,i)=>({
+                instance_id:id,module_id:id,x:i*13,y:0,width:12,height:8
+              }));
+              layout.scopes.context_bars='ATTUNED';
+              localStorage[key]=JSON.stringify(layout)
+            }""")
+            page.reload()
+            bars = page.frame_locator('[data-rack-module="context_bars"] iframe').first
+            bars.locator(".context-bars").wait_for()
+            checks["Channel Stack offers selected Symphony"] = (
+                bars.get_by_label("Context run").locator(f'option[value="{args.run}"]').count() == 1
+            )
         for key, ok in checks.items():
             print(f"{key}: {'PASS' if ok else 'FAIL'}")
         assert all(checks.values()), [key for key, ok in checks.items() if not ok]
