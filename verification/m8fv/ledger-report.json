@@ -7,15 +7,16 @@
     {
       "repo": "harness",
       "base": "a16ea264659b64a3a7c004367f36e2dd9021195c",
-      "head": "e11ac4b6c03fdc477bb9242438aed0c50ba02ae1"
+      "head": "9381a3605b18527e49c1a49e25d0fd9cb9cb250d"
     }
   ],
   "unmapped": {
     "harness/DECISIONS.md": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/src/harness/__init__.py": "Paired 0.1.129 version metadata or its packaging assertion.",
+    "harness/tests/test_compaction.py": "Exercises the ordinary delegate provider response and checks its measured context.",
     "harness/tests/test_daemon.py": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/tests/test_run_loop.py": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
-    "harness/tests/test_symphony_experience.py": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
+    "harness/tests/test_symphony_experience.py": "Exercises a signed charter fork and its live profile identity.",
     "harness/tests/test_visualization.py": "Regression check for the changed worker and Deck displays.",
     "harness/verification/m8fv/FL-009.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
     "harness/verification/m8fv/FL-017.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
@@ -84,6 +85,8 @@
     "harness/verification/m8fv/FL-215.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
     "harness/verification/m8fv/SHA256SUMS": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
     "harness/verification/m8fv/ledger-report.json": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/verification/m8fv/reply_bridge.js": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/verification/m8fv/reply_browser.py": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
     "harness/verification/m8fv/return1_browser.py": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
     "harness/verification/m8pa/FL-009.png": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/verification/m8pa/FL-017.png": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
@@ -147,22 +150,31 @@
     "harness/verification/m8pa/SHA256SUMS": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/verification/m8pa/ledger-report.json": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/web/dist/assets/index-Ba3n3wOi.js": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
-    "harness/web/dist/assets/index-CKTMI2Yw.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-CjJm3gu9.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-CbrwQOpT.js": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/assets/index-Dl5jRwi1.css": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
+    "harness/web/dist/assets/index-Gk0U7HYu.css": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/index.html": "Packaged web build generated from this packet’s source changes.",
     "harness/web/tests/profileRunList.test.mjs": "Inherited M8PA change included by the hosted main-to-draft comparison; M8FV did not author or change this path.",
     "harness/web/tests/symphonyDeckSource.test.mjs": "Regression check for the changed worker and Deck displays.",
     "harness/web/tests/symphonyExperienceSource.test.mjs": "Regression check for the changed worker and Deck displays.",
     "harness/web/tests/visualization.test.mjs": "Regression check for the changed worker and Deck displays.",
-    "harness/verification/m8fv/impacted.json": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
-    "harness/web/dist/assets/index-C2_eq86B.js": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-JTQeC7pi.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-D8JmMWoI.js": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-BQnLMiR3.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-DappVTLQ.js": "Packaged web build generated from this packet’s source changes.",
     "harness/web/dist/assets/index-t9rgyieJ.css": "Packaged web build generated from this packet’s source changes.",
-    "harness/web/dist/assets/index-pfNQCPaA.js": "Packaged web build generated from this packet’s source changes."
+    "harness/web/dist/assets/index-BQnLMiR3.css": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-CjJm3gu9.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-pfNQCPaA.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/verification/m8fv/FL-125.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/web/dist/assets/index-D8JmMWoI.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/verification/m8fv/FL-028.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/verification/m8fv/FL-081.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/verification/m8fv/FL-083.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/web/dist/assets/index-JTQeC7pi.css": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-CKTMI2Yw.css": "Packaged web build generated from this packet’s source changes.",
+    "harness/verification/m8fv/FL-084.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/verification/m8fv/FL-198.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/verification/m8fv/FL-082.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff.",
+    "harness/web/dist/assets/index-DappVTLQ.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/web/dist/assets/index-C2_eq86B.js": "Packaged web build generated from this packet’s source changes.",
+    "harness/verification/m8fv/FL-029.png": "Packet Stage screenshots, readings, or integrity metadata for the handoff."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -173,7 +185,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-017.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-018": {
       "label": "A hard pause on a thread's first prompt where the user scans and removes injected memories before the model starts; afterwards removal is ad hoc with no pause.",
@@ -182,7 +194,16 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-018.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
+    "FL-028": {
+      "label": "A memory share of the context window, shown and editable, with unused allotment returned to chat history.",
+      "walk": "Open Context Bars; the memory share of the window is shown with its unused allotment returning to chat; the share is edited in the Injection Console (v2.94: one console, no duplicate control).",
+      "protected": true,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-028.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-039": {
       "label": "Agents make no memories until compaction; the explicit /remember command is the other way.",
@@ -191,7 +212,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-039.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-044": {
       "label": "At compaction the summarizing agent turns anything important but not needed for the next few build steps into a memory through the normal memory creation path, and compaction waits for those memories to land before dropping the rest.",
@@ -200,7 +221,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-044.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-067": {
       "label": "Agents move through the file structure of the machine they live in, and the interface shows where every agent is.",
@@ -254,7 +275,25 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-076.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
+    "FL-081": {
+      "label": "A suite of compaction strategies: truncation; summarization; make the compaction memories first, wait for them to land, then drop everything else; keep only the human's messages and each agent turn's final answer.",
+      "walk": "Open the compaction settings: the strategies are listed (truncation; summarization; memories first then drop; the human's messages and each final answer only) and the default makes the memories first, waits for them to land, then keeps the last n% of the conversation word for word and drops the rest from the window; the whole chat stays on record in primary threads.",
+      "protected": true,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-081.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
+    "FL-083": {
+      "label": "The current token count of the context window comes from OpenRouter sending us that information.",
+      "walk": "Send one turn and compare Context Bars to the usage OpenRouter returned for it; the counts match.",
+      "protected": true,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-083.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-086": {
       "label": "Both modes supported: a hands-off default with loops, judges and parallel agents, and a traditional chat mode of agent turn then human turn.",
@@ -263,7 +302,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-086.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-087": {
       "label": "Modes on a music-themed scale: pair mode is Duet and conductor mode is Symphony, with room for more in between.",
@@ -272,7 +311,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-087.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-098": {
       "label": "The symphony lifecycle shows its human touchpoints, the human prompt and any interjection or steering, so they can be seen.",
@@ -436,6 +475,15 @@
       "flag": "F086",
       "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
+    "FL-125": {
+      "label": "Each agent's context window is visualized, with the memory share (n% of the window) shown as a parameter the user can see and edit.",
+      "walk": "Open Context Bars for an agent; its context window is visualized with the memory share as n% of the window; editing happens in the Injection Console (v2.94).",
+      "protected": true,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-125.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
     "FL-130": {
       "label": "A tree-search view reached by rotating the farm.",
       "walk": "Select an agent in Farm and switch to Roots; the same selection survives. The switch replaces cube rotation under v2.119.",
@@ -452,7 +500,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-131.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-132": {
       "label": "A time-order control that highlights new roots and moves the panels to the longest-waiting response.",
@@ -479,7 +527,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-157.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-171": {
       "label": "A startup and settings option: \"Back up conversation transcripts to cloud?\"",
@@ -562,6 +610,15 @@
       "flag": "F086",
       "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
+    "FL-198": {
+      "label": "Context overwhelm protections: a query or a sub-agent return may take up at most n% of the compaction limit, the share chosen by the sending agent within bounds that are system parameters; a security module shows it.",
+      "walk": "Make a query return more than its share of the compaction limit; the agent gets an error naming the size and a very brief head of the response. Make a sub-agent return more than its share; it is sent back the exact amount to shorten by and returns under the share. The security module shows both.",
+      "protected": true,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-198.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
     "FL-199": {
       "label": "Icons on buttons for the common things people would understand: a button whose meaning has a known icon (send, stop, add, remove, delete, refresh, open, settings, play, pause) carries it; primary actions show icon and word, row actions the icon alone with a tip; unusual actions keep their word; one icon set across every module and theme.",
       "walk": "Open any module; every common action (send, stop, add, remove, delete, refresh, open, settings, play, pause) has its icon from the one set in the theme's ink; primary buttons pair it with a word; row actions show the icon alone with a tip; an unusual action still reads as a word.",
@@ -598,12 +655,39 @@
       "flag": "F086",
       "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
+    "FL-029": {
+      "label": "Pinned memories go into the context window even beyond the memory share.",
+      "walk": "M3WF fixture (harness/verification/m3wf/README.md): Pin a memory when the share is full; it is still in the next prompt's context and Context Bars shows it over the share.",
+      "protected": false,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-029.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
     "FL-061": {
       "label": "Compaction instructions tuned by back-test; memory size as a tunable beside the threshold and allotments.",
       "walk": "In the Injection Console, change Memory size to back-test and inspect the joint replay with minimum match and memory share. Instruction generations retain text, parent, date, size and scores. A winning production fit carries instructions and size in the scorer proposal and its existing activation; previews retain only a receipt. Verification feedback is excluded from production training.",
       "protected": false,
       "verdict": "BLOCKED",
       "screenshot": "FL-061.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
+    "FL-082": {
+      "label": "A compaction policy that decides when to compact by optimal performance or by cost management.",
+      "walk": "Switch the policy between optimal performance and cost management; the point at which compaction fires moves.",
+      "protected": false,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-082.png",
+      "flag": "F086",
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
+    },
+    "FL-084": {
+      "label": "Plan-mode compaction: the summarizer asks the user one to four questions before compacting. (seed SD-040)",
+      "walk": "Enable /compact plan on, cross the configured fill line, and answer the one to four model questions. No history is dropped before the answer; the ensuing compaction record retains questions and answer, including across restart.",
+      "protected": false,
+      "verdict": "BLOCKED",
+      "screenshot": "FL-084.png",
       "flag": "F086",
       "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
@@ -614,7 +698,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-089.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-103": {
       "label": "Click an agent to open its context visualizer and its injected memories with pop-off and add-back suggestions.",
@@ -623,7 +707,7 @@
       "verdict": "BLOCKED",
       "screenshot": "FL-103.png",
       "flag": "F086",
-      "observed": "Inherited from the unlanded M8PA branch. The hosted comparison includes its changes since main. M8FV did not change or repeat this broader walk. This is a packet context image only (F086)."
+      "observed": "The shared file maps to this broader row. M8FV did not walk this row in full. The capture shows the installed packet context only. The scoped observations and comparisons are in report 357."
     },
     "FL-108": {
       "label": "Resizable modules and a plugin-contributor skill shipped with the repo.",
@@ -786,8 +870,6 @@
     "FL-025": "outside diff",
     "FL-026": "outside diff",
     "FL-027": "outside diff",
-    "FL-028": "outside diff",
-    "FL-029": "outside diff",
     "FL-030": "outside diff",
     "FL-031": "outside diff",
     "FL-032": "outside diff",
@@ -830,10 +912,6 @@
     "FL-078": "outside diff",
     "FL-079": "outside diff",
     "FL-080": "outside diff",
-    "FL-081": "outside diff",
-    "FL-082": "outside diff",
-    "FL-083": "outside diff",
-    "FL-084": "outside diff",
     "FL-085": "outside diff",
     "FL-088": "outside diff",
     "FL-090": "outside diff",
@@ -849,7 +927,6 @@
     "FL-106": "outside diff",
     "FL-121": "outside diff",
     "FL-122": "outside diff",
-    "FL-125": "outside diff",
     "FL-127": "outside diff",
     "FL-128": "dropped",
     "FL-135": "dropped",
@@ -899,7 +976,6 @@
     "FL-189": "dropped",
     "FL-195": "outside diff",
     "FL-196": "outside diff",
-    "FL-198": "outside diff",
     "FL-200": "outside diff",
     "FL-202": "outside diff",
     "FL-203": "outside diff",
