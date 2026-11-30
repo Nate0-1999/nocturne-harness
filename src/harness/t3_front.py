@@ -14,7 +14,7 @@ import httpx
 
 from harness.envelope import StopReason
 from harness.t3_client import TERMINAL, T3Client, T3Error, new_id
-from harness.t3_front_session import FrontSession
+from harness.t3_front_session import FrontSession, front_users, loadable_messages
 from harness.t3_passthrough import T3PassThrough
 from harness.t3_server import T3Server
 
@@ -219,7 +219,7 @@ class FrontServer(T3Server):
                 if entry["item"]["runId"] is None
                 and entry["item"]["type"] in {"user_message", "assistant_message"}
             ]
-            original = [m for m in history.messages if m["content"]]
+            original = list(loadable_messages(history))
             if [(m["type"], m["text"]) for m in visible] != [
                 (m["role"] + "_message", m["content"]) for m in original
             ]:
@@ -232,7 +232,7 @@ class FrontServer(T3Server):
             self.journal.bind_front_window(
                 row.thread_id, client.environment_id, native=native, prompts=prompts
             )
-        users = [m for m in history.messages if m["role"] == "user"]
+        users = front_users(history)
         if not users and native is None and not opened:
             # An empty thread gets its T3 thread only when the owner opens it (SD-124).
             return True

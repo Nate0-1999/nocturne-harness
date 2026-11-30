@@ -118,7 +118,12 @@ async def bring_project(server, journal, folder, *, register=None):
             f"threads/{quote(thread['id'], safe='')}/transcript"
         )
         messages = history(entry["item"] for entry in transcript["items"])
-        journal.adopt_subscription(thread_id, binding, folder, original["title"], messages)
+        try:
+            await asyncio.to_thread(
+                journal.adopt_subscription, thread_id, binding, folder, original["title"], messages
+            )
+        except ValueError as exc:
+            raise T3Error(str(exc)) from None
         if register:
             register(thread_id)
         adopted.append(thread_id)

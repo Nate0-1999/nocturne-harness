@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
+import httpx
 import uvicorn
 from fastapi import (
     FastAPI,
@@ -817,7 +818,11 @@ def create_app(
                             send,
                             factory.create(
                                 MessageType.ERROR,
-                                {"code": "model_unavailable", "message": str(exc)},
+                                {
+                                    "code": "model_unavailable",
+                                    "message": str(exc),
+                                    "prompt_id": message.id,
+                                },
                                 thread_id=message.thread_id,
                             ),
                         )
@@ -1518,7 +1523,7 @@ def create_dev_app(
                         t3, journal, body["folder"], register=loop.register_import
                     )
                 raise HTTPException(422, "Choose a project from the list.")
-            except (T3Error, TimeoutError, OSError) as exc:
+            except (T3Error, TimeoutError, OSError, httpx.HTTPError) as exc:
                 raise HTTPException(
                     409,
                     str(exc)

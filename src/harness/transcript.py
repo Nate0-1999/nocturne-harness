@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import stat
+import subprocess
 import threading
 import uuid
 from collections.abc import Callable, Mapping
@@ -19,6 +20,19 @@ from typing import Any
 
 from harness.envelope import Envelope, ImageInput, ImageView, generate_ulid
 from harness.project_path import validate_artificial_project_path
+
+
+def is_linked_worktree(project, location):
+    try:
+        trees = subprocess.run(
+            ["git", "-C", str(project), "worktree", "list", "--porcelain", "-z"],
+            capture_output=True,
+            timeout=5,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return b"worktree " + os.fsencode(location) in trees.stdout.split(b"\0")
 
 
 class TranscriptJournalUnavailable(RuntimeError):
@@ -707,11 +721,21 @@ class TranscriptJournal:
         path = self.path_for_thread(thread_id)
         if path.exists():
             return False
+        root = Path(project).resolve()
+        location = Path(binding["location"]).resolve()
+        project = validate_artificial_project_path(str(root))
+        workspace = root
+        if not location.is_relative_to(root):
+            if not is_linked_worktree(root, location):
+                # WALL files / SD-130: a project selection grants only its linked checkout.
+                raise ValueError("The original worktree is no longer linked to this project.")
+            workspace = location
+        binding = {**binding, "location": str(location)}
         records = [
             dict(
                 record_type="thread_context",
                 project_key=project,
-                workspace_root=project,
+                workspace_root=str(workspace),
                 current_location=binding["location"],
                 project_label=Path(project).name,
             ),
@@ -1150,6 +1174,33 @@ class TranscriptJournal:
                         )
                     root_path = Path(raw_root)
                     location_path = Path(raw_location)
+                    if (
+                        raw is rows[0]
+                        and len(rows) > 1
+                        and raw_root == project_key
+                        and root_path.is_absolute()
+                        and location_path.is_absolute()
+                        and not location_path.is_relative_to(root_path)
+                    ):
+                        # Early imports recorded a sibling checkout against the selected root.
+                        # Recover the narrow grant only for that original adoption record pair.
+                        try:
+                            adopted = json.loads(rows[1])
+                        except (UnicodeDecodeError, ValueError):
+                            adopted = None
+                        if (
+                            isinstance(adopted, dict)
+                            and adopted.get("thread_id") == candidate
+                            and adopted.get("record_type") == "subscription"
+                            and "imported_title" in adopted
+                            and adopted.get("native_session")
+                            and adopted.get("location") == raw_location
+                        ):
+                            if is_linked_worktree(root_path, location_path):
+                                raw_root, root_path = raw_location, location_path
+                            else:
+                                # Preserve display. Submit reports the missing original location.
+                                raw_location, location_path = raw_root, root_path
                     if (
                         not root_path.is_absolute()
                         or not location_path.is_absolute()

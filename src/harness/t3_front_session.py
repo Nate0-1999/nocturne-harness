@@ -19,6 +19,28 @@ MODELS = {
 CLEARED = "T3 cleared its own context. Start a new thread in Nocturne for a fresh conversation."
 
 
+def loadable_messages(history):
+    for message in history.messages:
+        if (
+            history.imported_title is not None
+            and message["role"] == "user"
+            and not message.get("imported")
+            and message.get("state") not in StopReason
+        ):
+            # The front can replay this question with its complete answer once the turn settles.
+            break
+        if message["role"] in {"user", "assistant"} and message.get("content"):
+            yield message
+
+
+def front_users(history):
+    return [
+        m
+        for m in history.messages
+        if m["role"] == "user" and (m.get("content") or not m.get("imported"))
+    ]
+
+
 class FrontSession:
     def __init__(self, front, native, reader, writer):
         self.front, self.reader, self.writer = front, reader, writer
@@ -175,7 +197,7 @@ class FrontSession:
                             self.thread = transcript.thread_id
                             self.session = params["sessionId"]
                             self.workspace_root = transcript.workspace_root
-                            for item in transcript.messages:
+                            for item in loadable_messages(transcript):
                                 role = item["role"]
                                 if role in {"user", "assistant"} and item.get("content"):
                                     await self.update(
@@ -265,9 +287,7 @@ class FrontSession:
             for key in native_ids
         ]
         history = journal.current_thread(self.thread)
-        active = (
-            [m["message_id"] for m in history.messages if m["role"] == "user"] if history else []
-        )
+        active = [m["message_id"] for m in front_users(history)] if history else []
         if bindings.get(message_id) in active:
             active = active[: active.index(bindings[message_id])]
         if previous != active:

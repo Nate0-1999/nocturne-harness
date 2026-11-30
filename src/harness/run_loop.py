@@ -83,6 +83,7 @@ from harness.run_protocol import (
 )
 from harness.spend_walls import SpendWalls
 from harness.symphony_experience import SymphonyExperience
+from harness.t3_client import T3Error
 from harness.transcript import HydratedTranscript, TranscriptJournal
 
 type EnvelopeSink = Callable[[Envelope], Awaitable[None]]
@@ -103,6 +104,7 @@ class _Turn:
     image: BinaryContent | None = None
     image_view: ImageView | None = None
     model_target: str | None = None
+    original_session: str | None = None
     symphony: SymphonyLaunchPayload | None = None
     symphony_intervention: SymphonyInterventionPayload | None = None
     open_symphony_draft_ids: tuple[str, ...] = ()
@@ -698,11 +700,19 @@ class RunLoop:
     ) -> str:
         """Accept a prompt, starting it now or reserving one FIFO run ID."""
 
+        original_session = None
+        original_resolution = None
         state = self._threads.get(thread_id)
         if state and state.imported and self._check_import and self._transcript_journal:
             binding = self._transcript_journal.subscription_binding(thread_id)
             if binding and binding.get("native_session"):
                 await self._check_import(binding, state.current_location)
+                try:
+                    original_resolution = await self._resolution_for_thread(thread_id)
+                except NamedModelResolutionError as exc:
+                    # WALL money / SD-130: refuse before saving an unexecutable prompt.
+                    raise T3Error(str(exc)) from None
+                original_session = binding["native_session"]
 
         if image is not None and self._transcript_journal is None:
             # WALL owner files / D.2 082: capture accepted input before running it.
@@ -736,6 +746,7 @@ class RunLoop:
             image=binary_image,
             image_view=image_view,
             model_target=model_target,
+            original_session=original_session,
             symphony=symphony,
             symphony_intervention=symphony_intervention,
         )
@@ -793,7 +804,9 @@ class RunLoop:
                     or self._symphony_experience.is_trigger(prompt)
                 )
                 model_resolution = (
-                    None if local_symphony else await self._resolution_for_thread(thread_id)
+                    None
+                    if local_symphony
+                    else original_resolution or await self._resolution_for_thread(thread_id)
                 )
 
                 async with self._lock:
@@ -1118,8 +1131,14 @@ class RunLoop:
                 in self._transcript_journal.front_prompts(thread_id).values()
                 and active.turn.model_target is None
             ):
-                # WALL tool calls / SD-114: the front conversation cannot delegate to a native tool.
-                raise ValueError("Select a Nocturne model for this T3 conversation.")
+                # WALL tool calls / SD-130: only the verified imported session may resume here.
+                binding = self._transcript_journal.subscription_binding(thread_id)
+                if not active.turn.original_session or not binding:
+                    # WALL tool calls / SD-114: ordinary front threads use Nocturne's agent.
+                    raise ValueError("Select a Nocturne model for this T3 conversation.")
+                if binding.get("native_session") != active.turn.original_session:
+                    # WALL tool calls / SD-130: a queued prompt cannot change native sessions.
+                    raise T3Error("The original tool session has changed.")
             if model_resolution is not None and self._offline_resolution is not None:
                 available = await self._offline_resolution(model_resolution)
                 if available.model != model_resolution.model:
