@@ -1121,7 +1121,7 @@ async def test_embedded_stage_pairs_the_page_with_only_conversation_scopes(tmp_p
 
 @pytest.mark.asyncio
 async def test_relocated_folder_cannot_resume_inside_a_private_t3_worktree(tmp_path):
-    """SD-128 / FL-076: reconnecting after a move must retain the private worktree refusal."""
+    """P2.5 / SD-128: reconnecting after a move must retain the private worktree refusal."""
     from harness.t3_front import FrontServer
 
     front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
