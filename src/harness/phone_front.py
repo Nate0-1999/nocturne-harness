@@ -1,0 +1,186 @@
+"""Forward admitted Serve requests to the existing loopback daemon (SD-133)."""
+
+import asyncio
+import contextlib
+import time
+
+import httpx
+from starlette.datastructures import Headers
+from starlette.requests import Request
+from starlette.responses import Response, StreamingResponse
+from starlette.websockets import WebSocket, WebSocketDisconnect
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
+
+_PROOF = b"x-nocturne-device-proof"
+_HOP = {
+    b"connection",
+    b"keep-alive",
+    b"proxy-authenticate",
+    b"proxy-authorization",
+    b"proxy-connection",
+    b"te",
+    b"trailer",
+    b"transfer-encoding",
+    b"upgrade",
+}
+
+
+def _headers(raw, upgrade=False):
+    nominated = {
+        v.strip().lower()
+        for k, value in raw
+        if k.lower() == b"connection"
+        for v in value.split(b",")
+    }
+    return [
+        (k, v)
+        for k, v in raw
+        if k.lower() not in (_HOP | nominated | {_PROOF})
+        and not k.lower().startswith((b"x-forwarded-", b"tailscale-"))
+        and k.lower() != b"forwarded"
+        and not (upgrade and k.lower().startswith(b"sec-websocket-"))
+    ]
+
+
+class PhoneFront:
+    def __init__(self, authority, daemon_port):
+        self.authority = authority
+        self.port = daemon_port
+        self.addresses = set()
+        self.valid_until = 0.0
+        self.proof = ""
+        self.active = set()
+        self.startup_check = None
+
+    def revoke(self):
+        self.addresses.clear()
+        self.proof = ""
+        for task in tuple(self.active):
+            task.cancel()
+
+    async def __call__(self, scope, receive, send):
+        headers = Headers(scope=scope)
+        proof = self.proof
+        websocket = scope["type"] == "websocket"
+        if self.startup_check and headers.get("x-nocturne-phone-check") == self.startup_check:
+            self.startup_check = None
+        # WALL credentials / SD-133: Serve supplies the device address. A browser hitting
+        # this loopback port directly cannot supply the private Host.
+        permitted = (
+            proof
+            and time.monotonic() < self.valid_until
+            and headers.getlist("host") == [self.authority]
+            and headers.getlist("x-forwarded-host") == [self.authority]
+            and headers.getlist("x-forwarded-proto") == ["https"]
+            and len(headers.getlist("x-forwarded-for")) == 1
+            and headers["x-forwarded-for"] in self.addresses
+            and bool(headers.get("tailscale-user-login"))
+            and "tailscale-funnel-request" not in headers
+            and (not websocket or headers.getlist("origin") == ["https://" + self.authority])
+        )
+        if not permitted:
+            if websocket:
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await Response(status_code=403, headers={"Cache-Control": "no-store"})(
+                    scope, receive, send
+                )
+            return
+        task = asyncio.current_task()
+        self.active.add(task)
+        try:
+            # Host, browser Origin and Fetch Metadata must survive unchanged.
+            # Reject attempts to nominate them as hop-by-hop headers.
+            fields = _headers(scope["headers"], websocket)
+            for name in (
+                "host",
+                "origin",
+                "sec-fetch-site",
+                "sec-fetch-mode",
+                "sec-fetch-dest",
+                "sec-fetch-user",
+            ):
+                if Headers(raw=fields).getlist(name) != headers.getlist(name):
+                    if websocket:
+                        await send({"type": "websocket.close", "code": 1008})
+                    else:
+                        await Response(status_code=403)(scope, receive, send)
+                    return
+            fields.append((_PROOF, proof.encode("ascii")))
+            path = scope["raw_path"] + (
+                b"?" + scope["query_string"] if scope["query_string"] else b""
+            )
+            if websocket:
+                await self.socket(WebSocket(scope, receive, send), path, fields)
+            else:
+                request = Request(scope, receive)
+                url = httpx.URL(f"http://127.0.0.1:{self.port}").copy_with(raw_path=path)
+                async with httpx.AsyncClient(trust_env=False, timeout=None) as client:
+                    async with client.stream(
+                        request.method, url, headers=fields, content=request.stream()
+                    ) as upstream:
+                        response = StreamingResponse(
+                            upstream.aiter_raw(), status_code=upstream.status_code
+                        )
+                        response.raw_headers = _headers(upstream.headers.raw)
+                        await response(scope, receive, send)
+        except (OSError, httpx.HTTPError, WebSocketException):
+            if websocket:
+                with contextlib.suppress(RuntimeError, OSError):
+                    await send({"type": "websocket.close", "code": 1011})
+            else:
+                with contextlib.suppress(RuntimeError, OSError):
+                    await Response(status_code=502)(scope, receive, send)
+        except asyncio.CancelledError:
+            if websocket:
+                with contextlib.suppress(RuntimeError, OSError):
+                    await send({"type": "websocket.close", "code": 1008})
+            else:
+                with contextlib.suppress(RuntimeError, OSError):
+                    await Response(status_code=403)(scope, receive, send)
+        finally:
+            self.active.discard(task)
+
+    async def socket(self, socket, path, fields):
+        # The URI supplies Host. The explicit host and port pin the TCP dial to the daemon.
+        extra = [(k.decode("ascii"), v.decode("latin1")) for k, v in fields if k.lower() != b"host"]
+        async with connect(
+            "ws://" + self.authority + path.decode("ascii"),
+            host="127.0.0.1",
+            port=self.port,
+            proxy=None,
+            additional_headers=extra,
+            subprotocols=socket.scope["subprotocols"] or None,
+            max_size=None,
+            close_timeout=1,
+        ) as upstream:
+            await socket.accept(subprotocol=upstream.subprotocol)
+
+            async def to_daemon():
+                while True:
+                    event = await socket.receive()
+                    if event["type"] == "websocket.disconnect":
+                        return
+                    await upstream.send(
+                        event["bytes"] if event.get("bytes") is not None else event["text"]
+                    )
+
+            async def to_phone():
+                async for data in upstream:
+                    if isinstance(data, bytes):
+                        await socket.send_bytes(data)
+                    else:
+                        await socket.send_text(data)
+
+            tasks = [asyncio.create_task(f()) for f in (to_daemon, to_phone)]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                await socket.close(
+                    upstream.close_code if upstream.close_code in (1000, 1008) else 1001
+                )

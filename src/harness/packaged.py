@@ -1,5 +1,6 @@
 """Installed-wheel or editable-checkout factory for the owner app."""
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,7 +8,9 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from harness.daemon import _build_web, create_dev_app
-from harness.onboarding import require_writable_working_folder
+from harness.onboarding import nocturne_home, require_writable_working_folder
+from harness.phone import PhoneService
+from harness.private_link import protect_entry
 
 BUNDLED_WEB_DIST = Path(__file__).with_name("_web")
 _CANONICAL_WEB_ROOT = Path(__file__).resolve().parents[2] / "web"
@@ -74,7 +77,12 @@ def create_app() -> FastAPI:
 
     require_writable_working_folder()
     web_dist, missing_web_message = _runtime_web_assets()
-    return create_dev_app(
+    app = create_dev_app(
         web_dist,
         missing_web_message=missing_web_message or _SOURCE_BUILD_REMEDY,
     )
+    home = nocturne_home()
+    phone = PhoneService(home, int(os.environ.get("NOCTURNE_PORT", "8765")))
+    app.router.add_event_handler("startup", phone.start)
+    app.router.add_event_handler("shutdown", phone.stop)
+    return protect_entry(app, home)

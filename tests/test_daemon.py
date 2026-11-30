@@ -586,7 +586,7 @@ def test_static_shell_and_rack_frame_have_distinct_frame_policies(tmp_path: Path
     assert "x-frame-options" not in rack.headers
     assert "connect-src 'none'" in rack.headers["content-security-policy"]
     assert (
-        "frame-ancestors http://localhost:* http://127.0.0.1:*"
+        "frame-ancestors http://localhost:8765 http://127.0.0.1:8765"
         in rack.headers["content-security-policy"]
     )
     assert "connect-src 'none'" in vitals_rack.headers["content-security-policy"]
