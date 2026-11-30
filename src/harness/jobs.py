@@ -191,15 +191,28 @@ class JobScheduler:
             raise ValueError("Choose an existing workflow folder.")
         parse_model_policy(definition.model_policy)
         definition = definition.model_copy(update={"folder": str(root)})
-        if body.expected_revision == 0:
-            if definition.bundle is not None:
-                raise ValueError("A recipe never carries `bundle`; save its folder to record it.")
-            if definition.allow and not body.grants_confirmed:
-                # ADR-015 / A-084: a declared grant escalates only once the owner confirms it.
-                raise ValueError(
-                    f"This workflow asks to cross {', '.join(definition.allow)} unattended. "
-                    "Confirm it once with `nocturne jobs save`."
-                )
+        replaced = None
+        if body.expected_revision:
+            jobs = (await self.spine.jobs(self.settings.machine_id))["jobs"]
+            replaced = next(
+                (
+                    WorkflowDefinition.model_validate(job["definition"])
+                    for job in jobs
+                    if (job["job_id"], job["revision"]) == (job_id, body.expected_revision)
+                ),
+                None,
+            )
+        # A-084: a record stays only with the folder save read it from.
+        kept = replaced.bundle if replaced and replaced.folder == definition.folder else None
+        if definition.bundle is not None and definition.bundle != kept:
+            raise ValueError("A recipe never carries `bundle`; save its folder to record it.")
+        added = [wall for wall in definition.allow if not replaced or wall not in replaced.allow]
+        if added and not body.grants_confirmed:
+            # ADR-015 / A-084: a declared grant escalates only once the owner confirms it.
+            raise ValueError(
+                f"This workflow asks to cross {', '.join(added)} unattended. "
+                "Confirm it once with `nocturne jobs save`."
+            )
         if (
             definition.bundle is None
             and (root / "workflow.json").is_file()

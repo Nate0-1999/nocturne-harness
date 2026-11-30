@@ -74,6 +74,7 @@ from harness.parameter_registry import (
     ParameterWriteRequest,
     ParameterWriteViolation,
 )
+from harness.private_link import protect_entry
 from harness.progressive_prompt import workspace_location_path
 from harness.pydantic_harness_adapter import discover_skill_libraries
 from harness.rack_query import RackQueryResult
@@ -2191,6 +2192,10 @@ def _build_web(web_root: Path = DEFAULT_WEB_ROOT) -> None:
         raise SystemExit("web install/build failed; daemon not started") from exc
 
 
+def serve_dev_app() -> FastAPI:
+    return protect_entry(create_dev_app())
+
+
 def main() -> None:
     """Run the required `harness dev` developer command."""
     parser = argparse.ArgumentParser(prog="harness")
@@ -2200,7 +2205,7 @@ def main() -> None:
     if args.command == "dev":
         _build_web()
         uvicorn.run(
-            "harness.daemon:create_dev_app",
+            "harness.daemon:serve_dev_app",
             factory=True,
             host="127.0.0.1",
             port=8765,
