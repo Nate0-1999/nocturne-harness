@@ -424,6 +424,16 @@ class PydanticAITurnRunner:
 
             context = replace(context, return_share=share, record_cut=record_cut)
 
+            def worker_observation(worker_id, messages):
+                tracker = ContextWindowTracker()
+                tracker.record(
+                    thread_id=worker_id,
+                    captured=messages,
+                    resolution=model_resolution,
+                    memory_block=None,
+                )
+                return tracker.snapshot(worker_id).model_dump(mode="json", include={"aggregate"})
+
             async def delegate(task: str, share_percent: float | None = None) -> str:
                 worker_id = generate_ulid()
                 steps = WorkerStepsCapability(emit.event, worker_id, task)  # A-093
@@ -527,6 +537,9 @@ class PydanticAITurnRunner:
                         {
                             "event_kind": "worker_return",
                             "worker_id": worker_id,
+                            "context_observation": worker_observation(
+                                worker_id, result.all_messages()
+                            ),
                             "full_bytes": len(full.encode()),
                             "returned_bytes": len(delivered.encode()),
                             "capped": delivered != full,
@@ -570,7 +583,12 @@ class PydanticAITurnRunner:
                             memory_id=None,
                         )
                     await emit.event(
-                        {"event_kind": "worker_failed", "worker_id": worker_id, "reason": reason}
+                        {
+                            "event_kind": "worker_failed",
+                            "worker_id": worker_id,
+                            "reason": reason,
+                            "context_observation": worker_observation(worker_id, worker_messages),
+                        }
                     )
                     answer = (
                         f"The sub-agent failed and returned nothing. What failed: {reason}\n"

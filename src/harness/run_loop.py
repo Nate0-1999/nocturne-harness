@@ -512,6 +512,21 @@ class RunLoop:
             if state.active is not None or state.queued
         ]
 
+    def delegated_contexts(self) -> dict[str, object]:
+        """Only the worker identity and its recorded measurement leave the thread."""
+        delegates = {}
+        for state in self._threads.values():
+            for message in state.messages:
+                for event in message.get("events", ()):
+                    worker_id = event.get("worker_id")
+                    if isinstance(worker_id, str) and event.get("event_kind") in {
+                        "worker_started",
+                        "worker_return",
+                        "worker_failed",
+                    }:
+                        delegates[worker_id] = event.get("context_observation")
+        return delegates
+
     def running_profile_ids(self) -> list[tuple[str, str]]:
         """A queued turn has no bars yet. A Symphony can outlive its launch turn."""
         runs = dict.fromkeys(
@@ -521,9 +536,9 @@ class RunLoop:
         )
         if self._symphony_experience is not None:
             for thread_id, stack_id in self._symphony_experience.running_stacks():
-                for message in reversed(self._threads[thread_id].messages):
+                for message in self._threads[thread_id].messages:
                     if any(
-                        event.get("event_kind") == "symphony_started"
+                        event.get("event_kind") in {"symphony_started", "symphony_state"}
                         and event.get("symphony_id") == stack_id
                         for event in message.get("events", ())
                     ):

@@ -357,6 +357,9 @@ async def test_a_sub_agent_announces_its_start_and_each_tool_step_before_it_retu
     assert (call["tool"], call["call_id"], call["state"]) == ("read", "r1", "started")
     assert (result["tool"], result["call_id"], result["state"]) == ("read", "r1", "finished")
     assert returned["returned_bytes"] == len("read it")
+    measured = returned["context_observation"]["aggregate"]
+    assert measured["used_tokens"] > 0
+    assert measured["context_tokens"] > measured["used_tokens"]
 
 
 @pytest.mark.asyncio

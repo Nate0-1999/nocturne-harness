@@ -639,8 +639,26 @@ async def test_profile_tracks_a_symphony_after_its_launch_turn_finishes() -> Non
         await asyncio.wait_for(sink.done.wait(), 1)
         assert loop.running_thread_ids() == []
         assert loop.running_profile_ids() == [(thread, kickoff)]
+        _, parent = next(experience.running_stacks())
+        sink.done.clear()
+        fork_turn = await loop.submit(
+            thread_id=thread,
+            prompt_id=next_id(),
+            prompt="Sign and fork",
+            symphony_intervention=SymphonyCharterForkPayload(
+                kind="charter_change",
+                symphony_id=parent,
+                charter=launch(draft).judge_charters[0],
+                fork_signed=True,
+            ),
+            sink=sink,
+        )
+        await asyncio.wait_for(sink.done.wait(), 1)
+        _, child = next(experience.running_stacks())
+        assert child != parent
+        assert loop.running_profile_ids() == [(thread, fork_turn)]
         execution.release.set()
-        await asyncio.gather(*experience._tasks.values())
+        await experience._tasks[child]
         assert loop.running_profile_ids() == []
     finally:
         await experience.close()

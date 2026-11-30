@@ -85,6 +85,7 @@ export function isRackModuleId(value: unknown): value is RackModuleId {
 }
 
 export interface RackSnapshot {
+  contextScope?: RackScope
   profileRuns: RunningProfile[]
   preferenceScope?: string
   drafts: Record<string, string>
@@ -111,6 +112,7 @@ export type RackAction =
   | { type: 'policies.save'; role: string; policy: string }
   | { type: 'prompt.interject'; run_id: string; prompt: string }
   | { type: 'boundary.decide'; run_id: string; decision: 'allowed_once' | 'allowed_thread' | 'denied' }
+  | { type: 'context.sources' }
   | { type: 'symphony.context'; symphony_id: string }
   | { type: 'symphony.memory'; symphony_id: string; worker_id: string; memory_id: string; added: boolean }
   | { type: 'spend.invoice'; amount_usd: string; invoice_date: string; invoice_id: string }
@@ -253,7 +255,9 @@ export interface RackPluginApi {
 }
 
 export type RackActionResult<Action extends RackAction> =
-  Action['type'] extends 'jobs.save' | 'jobs.run' | 'jobs.stop' | 'jobs.deliver' | 'scorer.retrain.status' | 'compaction.backtest'
+  Action['type'] extends 'context.sources'
+    ? { runs: { symphony_id: string; objective: string; state: string }[]; delegates: Record<string, JsonValue> }
+    : Action['type'] extends 'jobs.save' | 'jobs.run' | 'jobs.stop' | 'jobs.deliver' | 'scorer.retrain.status' | 'compaction.backtest'
     ? JsonValue
     : Action['type'] extends 'thread.create' | 'project.select'
     ? string
@@ -393,7 +397,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
   },
   context_bars: {
     id: 'context_bars', name: 'Context Bars', version: '1.0.0', class: 'visualizer',
-    slot: 'strip', streams: ['run.done'], actions: ['rack.scope.get', 'rack.scope.set', 'symphony.context'],
+    slot: 'strip', streams: ['run.done'], actions: ['rack.scope.get', 'rack.scope.set', 'symphony.context', 'context.sources'],
     bounds: stageGridBounds(STRIP_RACK_BOUNDS.context_bars.preferred),
     movable: true, law_bound: false, default_scope: 'ATTUNED',
   },
@@ -680,6 +684,8 @@ function dispatchRackAction<Action extends RackAction>(
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ policy: action.policy }),
         }) as Promise<RackActionResult<Action>>
+      case 'context.sources':
+        return fetchJson('/v1/context-sources') as Promise<RackActionResult<Action>>
       case 'symphony.context':
         return fetchJson(`/v1/symphonies/${encodeURIComponent(action.symphony_id)}/context`) as Promise<RackActionResult<Action>>
       case 'symphony.memory':
@@ -1126,7 +1132,8 @@ export function createHostPluginApi(
     manifest,
     events: {
       getSnapshot: () => contextualRackSnapshot(
-        getRackSnapshot(),
+        manifest.id === 'context_bars' && spatialContext
+          ? { ...getRackSnapshot(), contextScope: spatialContext.scope } : getRackSnapshot(),
         attunement,
         attuned,
         ownsAttunementSource,
@@ -1184,9 +1191,9 @@ function contextualRackSnapshot(
   moduleId: RackModuleId,
 ): RackSnapshot {
   if (attunement?.kind !== 'thread') {
-    const selectedOnDeck = moduleId === 'context_bars' && attunement?.id === 'the-deck'
+    const selectedInStack = moduleId === 'context_bars' && attunement?.kind === 'stack'
       && snapshot.selectedThreadId !== null && attunement.thread_ids.includes(snapshot.selectedThreadId)
-    return attuned && !ownsAttunementSource && !selectedOnDeck
+    return attuned && !ownsAttunementSource && !selectedInStack
       ? { ...snapshot, selectedThreadId: null, currentProjectKey: null, attunement }
       : { ...snapshot, attunement }
   }
