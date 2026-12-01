@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "54a68218bb970f91ce72092d783cd2667d1f6932",
-      "head": "a6075a320b9a79894f33896ceaa28237e736e413"
+      "head": "d9e3e984eeed23f42e9ddca5e4063906d0ff3511"
     }
   ],
   "unmapped": {
@@ -17,13 +17,13 @@
     "harness/verification/m8qi/FL-119.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-160.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/SHA256SUMS": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "harness/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/ledger-report.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/web/dist/assets/index-BFIopRyf.js": "Generated JavaScript from the M8DJ and M8QI merged web sources.",
     "harness/web/dist/assets/index-CumqUVyu.js": "Generated JavaScript from the M8DJ and M8QI merged web sources.",
     "harness/web/dist/index.html": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
     "harness/web/tests/spendTable.test.mjs": "Checks Today across local midnight before minute rates refresh.",
-    "harness/web/tests/visualization.test.mjs": "Mounted module, selected memory and history demand through the web rack."
+    "harness/web/tests/visualization.test.mjs": "Mounted module, selected memory and history demand through the web rack.",
+    "harness/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
