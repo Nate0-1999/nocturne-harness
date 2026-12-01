@@ -433,6 +433,62 @@ def test_a_held_tree_is_not_sent_again(tmp_path):
     }
 
 
+def test_stage_demand_controls_palace_reads_and_advances_the_progress_cursor(tmp_path, monkeypatch):
+    """SD-157: the recorder must stay quiet between page requests, and a mounted view
+    must see new Palace work after its polling interval without replaying progress."""
+    from queue import Queue
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from harness import visualization
+
+    clock = 0
+    calls = []
+    samples = Queue()
+    append = visualization.VisualizationHistory.append
+
+    def recorded(history, value, ts):
+        append(history, value, ts)
+        samples.put(ts)
+
+    async def read(feed, after=None):
+        calls.append((feed, after))
+        if feed == "progress":
+            return SimpleNamespace(model_dump=lambda mode: {"events": [], "cursor": after + 1})
+
+    monkeypatch.setattr(visualization, "time", SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(visualization.VisualizationHistory, "append", recorded)
+    app = FastAPI()
+    visualization.mount_visualization_routes(
+        app, home=tmp_path, journal=SimpleNamespace(catalog=lambda: []), root=tmp_path,
+        graph_reader=lambda: read("graph"), curator_reader=lambda: read("activity"),
+        progress_reader=lambda after: read("progress", after), spend_reader=lambda: read("spend"),
+    )
+    with TestClient(app) as client:
+        first = samples.get(timeout=5)
+        route = "/v1/visualization"
+        assert client.get(route, params={"as_of": first}).is_success
+        assert calls == []
+        for module in ("farm", "roots"):
+            assert client.get(route, params={"module": module}).is_success
+        assert calls == [("spend", None)]
+        assert client.get(route, params={"module": "palace_nebula"}).is_success
+        assert calls[1:] == [("graph", None), ("activity", None), ("progress", 0)]
+        samples.get(timeout=5)
+        clock = 5
+        assert client.get(route, params={"module": "palace_nebula"}).is_success
+        assert calls[4:] == [("progress", 1)]
+        samples.get(timeout=5)
+        clock = 15
+        samples.get(timeout=5)  # clock advances with no page request
+        assert len(calls) == 5
+        assert client.get(route, params={"module": "roots", "selected_memory": True}).is_success
+        assert client.get(route, params={"module": "palace_nebula"}).is_success
+        assert calls[5:] == [("graph", None), ("spend", None), ("activity", None), ("progress", 2)]
+
+
 def test_a_slow_palace_read_never_holds_the_local_observation(tmp_path):
     """F159 / M3HW (found by M3LV): four Palace reads awaited in a row froze the Farm and Roots for
     90 s on a slow Palace; a read still running leaves the sample on its 2 s cadence, and its
