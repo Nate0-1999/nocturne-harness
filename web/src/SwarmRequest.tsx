@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button } from './kit'
+import { Button, Chip } from './kit'
 import { useRackPlugin } from './rack'
 import { failureMessage } from './requestFailure'
 
@@ -10,18 +10,26 @@ export function RequestForm({ jobId, enabled, reload }: { jobId: string; enabled
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const submitted = useRef<string | null>(null)
   async function submit() {
     setSending(true)
+    submitted.current = text
     try {
       await events.dispatch({ type: 'jobs.run', job_id: jobId, request: { key, text } })
       setText(''); setKey(crypto.randomUUID()); setError('')
+      submitted.current = null
       await reload()
     } catch (err) { setError(failureMessage(err, 'Request could not be submitted. Try again.')) }
     finally { setSending(false) }
   }
   return <div role="form" aria-label="Workflow request">
     <label htmlFor={inputId}>Request</label>
-    <textarea id={inputId} className="kit-field" rows={4} style={{ display: 'block', width: '100%', boxSizing: 'border-box' }} value={text} disabled={sending} onChange={e => setText(e.target.value)} />
+    <textarea id={inputId} className="kit-field" rows={4} style={{ display: 'block', width: '100%', boxSizing: 'border-box' }} value={text} disabled={sending} onChange={e => {
+      if (submitted.current !== null && submitted.current !== e.target.value) {
+        setKey(crypto.randomUUID()); submitted.current = null; setError('')
+      }
+      setText(e.target.value)
+    }} />
     <Button variant="primary" type="button" onClick={() => void submit()} disabled={!enabled || sending || !text.trim()} data-tooltip-detail="Send this input to the saved workflow.">Submit request</Button>
     {error && <p role="alert">{error}</p>}
   </div>
@@ -29,11 +37,32 @@ export function RequestForm({ jobId, enabled, reload }: { jobId: string; enabled
 
 const fields = ['request_id', 'user_key', 'target', 'action_id', 'parent_id', 'actor_id', 'kind', 'piece_id', 'attempt_id', 'job_run_id', 'loop_run_id', 'source_ref', 'start_us', 'end_us', 'outcome'] as const
 type Mark = Record<typeof fields[number], string | number | null> & { action_id: string; kind: string; start_us: number; end_us: number | null }
-export type RequestTrace = { position: number; marks: Mark[]; details: Record<string, { pieces?: string[]; evidence?: string; manager_step?: number }> }
+export type RequestTrace = { position: number; standalone: boolean; marks: Mark[]; details: Record<string, { pieces?: string[]; evidence?: string; manager_step?: number }> }
+const requestKinds: Record<string, string> = {
+  request: 'Request', manager: 'Manager', model: 'Model call', skill: 'Skill', cut: 'Plan',
+  worker_attempt: 'Worker', check: 'Check', assembly: 'Assembly', spend_wall: 'Spend wall',
+}
+export function RequestLegend({ trace }: { trace: RequestTrace }) {
+  return Array.from(new Set(trace.marks.map(mark => mark.kind)), kind =>
+    <Chip key={kind} className="profiler-key" data-kind={kind}>{requestKinds[kind] ?? kind}</Chip>)
+}
 type Proof = { recorded: number; bars: number; differences: number; verified: boolean; mismatches: { problem: string }[] }
 
 function readMarks(chart: HTMLElement) {
-  return Array.from(chart.querySelectorAll('.profiler-bar'), bar => Object.fromEntries(fields.map(field => {
+  const root = chart.querySelector<HTMLElement>('[data-action-kind=request]')
+  const start = Number(root?.dataset.start_us)
+  const end = Number(root?.dataset.end_us)
+  const bars = Array.from(chart.querySelectorAll<HTMLElement>('.profiler-bar')).filter(bar => {
+    const box = bar.getBoundingClientRect()
+    const track = bar.parentElement!
+    if (!bar.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !box.width || !box.height) return false
+    if (!Number.isFinite(end) || end <= start) return true
+    const scale = track.clientWidth / (end - start)
+    const left = Math.min((Number(bar.dataset.start_us) - start) * scale, track.clientWidth - 5)
+    const width = Math.max(5, (Number(bar.dataset.end_us) - Number(bar.dataset.start_us)) * scale)
+    return bar.offsetParent === track && Math.abs(bar.offsetLeft - left) <= 1 && Math.abs(bar.offsetWidth - width) <= 1
+  })
+  return bars.map(bar => Object.fromEntries(fields.map(field => {
     const value = bar.getAttribute(field === 'kind' ? 'data-action-kind' : 'data-' + field)
     return [field, value !== null && (field === 'start_us' || field === 'end_us') ? Number(value) : value]
   })))
@@ -56,10 +85,12 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
     }
     function invalidate() { setChecked(null); void verify() }
     const observer = new MutationObserver(invalidate)
-    observer.observe(graph, { subtree: true, childList: true, attributes: true, attributeFilter: fields.map(field => field === 'kind' ? 'data-action-kind' : 'data-' + field) })
+    observer.observe(graph, { subtree: true, childList: true, attributes: true })
+    const resized = new ResizeObserver(invalidate)
+    resized.observe(graph)
     const unsubscribe = events.subscribe(event => { if (event.direction === 'inbound' && event.envelope.thread_id === thread) invalidate() })
     void verify()
-    return () => { ++generation; unsubscribe(); observer.disconnect() }
+    return () => { ++generation; unsubscribe(); observer.disconnect(); resized.disconnect() }
   }, [query, events, thread, trace.position])
   const root = trace.marks.find(mark => mark.kind === 'request')
   if (!root) return <p>Request journal unavailable.</p>
@@ -70,26 +101,25 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
     const label = mark.kind === 'worker_attempt' ? 'Worker · ' + mark.piece_id
       : mark.kind === 'model' ? 'Model · ' + (mark.piece_id ?? 'manager')
       : mark.kind === 'check' ? 'Check · ' + mark.piece_id + ' · ' + mark.outcome
-      : mark.kind === 'skill' ? 'Skill · ' + mark.outcome : mark.kind
+      : mark.kind === 'skill' ? 'Skill · ' + mark.outcome : requestKinds[mark.kind] ?? mark.kind
     const lane = groups.get(label) ?? []
     lane.push(mark); groups.set(label, lane)
   }
   const proof = checked?.position === trace.position ? checked.proof : null
   return <><div ref={chart} aria-label="Request actions">
-    {Array.from(groups, ([label, marks]) => <div className="profiler-row" key={label}>
-      <div className="profiler-name"><strong>{label}</strong></div>
-      <div className="profiler-track">{marks.map(mark => {
+    {Array.from(groups, ([label, marks]) => marks.map((mark, index) => {
         const attrs = Object.fromEntries(fields.map(field => [field === 'kind' ? 'data-action-kind' : 'data-' + field, mark[field] ?? undefined]))
         const start = (mark.start_us - root.start_us) / span
         const width = ((mark.end_us ?? end) - mark.start_us) / span
         const detail = trace.details?.[mark.action_id]
         const title = detail?.evidence ?? detail?.pieces?.join(', ') ?? (detail?.manager_step ? 'Manager step ' + detail.manager_step : mark.outcome)
-        const color = mark.kind === 'model' || mark.kind === 'skill' ? mark.kind : mark.kind === 'worker_attempt' ? 'tool' : width > 0 ? 'agent' : 'memory'
-        return <span key={mark.action_id} className="profiler-bar" {...attrs} data-kind={color}
-          style={{ left: start * 100 + '%', width: width * 100 + '%', minWidth: 2 }}
-          title={label + ' · ' + (title ?? 'running')} />
-      })}</div>
-    </div>)}
+        return <div className="profiler-row" key={mark.action_id}>
+          <div className="profiler-name"><strong>{label}{marks.length > 1 && ' · ' + (index + 1)}</strong></div>
+          <div className="profiler-track"><span className="profiler-bar" {...attrs} data-kind={mark.kind}
+            style={{ left: `min(${start * 100}%, calc(100% - 5px))`, width: width * 100 + '%', minWidth: 5, padding: 0 }}
+            title={label + ' · ' + (title ?? 'running')} /></div>
+        </div>
+    }))}
   </div><p role="status">{proof ? `${proof.recorded} recorded · ${proof.bars} bars · ${proof.differences} differences · ${proof.verified ? 'Verified' : 'Unverified'}` : 'Unverified'}</p>
   {!!proof?.mismatches.length && <ul>{proof.mismatches.map((item, i) => <li key={i}>{item.problem}</li>)}</ul>}</>
 }

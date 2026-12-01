@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRackPlugin, useRackSnapshot } from './rack'
 import { Button, Chip, EmptyState, ModuleHeader } from './kit'
 import { MemoryCard } from './MemoryCard'
-import { RequestMarks, type RequestTrace } from './SwarmRequest'
+import { RequestLegend, RequestMarks, type RequestTrace } from './SwarmRequest'
 import './assets/profiler.css'
 
 /** SD-098: the owner's profiler. One row for the kickoff agent, its sub-agents (and a Symphony's
@@ -97,14 +97,14 @@ function Profiler({ threadId }: { threadId: string | null }) {
 
   const run = profile?.run ?? null
   const live = run !== null && running(run)
-  const watchingRequest = !!profile?.swarm && opened !== null
+  const watchingRequest = !!profile?.swarm && (opened !== null || profile.swarm.standalone)
   useEffect(() => {
     if (!live && !watchingRequest) return
     const timer = globalThis.setTimeout(() => setRefresh((value) => value + 1), 1000)
     return () => globalThis.clearTimeout(timer)
   }, [live, watchingRequest, refresh])
 
-  const shown = run !== null && (live || opened !== null) ? run : null
+  const shown = run !== null && (live || opened !== null || profile?.swarm?.standalone) ? run : null
   const charted = shown !== null
   useEffect(() => {
     const element = chart.current
@@ -166,7 +166,9 @@ function Profiler({ threadId }: { threadId: string | null }) {
   const finished = profile?.runs.filter((entry) => entry.end !== null).slice().reverse() ?? []
   return <section className="profiler-instrument" aria-label="Agent profiler">
     <ModuleHeader title="Profiler" detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
-      {shown && (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>)}
+      {shown && (profile?.swarm
+        ? <RequestLegend trace={profile.swarm} />
+        : (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>))}
       {shown && !live && <Button action="close" iconOnly type="button" data-tooltip="Close" data-tooltip-detail="Close this run and list the finished runs."
         onClick={() => { setOpened(null); setChosen(null) }} />}
     </ModuleHeader>
