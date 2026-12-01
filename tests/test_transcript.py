@@ -575,11 +575,13 @@ def test_startup_preflight_fsyncs_and_removes_its_probe(
 
 @pytest.mark.parametrize("mode", [0o500, 0o300])
 def test_startup_preflight_refuses_a_read_only_journal_with_plain_remedy(
-    tmp_path: Path, mode: int,
+    tmp_path: Path,
+    mode: int,
 ) -> None:
     """F030, v2.39, and B.6 rule 12 require startup to fail before serving when the journal is
     read only; this prevents accepting a conversation whose history cannot be written. M3GD /
-    SPEC B.6 r14: exercised refusal: "transcript root is not owner-writable".
+    SPEC B.6 r14: exercised refusals: "transcript root is not owner-writable" and
+    "Conversation journal cannot be read or searched at".
     """
     root = tmp_path / "transcripts"
     root.mkdir(mode=mode)
@@ -589,7 +591,7 @@ def test_startup_preflight_refuses_a_read_only_journal_with_plain_remedy(
     finally:
         root.chmod(0o700)
 
-    assert "Conversation journal is not writable" in str(raised.value)
+    assert ("cannot be read" if mode == 0o300 else "is not writable") in str(raised.value)
     assert "Fix that directory's permissions" in str(raised.value)
     assert "`nocturne up`" in str(raised.value)
     assert list(root.iterdir()) == []
@@ -1349,13 +1351,24 @@ def test_startup_recovers_legacy_resend_without_rewriting(tmp_path, retry_text):
             if state != "queued":
                 row["message"]["checkpoint"] = {"parent_id": ulid(1), "commit": "preserved"}
             stream.write(json.dumps(row) + "\n")
-    journal.append_message(
-        "thread",
-        dict(
-            message_id=ulid(11), run_id=ulid(11), role="assistant", content="answer", partial=False
-        ),
-        parent_id=ulid(1),
-    )
+        # This is an old on-disk fixture, including the answer written before the damage was found.
+        stream.write(
+            json.dumps(
+                {
+                    **row,
+                    "tail_message_id": ulid(11),
+                    "message": {
+                        "message_id": ulid(11),
+                        "run_id": ulid(11),
+                        "role": "assistant",
+                        "content": "answer",
+                        "partial": False,
+                        "parentId": ulid(1),
+                    },
+                }
+            )
+            + "\n"
+        )
     before = path.read_bytes()
     reopened = TranscriptJournal(journal.root)
     if retry_text != "hello":
@@ -2090,20 +2103,40 @@ def test_descriptor_open_cannot_follow_a_replaced_journal(tmp_path: Path, operat
 
 
 @pytest.mark.parametrize("kind", ["parent", "provider"])
-@pytest.mark.parametrize("action", [
-    "read_messages", "read_image_attachment", "compaction_records", "current_thread",
-    "thread_feet", "conversation_title", "next_parent_id", "transcript_tail", "extracted_tail",
-    "front_prompts", "front_thread", "subscription_binding", "compaction_policy", "plan_compaction",
-    "append_archive", "append_message", "append_image_attachment", "cloud_records",
-])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "read_messages",
+        "read_image_attachment",
+        "compaction_records",
+        "current_thread",
+        "thread_feet",
+        "conversation_title",
+        "next_parent_id",
+        "transcript_tail",
+        "extracted_tail",
+        "front_prompts",
+        "front_thread",
+        "subscription_binding",
+        "compaction_policy",
+        "plan_compaction",
+        "append_archive",
+        "append_message",
+        "append_image_attachment",
+        "cloud_records",
+    ],
+)
 def test_independent_journal_reserves_damaged_history(tmp_path, kind, action):
     """A-121: a second consumer must refuse work and preserve both kinds of damaged history."""
     journal = TranscriptJournal(tmp_path / "transcripts")
-    journal.append_message("orchard", {"message_id": "u", "role": "user", "content": "Orchard"},
-                           parent_id=None)
-    journal.append_message("orchard", {"message_id": "a", "role": "assistant", "content": "A",
-                                       "run_id": "run", "partial": False},
-                           parent_id="u" if kind == "provider" else "missing")
+    journal.append_message(
+        "orchard", {"message_id": "u", "role": "user", "content": "Orchard"}, parent_id=None
+    )
+    journal.append_message(
+        "orchard",
+        {"message_id": "a", "role": "assistant", "content": "A", "run_id": "run", "partial": False},
+        parent_id="u" if kind == "provider" else "missing",
+    )
     if kind == "provider":
         journal.append_compaction_history("orchard", "run", [{"kind": "invalid-message"}])
     journal.append_message("garden", {"message_id": "g", "role": "user"}, parent_id=None)
@@ -2111,11 +2144,16 @@ def test_independent_journal_reserves_damaged_history(tmp_path, kind, action):
     before = path.read_bytes()
     fresh = TranscriptJournal(journal.root)
     args = {
-        "read_image_attachment": ("orchard", "u"), "front_thread": ("orchard", "env"),
-        "append_message": ("orchard", {"message_id": "later"}), "cloud_records": (),
+        "read_image_attachment": ("orchard", "u"),
+        "front_thread": ("orchard", "env"),
+        "append_message": ("orchard", {"message_id": "later"}),
+        "cloud_records": (),
         "append_image_attachment": ("orchard", "pic", png_input()),
     }.get(action, ("orchard",))
-    with pytest.raises((DamagedConversation, TranscriptJournalUnavailable), match="verified backup"):
+    with pytest.raises(
+        (DamagedConversation, TranscriptJournalUnavailable),
+        match="verified backup|Backup is incomplete",
+    ):
         getattr(fresh, action)(*args, **({"parent_id": "a"} if action == "append_message" else {}))
     assert path.read_bytes() == before
     assert fresh.current_thread("garden").messages[0]["message_id"] == "g"
@@ -2125,8 +2163,9 @@ def test_independent_journal_reserves_damaged_history(tmp_path, kind, action):
 async def test_restore_updates_catalog_and_live_and_restarted_snapshot(tmp_path):
     """A-121: a complete restored file supplies the same real history live and after restart."""
     journal = TranscriptJournal(tmp_path / "transcripts")
-    journal.append_message("orchard", {"message_id": "u", "role": "user", "content": "Orchard"},
-                           parent_id=None)
+    journal.append_message(
+        "orchard", {"message_id": "u", "role": "user", "content": "Orchard"}, parent_id=None
+    )
     path = journal.path_for_thread("orchard")
     saved = path.read_bytes()
     journal.append_message("orchard", {"message_id": "bad"}, parent_id="lost")
@@ -2139,8 +2178,12 @@ async def test_restore_updates_catalog_and_live_and_restarted_snapshot(tmp_path)
     assert not journal.catalog()[0].damage
     assert journal.current_thread("orchard").messages[0]["content"] == "Orchard"
     assert len(journal.cloud_records()) == 1
-    for reader in [loop, RunLoop(RecordingRunner(), factory(Ids()),
-                                 transcript_journal=TranscriptJournal(journal.root))]:
+    for reader in [
+        loop,
+        RunLoop(
+            RecordingRunner(), factory(Ids()), transcript_journal=TranscriptJournal(journal.root)
+        ),
+    ]:
         sink = Sink()
         await reader.request_snapshot("orchard", sink)
         assert sink.messages[-1].payload.messages[0]["content"] == "Orchard"
@@ -2149,11 +2192,14 @@ async def test_restore_updates_catalog_and_live_and_restarted_snapshot(tmp_path)
 
 
 def test_provider_damage_is_visible_before_and_after_startup(tmp_path):
-    """A-121: catalog callers cannot open an apparently healthy compacted conversation."""
+    """A-121: "Invalid conversation model history. Restore from a verified backup."
+    keeps an invalid checkpoint out of the catalog before and after startup.
+    """
     journal = TranscriptJournal(tmp_path / "transcripts")
     journal.append_message("orchard", {"message_id": "u", "role": "user"}, parent_id=None)
-    journal.append_message("orchard", {"message_id": "a", "role": "assistant", "run_id": "r"},
-                           parent_id="u")
+    journal.append_message(
+        "orchard", {"message_id": "a", "role": "assistant", "run_id": "r"}, parent_id="u"
+    )
     journal.append_compaction_history("orchard", "r", [{"kind": "invalid-message"}])
     before = journal.catalog()[0]
     RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
@@ -2165,8 +2211,9 @@ def test_provider_damage_is_visible_before_and_after_startup(tmp_path):
 def test_damaged_catalog_keeps_the_healthy_display_name(tmp_path, content):
     """A-121: a picture or slash command keeps the same recognizable navigation title."""
     journal = TranscriptJournal(tmp_path / "transcripts")
-    journal.append_message("orchard", {"message_id": "u", "role": "user", "content": content},
-                           parent_id=None)
+    journal.append_message(
+        "orchard", {"message_id": "u", "role": "user", "content": content}, parent_id=None
+    )
     title = journal.catalog()[0].title
     journal.append_message("orchard", {"message_id": "bad"}, parent_id="missing")
     RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
@@ -2179,3 +2226,45 @@ def test_fifo_stops_daemon_startup(tmp_path):
     os.mkfifo(journal.path_for_thread("orchard"))
     with pytest.raises(TranscriptJournalUnavailable, match="non-file"):
         RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
+
+
+def test_direct_mutations_cannot_change_a_damaged_provider_journal(tmp_path):
+    """A-121: every direct writer, including bindings and worker records, preserves the original."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    journal.append_message("orchard", {"message_id": "u", "role": "user"}, parent_id=None)
+    journal.append_message(
+        "orchard", {"message_id": "a", "role": "assistant", "run_id": "r"}, parent_id="u"
+    )
+    journal.append_compaction_history("orchard", "r", [{"kind": "invalid-message"}])
+    path = journal.path_for_thread("orchard")
+    before = path.read_bytes()
+    error = factory(Ids()).create(MessageType.ERROR, {"code": "fixture", "message": "Fixture"})
+    for method, args, kwargs in [
+        ("append_event", (error,), {}),
+        ("append_thread_context", (str(tmp_path),), {}),
+        ("append_thread_location", (str(tmp_path),), {}),
+        ("rewind", (None,), {}),
+        ("record_unstarted_run", ("r", None), {}),
+        (
+            "append_extraction",
+            (),
+            dict(tail_message_id="a", working_summary="", open_loops=[], item_uids=[]),
+        ),
+        ("append_compaction_history", ("r", []), {}),
+        ("bind_front_window", ("env",), {}),
+        ("bind_front_prompt", ("env", "native", "m"), {}),
+        ("bind_subscription", ({},), {}),
+        ("append_compaction_record", ({},), {}),
+        ("append_admission_outcomes", ({},), {}),
+        ("append_plan_compaction", (), {}),
+        ("append_compaction_policy", ({},), {}),
+        ("append_worker_return", ("worker", "result", []), {}),
+        ("append_return_cut", ({}, "result"), {}),
+    ]:
+        with pytest.raises(
+            (DamagedConversation, TranscriptJournalUnavailable), match="verified backup"
+        ):
+            getattr(TranscriptJournal(journal.root), method)("orchard", *args, **kwargs)
+        assert path.read_bytes() == before, method
+    journal.append_message("healthy", {"message_id": "h", "role": "user"}, parent_id=None)
+    assert TranscriptJournal(journal.root).idle_thread_ids(datetime.now(UTC)) == ["healthy"]

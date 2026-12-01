@@ -210,14 +210,17 @@ async def test_healthy_load_in_damaged_native_window(tmp_path):
     """A-121: loading a different healthy session only consults the requested journal."""
     journal = TranscriptJournal(tmp_path / "journal")
     journal.append_message("orchard", {"message_id": "bad"}, parent_id="lost")
-    journal.append_message("garden", {"message_id": "u", "role": "user", "content": "Garden"},
-                           parent_id=None)
+    journal.append_message(
+        "garden", {"message_id": "u", "role": "user", "content": "Garden"}, parent_id=None
+    )
     journal.has_local_history()
-    request = json.dumps({"id": 3, "method": "session/load",
-                          "params": {"sessionId": "garden", "cwd": str(tmp_path)}}).encode()
+    request = json.dumps(
+        {"id": 3, "method": "session/load", "params": {"sessionId": "garden", "cwd": str(tmp_path)}}
+    ).encode()
     front = SimpleNamespace(journal=journal, client=AsyncMock(), loop=AsyncMock())
-    session = FrontSession(front, "orchard", SimpleNamespace(readline=AsyncMock(
-        side_effect=[request, b""])), None)
+    session = FrontSession(
+        front, "orchard", SimpleNamespace(readline=AsyncMock(side_effect=[request, b""])), None
+    )
     session.send = AsyncMock()
     await session.serve()
     assert session.thread == "garden"

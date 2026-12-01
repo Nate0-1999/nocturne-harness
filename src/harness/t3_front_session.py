@@ -81,7 +81,8 @@ class FrontSession:
                             "updatedAt": row.updated_at,
                         }
                         for row in self.front.journal.catalog()
-                        if not row.archived and not row.damage
+                        if not row.archived
+                        and not row.damage
                         and (not cwd or (row.workspace_root or str(self.front.default_root)) == cwd)
                     ]
                     start = int(params.get("cursor") or 0)
@@ -92,7 +93,9 @@ class FrontSession:
                     # Native and imported windows can name the same journal two ways.
                     imported = None
                     try:
-                        if self.native:
+                        if self.native and (
+                            method == "session/new" or params["sessionId"] == self.native
+                        ):
                             self.front.journal.require_available(self.native)
                             client = await self.front.client()
                             imported = str(

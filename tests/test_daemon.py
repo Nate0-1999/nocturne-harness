@@ -944,6 +944,17 @@ def test_damaged_conversation_leaves_healthy_conversation_available(tmp_path, pa
             for kind, payload in (
                 ("thread.snapshot", {"request": True}),
                 ("prompt.submit", {"prompt": "continue"}),
+                ("run.cancel", {"run_id": SECOND_PROMPT_ID}),
+                (
+                    "gate.commit",
+                    {
+                        "run_id": SECOND_PROMPT_ID,
+                        "injection_id": damaged,
+                        "removed": [],
+                        "added_back": [],
+                    },
+                ),
+                ("thread.snapshot", {"request": True, "project_label": "New project label"}),
             ):
                 socket.send_json(frame(kind, payload, thread_id=damaged))
                 error = socket.receive_json()
@@ -962,6 +973,9 @@ def test_damaged_conversation_leaves_healthy_conversation_available(tmp_path, pa
             response = client.request(method, f"/v1/threads/{damaged}/{suffix}", json=body)
             assert response.status_code == 409
             assert "verified backup" in response.json()["detail"]
+        profile = client.get("/v1/profile", params={"thread_id": damaged})
+        assert profile.status_code == 409
+        assert "verified backup" in profile.json()["detail"]
         for route, body in (
             ("parameters", {"module_id": "chat", "parameter_id": "effort", "value": "high"}),
             (

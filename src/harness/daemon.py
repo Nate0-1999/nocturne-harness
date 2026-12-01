@@ -16,6 +16,7 @@ from uuid import UUID
 
 import uvicorn
 from fastapi import (
+    Depends,
     FastAPI,
     HTTPException,
     Request,
@@ -27,6 +28,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.requests import HTTPConnection
 
 from harness import __version__
 from harness.agent import HarnessAgent
@@ -399,6 +401,19 @@ def create_app(
 
     factory = envelope_factory or EnvelopeFactory(machine_id="harness-daemon")
     loop = run_loop or RunLoop(_UnavailableTurnRunner(), factory)
+
+    async def require_selected_thread(connection: HTTPConnection) -> None:
+        if connection.scope["type"] != "http":
+            return
+        thread_id = connection.path_params.get("thread_id")
+        if not thread_id and "thread_id" in connection.query_params:
+            fields = connection.scope["route"].dependant.query_params
+            if any(field.alias == "thread_id" for field in fields):
+                thread_id = connection.query_params["thread_id"]
+        if thread_id:
+            loop.require_available(thread_id)
+
+    app.router.dependencies.append(Depends(require_selected_thread))
 
     @app.exception_handler(DamagedConversation)
     async def damaged_conversation(_request: Request, exc: DamagedConversation) -> JSONResponse:
@@ -1846,7 +1861,6 @@ def create_dev_app(
 
         @app.post("/v1/threads/{thread_id}/boundary")
         async def decide_thread_boundary(thread_id: UUID, body: BoundaryDecisionRequest):
-            journal.require_available(str(thread_id))
             try:
                 await loop.decide_boundary(
                     thread_id=str(thread_id), run_id=body.run_id, decision=body.decision
@@ -1857,7 +1871,6 @@ def create_dev_app(
 
         @app.post("/v1/threads/{thread_id}/interject")
         async def interject_thread(thread_id: UUID, body: InterjectionRequest):
-            journal.require_available(str(thread_id))
             try:
                 await loop.interject(
                     thread_id=str(thread_id),
