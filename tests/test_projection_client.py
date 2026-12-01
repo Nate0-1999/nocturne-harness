@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
 import pytest
@@ -29,7 +29,7 @@ async def test_active_projection_scopes_reuse_validated_bodies(feed):
         try:
             await asyncio.sleep(0)
             key = req.content.decode() if feed == "graph" else str(req.url)
-            tag = str(UUID(int=abs(hash(key)) % (1 << 128)))
+            tag = str(uuid5(NAMESPACE_URL, key))
             sent.append(req.headers["X-Nocturne-Revision"])
             if sent[-1] == tag:
                 return httpx.Response(204, headers={"X-Nocturne-As-Of": later})

@@ -552,6 +552,20 @@ def test_restored_palace_replaces_held_progress(stage, replacement_id):
     }
 
 
+def test_empty_restored_palace_restarts_at_zero(stage):
+    """A-068: clearing a Palace clears its cursor and lets the first new transition through."""
+    stage.view("palace_nebula")
+    assert stage.view("palace_nebula").json()["progress"]["cursor"] == 200
+    stage.events.clear()
+    stage.clock = 5
+    stage.view("palace_nebula")
+    assert stage.view("palace_nebula").json()["progress"] == {"cursor": 0, "events": []}
+    stage.events.append({"event_id": 1, "run_uid": "new"})
+    stage.clock = 10
+    stage.view("palace_nebula")
+    assert stage.view("palace_nebula").json()["progress"] == {"cursor": 1, "events": stage.events}
+
+
 def test_stage_bounds_its_progress_window(stage):
     """A-068: a long-running Palace cannot grow every later history observation."""
     stage.view("palace_nebula")
