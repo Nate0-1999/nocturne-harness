@@ -100,7 +100,9 @@ export class HarnessSocketClient {
   }
 
   selectThread(threadId: string): void {
-    useHarnessStore.getState().selectThread(threadId)
+    const state = useHarnessStore.getState()
+    if (state.catalog.some((entry) => entry.thread_id === threadId && entry.damage)) return
+    state.selectThread(threadId)
     this.requestSnapshot(threadId)
   }
 

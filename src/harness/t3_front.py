@@ -118,7 +118,7 @@ class FrontServer(T3Server):
         seen = {}
         while self.running:
             for row in self.journal.catalog():
-                if row.archived or seen.get(row.thread_id) == row.updated_at:
+                if row.damage or row.archived or seen.get(row.thread_id) == row.updated_at:
                     continue
                 try:
                     if await self.sync_thread(client, row):

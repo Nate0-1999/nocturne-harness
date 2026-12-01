@@ -1326,7 +1326,7 @@ def _restore_transcripts_from_palace(
     if not config.transcript_backup:
         return 0
     journal = TranscriptJournal(config.home / "transcripts")
-    if journal.cloud_records():
+    if journal.has_local_history():
         return 0
     payload = _palace_json(
         config,

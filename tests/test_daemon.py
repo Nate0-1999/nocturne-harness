@@ -906,6 +906,103 @@ def test_missing_web_build_is_explicit(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize("parent", ["missing", PROMPT_ID])
+def test_damaged_conversation_leaves_healthy_conversation_available(tmp_path, parent) -> None:
+    """A-121: isolate a lost parent or an unproven self-parent without losing either history."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    damaged = "22345678-1234-5678-1234-567812345678"
+    for thread in ("healthy", damaged):
+        journal.append_message(
+            thread, {"message_id": PROMPT_ID, "role": "user", "content": thread}, parent_id=None
+        )
+    path = journal.path_for_thread(damaged)
+    row = json.loads(path.read_bytes())
+    row["message"]["parentId"] = parent
+    before = (json.dumps(row) + "\n").encode()
+    path.write_bytes(before)
+    settings = HarnessSettings(
+        _env_file=None, principal_id="principal-test", machine_id="machine-test", agent_id="test"
+    )
+
+    async def stream(_messages, _info):
+        yield "healthy answer"
+
+    app = create_dev_app(
+        tmp_path,
+        settings=settings,
+        agent=HarnessAgent(settings, model=FunctionModel(stream_function=stream)),
+        spine=GateSpine(),
+        transcript_journal=journal,
+    )
+    with TestClient(app) as client:
+        entries = {
+            row["thread_id"]: row for row in client.get("/v1/transcripts/catalog").json()["threads"]
+        }
+        assert entries["healthy"]["title"] == "healthy"
+        assert "verified backup" in entries[damaged]["damage"]
+        with client.websocket_connect("/ws") as socket:
+            for kind, payload in (
+                ("thread.snapshot", {"request": True}),
+                ("prompt.submit", {"prompt": "continue"}),
+                ("run.cancel", {"run_id": SECOND_PROMPT_ID}),
+                (
+                    "gate.commit",
+                    {
+                        "run_id": SECOND_PROMPT_ID,
+                        "injection_id": damaged,
+                        "removed": [],
+                        "added_back": [],
+                    },
+                ),
+                ("thread.snapshot", {"request": True, "project_label": "New project label"}),
+            ):
+                socket.send_json(frame(kind, payload, thread_id=damaged))
+                error = socket.receive_json()
+                assert error["payload"]["code"] == "damaged_conversation"
+            socket.send_json(frame("thread.snapshot", {"request": True}, thread_id="healthy"))
+            assert socket.receive_json()["payload"]["messages"][0]["content"] == "healthy"
+        for method, suffix, body in (
+            ("POST", "archive", {}),
+            ("GET", "thread-end", None),
+            ("GET", "compactions", None),
+            ("GET", f"messages/{PROMPT_ID}/image", None),
+            ("POST", "rewind", {"prompt_id": PROMPT_ID, "scope": "conversation"}),
+            ("POST", "interject", {"run_id": SECOND_PROMPT_ID, "prompt": "continue"}),
+            ("POST", "boundary", {"run_id": SECOND_PROMPT_ID, "decision": "allowed_once"}),
+        ):
+            response = client.request(method, f"/v1/threads/{damaged}/{suffix}", json=body)
+            assert response.status_code == 409
+            assert "verified backup" in response.json()["detail"]
+        profile = client.get("/v1/profile", params={"thread_id": damaged})
+        assert profile.status_code == 409
+        assert "verified backup" in profile.json()["detail"]
+        for route, body in (
+            ("parameters", {"module_id": "chat", "parameter_id": "effort", "value": "high"}),
+            (
+                "attunement-picks",
+                {
+                    "consumer_instance_id": "context_bars:2",
+                    "source_instance_id": "chat:2",
+                    "target": {
+                        "kind": "thread",
+                        "id": damaged,
+                        "name": "Notebook",
+                        "thread_ids": [damaged],
+                        "source_instance_id": "chat:2",
+                    },
+                    "tied_source_instance_ids": ["chat", "chat:2"],
+                    "layout_signature": "layout",
+                },
+            ),
+        ):
+            response = client.post(f"/v1/rack/{route}", json={**body, "thread_id": damaged})
+            assert response.status_code == 409
+        with client.websocket_connect("/ws") as socket:
+            socket.send_json(frame("thread.snapshot", {"request": True}, thread_id="healthy"))
+            assert socket.receive_json()["type"] == "thread.snapshot"
+    assert path.read_bytes() == before
+
+
 def test_catalog_answers_after_the_launch_folder_moves(tmp_path, monkeypatch) -> None:
     """F135 (M3EX-14): a renamed launch folder must not hide every thread."""
 

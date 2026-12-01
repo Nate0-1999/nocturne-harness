@@ -36,6 +36,7 @@ export interface Envelope<
 }
 
 export interface ThreadCatalogEntry {
+  damage?: string | null
   thread_id: string
   archived?: boolean
   title: string
