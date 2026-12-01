@@ -923,34 +923,69 @@ def test_damaged_conversation_leaves_healthy_conversation_available(tmp_path, pa
     settings = HarnessSettings(
         _env_file=None, principal_id="principal-test", machine_id="machine-test", agent_id="test"
     )
+
     async def stream(_messages, _info):
         yield "healthy answer"
 
     app = create_dev_app(
-        tmp_path, settings=settings,
+        tmp_path,
+        settings=settings,
         agent=HarnessAgent(settings, model=FunctionModel(stream_function=stream)),
-        spine=GateSpine(), transcript_journal=journal,
+        spine=GateSpine(),
+        transcript_journal=journal,
     )
     with TestClient(app) as client:
-        entries = {row["thread_id"]: row for row in client.get("/v1/transcripts/catalog").json()["threads"]}
+        entries = {
+            row["thread_id"]: row for row in client.get("/v1/transcripts/catalog").json()["threads"]
+        }
         assert entries["healthy"]["title"] == "healthy"
         assert "verified backup" in entries[damaged]["damage"]
         with client.websocket_connect("/ws") as socket:
-            for kind, payload in (("thread.snapshot", {"request": True}),
-                                  ("prompt.submit", {"prompt": "continue"})):
+            for kind, payload in (
+                ("thread.snapshot", {"request": True}),
+                ("prompt.submit", {"prompt": "continue"}),
+            ):
                 socket.send_json(frame(kind, payload, thread_id=damaged))
                 error = socket.receive_json()
                 assert error["payload"]["code"] == "damaged_conversation"
             socket.send_json(frame("thread.snapshot", {"request": True}, thread_id="healthy"))
             assert socket.receive_json()["payload"]["messages"][0]["content"] == "healthy"
         for method, suffix, body in (
-            ("POST", "archive", {}), ("GET", "thread-end", None),
-            ("GET", "compactions", None), ("GET", f"messages/{PROMPT_ID}/image", None),
+            ("POST", "archive", {}),
+            ("GET", "thread-end", None),
+            ("GET", "compactions", None),
+            ("GET", f"messages/{PROMPT_ID}/image", None),
             ("POST", "rewind", {"prompt_id": PROMPT_ID, "scope": "conversation"}),
+            ("POST", "interject", {"run_id": SECOND_PROMPT_ID, "prompt": "continue"}),
+            ("POST", "boundary", {"run_id": SECOND_PROMPT_ID, "decision": "allowed_once"}),
         ):
             response = client.request(method, f"/v1/threads/{damaged}/{suffix}", json=body)
             assert response.status_code == 409
             assert "verified backup" in response.json()["detail"]
+        for route, body in (
+            ("parameters", {"module_id": "chat", "parameter_id": "effort", "value": "high"}),
+            (
+                "attunement-picks",
+                {
+                    "consumer_instance_id": "context_bars:2",
+                    "source_instance_id": "chat:2",
+                    "target": {
+                        "kind": "thread",
+                        "id": damaged,
+                        "name": "Notebook",
+                        "thread_ids": [damaged],
+                        "source_instance_id": "chat:2",
+                    },
+                    "tied_source_instance_ids": ["chat", "chat:2"],
+                    "layout_signature": "layout",
+                },
+            ),
+        ):
+            response = client.post(f"/v1/rack/{route}", json={**body, "thread_id": damaged})
+            assert response.status_code == 409
+        with client.websocket_connect("/ws") as socket:
+            socket.send_json(frame("thread.snapshot", {"request": True}, thread_id="healthy"))
+            assert socket.receive_json()["type"] == "thread.snapshot"
     assert path.read_bytes() == before
 
 

@@ -133,7 +133,7 @@ from harness.tool_inventory import ToolInventory, ToolsetSelection, inventory
 from harness.tools_memory import MemoryToolContext
 from harness.toolset import Crossings
 from harness.toolset_runtime import LazyStandardToolset
-from harness.transcript import TranscriptJournal, TranscriptJournalUnavailable
+from harness.transcript import DamagedConversation, TranscriptJournal, TranscriptJournalUnavailable
 from harness.transcript_sync import TranscriptSyncEngine
 
 DEFAULT_WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -399,6 +399,11 @@ def create_app(
 
     factory = envelope_factory or EnvelopeFactory(machine_id="harness-daemon")
     loop = run_loop or RunLoop(_UnavailableTurnRunner(), factory)
+
+    @app.exception_handler(DamagedConversation)
+    async def damaged_conversation(_request: Request, exc: DamagedConversation) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
     app.router.add_event_handler("shutdown", loop.close)
     route_table: dict[MessageType, EnvelopeHandler] = {}
     if routes is not None:
@@ -791,6 +796,18 @@ def create_app(
                         await forward_unknown(message)
                     continue
 
+                if message.thread_id:
+                    try:
+                        loop.require_available(message.thread_id)
+                    except DamagedConversation as exc:
+                        await send(
+                            factory.create(
+                                MessageType.ERROR,
+                                {"code": "damaged_conversation", "message": str(exc)},
+                                thread_id=message.thread_id,
+                            )
+                        )
+                        continue
                 custom_route = route_table.get(message.type)
                 if custom_route is not None:
                     routed.put_nowait((custom_route, message))
@@ -1829,6 +1846,7 @@ def create_dev_app(
 
         @app.post("/v1/threads/{thread_id}/boundary")
         async def decide_thread_boundary(thread_id: UUID, body: BoundaryDecisionRequest):
+            journal.require_available(str(thread_id))
             try:
                 await loop.decide_boundary(
                     thread_id=str(thread_id), run_id=body.run_id, decision=body.decision
@@ -1839,6 +1857,7 @@ def create_dev_app(
 
         @app.post("/v1/threads/{thread_id}/interject")
         async def interject_thread(thread_id: UUID, body: InterjectionRequest):
+            journal.require_available(str(thread_id))
             try:
                 await loop.interject(
                     thread_id=str(thread_id),

@@ -84,7 +84,7 @@ from harness.run_protocol import (
 )
 from harness.spend_walls import SpendWalls
 from harness.symphony_experience import SymphonyExperience
-from harness.transcript import HydratedTranscript, TranscriptJournal
+from harness.transcript import DamagedConversation, HydratedTranscript, TranscriptJournal
 
 type EnvelopeSink = Callable[[Envelope], Awaitable[None]]
 
@@ -2189,7 +2189,12 @@ class RunLoop:
                 return str(message.get("run_id") or ""), None
         return None, None
 
+    def require_available(self, thread_id: str) -> None:
+        if self._transcript_journal is not None:
+            self._transcript_journal.require_available(thread_id)
+
     def _state_for_locked(self, thread_id: str) -> _ThreadState:
+        self.require_available(thread_id)
         state = self._threads.get(thread_id)
         if state is None:
             state = _ThreadState(resolved_model=self._initial_resolved_model)
@@ -2363,8 +2368,10 @@ class RunLoop:
     ) -> dict[str, _ThreadState]:
         if journal is None:
             return {}
-        return {
-            transcript.thread_id: _ThreadState(
+        threads = {}
+
+        def restore(transcript: HydratedTranscript) -> None:
+            threads[transcript.thread_id] = _ThreadState(
                 messages=[deepcopy(message) for message in transcript.messages],
                 message_history=self._rehydrate_model_history(transcript),
                 resolved_model=transcript.resolved_model or self._initial_resolved_model,
@@ -2374,8 +2381,9 @@ class RunLoop:
                 current_location=transcript.current_location,
                 repository=transcript.repository,
             )
-            for transcript in journal.hydrate_threads()
-        }
+
+        journal.hydrate_threads(isolate_damage=True, on_thread=restore)
+        return threads
 
     @staticmethod
     def _rehydrate_model_history(transcript: HydratedTranscript) -> tuple[object, ...]:
@@ -2546,6 +2554,8 @@ class RunLoop:
                 self._fail_capture(exc)
 
     def _fail_capture(self, exc: Exception) -> None:
+        if isinstance(exc, DamagedConversation):
+            raise exc
         if self._capture_failure is None:
             self._capture_failure = exc
             logger.critical("transcript capture failed; run loop is now unavailable", exc_info=exc)
