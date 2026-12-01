@@ -14,6 +14,7 @@ import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from stat import S_ISDIR, S_ISLNK
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -22,6 +23,9 @@ from fastapi.responses import JSONResponse
 _WALK_SHARE = 0.02
 # M3HW: a stored tree is a delta on its root's previous one, with a whole tree after this many.
 _TREE_KEYFRAME_AFTER = 64
+
+
+STAGE_PROGRESS_WINDOW = 64
 
 
 def directory_tree(root: Path) -> dict:
@@ -883,21 +887,77 @@ def mount_visualization_routes(
         ("spend", spend_reader),
         ("progress", progress_reader),
     )
-    reads: dict = {}  # feed -> its Palace read in flight
-    held: dict = {}  # feed -> its last good value
+    reads: dict[str, asyncio.Task] = {}
+    held: dict = {}
+    expires: dict[str, float] = {}
+    errors: dict[str, str] = {}
     due: dict[str, float] = {}
-    progress = {"cursor": 0, "events": []}
+    generation = 0
     last_spend_revision = None
 
-    def request_feeds(module: str | None, selected_memory: bool) -> None:
+    def expire():
+        nonlocal generation
+        now = time.monotonic()
+        for field, deadline in tuple(expires.items()):
+            if now >= deadline:
+                held.pop(field, None)
+                errors.pop(field, None)
+                del expires[field]
+                generation += 1
+
+    async def recent_progress(reader):
+        previous = (held.get("progress") or {}).get("events", [])
+        # Include one exclusive-cursor predecessor to check continuity. A restore
+        # can reuse an ID or advance past it with an entirely different run.
+        after = max(0, previous[-1]["event_id"] - 1) if previous else 0
+        batch = await reader(after)
+        if batch is None:
+            return None
+        data = batch.model_dump(mode="json")
+        events = data["events"]
+        if previous and events and previous[-1] == events[0]:
+            events = previous + events[1:]
+        elif after and len(events) < STAGE_PROGRESS_WINDOW:
+            batch = await reader(0)
+            if batch is None:
+                return None
+            data = batch.model_dump(mode="json")
+            events = data["events"]
+        return {**data, "events": events[-STAGE_PROGRESS_WINDOW:]}
+
+    async def refresh(field, reader, deadline):
+        nonlocal generation
+        try:
+            if field == "progress":
+                value = await recent_progress(reader)
+            else:
+                result = await reader()
+                value = None if result is None else result.model_dump(mode="json")
+                if value is not None:
+                    value.pop("as_of", None)
+                if field == "spend" and value is not None:
+                    value = {
+                        str(row["thread_id"]): row.get("total_usd") for row in value["threads"]
+                    }
+            held[field] = value
+            errors.pop(field, None)
+        except Exception as exc:
+            held.pop(field, None)
+            errors[field] = type(exc).__name__
+        finally:
+            reads.pop(field, None)
+        # Allow two browser ticks beyond the normal refresh interval, then mark
+        # unavailable even when the next read hangs or the module has unmounted.
+        expires[field] = deadline
+        generation += 1
+
+    def request_feeds(module, selected_memory):
         nonlocal last_spend_revision
-        # Only a live module request may start a Palace read. Closing the page leaves
-        # no lease or background timer to expire. Legacy callers request the full view.
         if module == "palace_nebula":
             wanted = {"palace", "curation", "progress"}
         elif module in {"farm", "roots"}:
             wanted = {"spend", "palace"} if selected_memory else {"spend"}
-        else:
+        else:  # only the legacy request without a module reaches here
             wanted = {field for field, _ in feeds}
         now = time.monotonic()
         if "spend" in wanted and "spend" not in reads and spend_revision() != last_spend_revision:
@@ -905,45 +965,26 @@ def mount_visualization_routes(
             due.pop("spend", None)
         for field, reader in feeds:
             if field in wanted and field not in reads and now >= due.get(field, 0):
-                reads[field] = asyncio.create_task(
-                    reader(progress["cursor"]) if field == "progress" else reader()
-                )
-                due[field] = now + (5 if field == "progress" else 15)
+                interval = 5 if field == "progress" else 15
+                due[field] = now + interval
+                reads[field] = asyncio.create_task(refresh(field, reader, due[field] + 5))
+
+    def apply_feeds(observation):
+        expire()
+        for field in ("palace", "curation", "progress"):
+            observation[field] = held.get(field)
+        observation["errors"] = [{"feed": field, "error": error} for field, error in errors.items()]
+        costs = held.get("spend") or {}
+        observation["agents"] = [
+            {**agent, "cost_usd": costs.get(agent["thread_id"])}
+            if agent["parent_id"] is None
+            else agent
+            for agent in observation["agents"]
+        ]
 
     async def sample():
         observation = await asyncio.to_thread(work_observation, journal, home, root, folds, trees)
-        observation.update(palace=None, curation=None, errors=[])
-        # M3HW (found by M3LV): four Palace reads in a row held the local observation for the sum
-        # of their latencies (90 s on a slow Palace). Each read runs on its own, a sample waits at
-        # most a second, and a read still running leaves its feed's last good value in place.
-        if reads:
-            await asyncio.wait(tuple(reads.values()), timeout=1)
-        for field, _reader in feeds:
-            if field in reads and reads[field].done():
-                read = reads.pop(field)
-                try:
-                    result = read.result()
-                    result = None if result is None else result.model_dump(mode="json")
-                    if result is not None:
-                        result.pop("as_of", None)
-                        if field == "progress":
-                            progress["events"].extend(result["events"])
-                            progress["cursor"] = result["cursor"]
-                            result = progress
-                    held[field] = result
-                except Exception as exc:
-                    held.pop(field, None)
-                    observation["errors"].append({"feed": field, "error": type(exc).__name__})
-            if field in held:
-                observation[field] = held[field]
-        costs = {
-            str(row["thread_id"]): row.get("total_usd")
-            for row in (observation.get("spend") or {}).get("threads", [])
-        }
-        for agent in observation["agents"]:
-            if agent["parent_id"] is None:
-                agent["cost_usd"] = costs.get(agent["thread_id"])
-        observation.pop("spend", None)
+        apply_feeds(observation)
         await asyncio.to_thread(history.append, observation, datetime.now(UTC).isoformat())
 
     async def observe():
@@ -968,8 +1009,10 @@ def mount_visualization_routes(
 
     @app.get("/v1/visualization")
     async def visualization_snapshot(
-        as_of: str | None = None, known: str | None = None,
-        module: str | None = None, selected_memory: bool = False,
+        as_of: str | None = None,
+        known: str | None = None,
+        module: Literal["farm", "roots", "palace_nebula"] | None = None,
+        selected_memory: bool = False,
     ):
         if as_of not in {None, "now"}:
             try:
@@ -981,9 +1024,12 @@ def mount_visualization_routes(
                 raise HTTPException(422, "Choose a recorded time with a timezone.") from None
         else:
             as_of = None
+            expire()
             request_feeds(module, selected_memory)
         result = await asyncio.to_thread(history.read, as_of)
         if as_of is None:
+            apply_feeds(result)
+            result["feed_revision"] = generation
             result["observed_at"] = observed_at
             if sampling_error:
                 result["errors"].append({"feed": "observation", "error": sampling_error})

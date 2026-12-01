@@ -1,4 +1,18 @@
+import type { RackModuleId, RackQueryRequest } from './rack'
 import type { PalaceNebulaSnapshot } from './nebulaBindings'
+
+export function visualizationRequest(module: RackModuleId, selectedMemory: boolean, asOf: string | null, known: string[]): RackQueryRequest {
+  return { resource: 'visualization', as_of: asOf ?? 'now', known, visualization_module: module, selected_memory: selectedMemory }
+}
+
+export function visualizationUrl(origin: string, request: RackQueryRequest) {
+  const url = new URL('/v1/visualization', origin)
+  if (request.visualization_module) url.searchParams.set('module', request.visualization_module)
+  if (request.selected_memory) url.searchParams.set('selected_memory', 'true')
+  if (request.as_of != null) url.searchParams.set('as_of', request.as_of)
+  if (request.known?.length) url.searchParams.set('known', request.known.join(','))
+  return url
+}
 
 export type DetailTier = 'full' | 'efficient'
 export type Point3 = [number, number, number]
@@ -16,6 +30,7 @@ export interface CuratorProgressEvent {
   finding_uid: string | null; action: string | null; ts: string
 }
 export interface VisualizationSnapshot {
+  feed_revision?: number
   as_of: string; live: boolean; recorded_since: string; timeline: string[]
   projects: WorkProject[]; agents: WorkAgent[]; trails: Record<string, RootPoint[]>
   palace: PalaceNebulaSnapshot | null

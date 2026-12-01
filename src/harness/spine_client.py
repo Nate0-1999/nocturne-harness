@@ -509,6 +509,8 @@ class CuratorProgressEvent(ContractModel):
     ts: datetime
 
 
+
+
 class CuratorProgress(ContractModel):
     events: list[CuratorProgressEvent]
     cursor: int
@@ -1237,6 +1239,9 @@ class SpineClient:
     async def aclose(self) -> None:
         """Close the owned HTTP client and any caller-supplied transport."""
 
+        for _, _, expiry in self._projections.values():
+            expiry.cancel()
+        self._projections.clear()
         await self._client.aclose()
 
     async def prepare_injection(self, request: InjectPrepareRequest) -> InjectPrepareResponse:
@@ -1512,25 +1517,46 @@ class SpineClient:
         key = (path, json.dumps([params, json_body], sort_keys=True))
         cached = self._projections.get(key)
         response = await self._request(
-            method, path, params=params, json_body=json_body,
+            method,
+            path,
+            params=params,
+            json_body=json_body,
             headers={"X-Nocturne-Revision": cached[0] if cached else ""},
         )
-        if response.status_code == 204 and cached is not None:
-            instant = response.headers.get("X-Nocturne-As-Of")
-            if instant:
-                return cached[1].model_copy(update={"as_of": datetime.fromisoformat(instant)})
-            return cached[1]
-        if method == "GET" and response.status_code == 404:
-            return None
-        result = (_expect_metrics_success(response, adapter=adapter) if method == "GET"
-                  else _expect_success(response, status=200, adapter=adapter))
-        revision = response.headers.get("X-Nocturne-Revision")
-        if revision is not None:
-            self._projections[key] = (revision, result)
-            if len(self._projections) > 8:
-                del self._projections[next(iter(self._projections))]
+        if response.status_code == 204:
+            # A-035: an empty response can only renew a scoped body already in hand.
+            if cached is None:
+                raise SpineClientError(
+                    "Palace returned an unchanged projection without a cached body"
+                )
+            try:
+                instant = datetime.fromisoformat(response.headers["X-Nocturne-As-Of"])
+                # A-035: a naive time cannot date a snapshot.
+                if instant.utcoffset() is None:
+                    raise ValueError
+            except (KeyError, ValueError) as exc:
+                # A-035: an unchanged reply must date the cached body unambiguously.
+                raise SpineClientError("Palace returned an invalid projection timestamp") from exc
+            revision, body, _ = cached
+            result = body.model_copy(update={"as_of": instant})
         else:
+            if method == "GET" and response.status_code == 404:
+                return None
+            result = (
+                _expect_metrics_success(response, adapter=adapter)
+                if method == "GET"
+                else _expect_success(response, status=200, adapter=adapter)
+            )
+            revision = response.headers.get("X-Nocturne-Revision")
+        if cached is not None:
+            cached[2].cancel()
+        if revision is None:
             self._projections.pop(key, None)
+        else:
+            # Keep every actively polled scope, including a 60 s Spend view. An idle
+            # scope releases its body even if nobody ever opens another page.
+            expiry = asyncio.get_running_loop().call_later(120, self._projections.pop, key, None)
+            self._projections[key] = (revision, result, expiry)
         return result
 
     async def memory_scores(

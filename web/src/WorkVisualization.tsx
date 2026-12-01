@@ -4,7 +4,7 @@ import { FarmExplorer } from './FarmExplorer'
 import { Roots } from './Roots'
 import { useRackPlugin, useRackSelection, useRackSnapshot, type RackModuleId } from './rack'
 import { VisualizationScene } from './VisualizationScene'
-import { agentColor, fillKnownTrees, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
+import { agentColor, fillKnownTrees, visualizationRequest, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
 import { useFarmLayout } from './useFarmLayout'
 import './assets/work-visualization.css'
 import { Button, Select } from './kit'
@@ -23,8 +23,7 @@ export function useVisualization() {
   useEffect(() => {
     let active = true, pending = false
     const read = async (known: string[]) =>
-      (await query.query({ resource: 'visualization', as_of: asOf ?? 'now', known,
-        visualization_module: manifest.id, selected_memory: selectedMemory })).data as unknown as WireSnapshot
+      (await query.query(visualizationRequest(manifest.id, selectedMemory, asOf, known))).data as unknown as WireSnapshot
     const refresh = async () => {
       if (pending) return
       pending = true
@@ -33,6 +32,7 @@ export function useVisualization() {
         trees.current = filled.trees
         // A poll whose recorded state and feed errors are unchanged re-renders nothing.
         if (active) setResponse((current) => current?.asOf === asOf && current.data.as_of === filled.snapshot.as_of
+          && current.data.feed_revision === filled.snapshot.feed_revision
           && JSON.stringify(current.data.errors) === JSON.stringify(filled.snapshot.errors) ? current : { data: filled.snapshot, asOf })
         if (active) setError(null)
       } catch { if (active) setError('The recorded view could not be loaded. Return to Live or reload to try again.') }

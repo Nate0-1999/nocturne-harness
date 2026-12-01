@@ -33,6 +33,7 @@ import {
   type RackScope,
 } from './rackLayout'
 import { assertRackModuleTemplate, stageGridBounds } from './rackModuleTemplate'
+import { visualizationUrl } from './visualization'
 import { runRackAction } from './rackAction'
 import { RequestFailure, responseFailure } from './requestFailure'
 import {
@@ -953,11 +954,7 @@ export const rackQuerySurface: RackQuerySurface = {
       return { status: 'live', as_of: null, data: await fetchJson('/v1/jobs', { cache: 'no-store' }) }
     }
     if (request.resource === 'visualization') {
-      const url = new URL('/v1/visualization', globalThis.location.origin)
-      if (request.visualization_module) url.searchParams.set('module', request.visualization_module)
-      if (request.selected_memory) url.searchParams.set('selected_memory', 'true')
-      if (asOf !== null) url.searchParams.set('as_of', asOf)
-      if (request.known?.length) url.searchParams.set('known', request.known.join(','))
+      const url = visualizationUrl(globalThis.location.origin, request)
       const response = await fetchRackResponse(url, { cache: 'no-store' })
       if (!response.ok) throw await responseFailure(response)
       return { status: 'live', as_of: asOf, data: await response.json() as JsonValue }
