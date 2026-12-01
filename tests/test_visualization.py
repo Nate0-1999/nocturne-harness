@@ -659,8 +659,9 @@ def test_a_slow_palace_read_never_holds_the_local_observation(tmp_path):
     )
     with TestClient(app) as client:
         started = time.monotonic()
-        while ((response := client.get("/v1/visualization")).status_code == 404
-               or response.json()["curation"] is None):
+        while (response := client.get("/v1/visualization")).status_code == 404 or response.json()[
+            "curation"
+        ] is None:
             assert time.monotonic() - started < 5
             time.sleep(0.05)
         first = response.json()

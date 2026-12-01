@@ -509,8 +509,6 @@ class CuratorProgressEvent(ContractModel):
     ts: datetime
 
 
-
-
 class CuratorProgress(ContractModel):
     events: list[CuratorProgressEvent]
     cursor: int
@@ -1507,7 +1505,9 @@ class SpineClient:
     async def memory_graph(self, request: MemoryGraphQuery) -> MemoryGraphSnapshot:
         async with self._graph_lock:
             return await self._read_projection(
-                "POST", "v1/memory-graph/query", _MEMORY_GRAPH_SNAPSHOT,
+                "POST",
+                "v1/memory-graph/query",
+                _MEMORY_GRAPH_SNAPSHOT,
                 json_body=request.model_dump(mode="json"),
             )
 

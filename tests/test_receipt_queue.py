@@ -65,7 +65,8 @@ async def test_failed_batch_is_mode_0600_and_replays_the_original_receipt(
 
     notified = []
     queue = SpendReceiptQueue(
-        tmp_path / "receipt-queue", clock=lambda: NOW,
+        tmp_path / "receipt-queue",
+        clock=lambda: NOW,
         on_enqueue=lambda: notified.append(queue.snapshot().pending_lines),
     )
     assert await queue.enqueue(request()) is True
