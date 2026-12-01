@@ -1215,6 +1215,7 @@ class SpineClient:
         self._owned_queue_items: set[str] = set()
         self._owned_queue_batches: set[UUID] = set()
         self.on_busy: Callable[[str], Awaitable[None]] | None = None
+        self.on_spend_receipt: Callable[[], None] | None = None
         self._busy_requests = 0
         self._client = httpx.AsyncClient(
             base_url=normalized_url,
@@ -1425,7 +1426,10 @@ class SpineClient:
             "v1/spend/events",
             json_body=_request_body(request),
         )
-        return _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        result = _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        if result.accepted and self.on_spend_receipt:
+            self.on_spend_receipt()
+        return result
 
     async def vitals_snapshot(self) -> VitalsSnapshot:
         """Read A-028's live trailing-hour Palace Vitals snapshot."""
@@ -1490,7 +1494,10 @@ class SpineClient:
         # WALL owner authority / A-066: an invoice refusal must reach the owner form.
         if response.status_code == 403:
             raise SpineOwnershipError(response.json().get("detail", "Invoice was refused."))
-        return _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        result = _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        if result.accepted and self.on_spend_receipt:
+            self.on_spend_receipt()
+        return result
 
     async def memory_graph(self, request: MemoryGraphQuery) -> MemoryGraphSnapshot:
         async with self._graph_lock:

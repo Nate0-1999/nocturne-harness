@@ -445,6 +445,7 @@ def test_stage_demand_controls_palace_reads_and_advances_the_progress_cursor(tmp
     from harness import visualization
 
     clock = 0
+    receipt_revision = 0
     calls = []
     samples = Queue()
     append = visualization.VisualizationHistory.append
@@ -465,6 +466,7 @@ def test_stage_demand_controls_palace_reads_and_advances_the_progress_cursor(tmp
         app, home=tmp_path, journal=SimpleNamespace(catalog=lambda: []), root=tmp_path,
         graph_reader=lambda: read("graph"), curator_reader=lambda: read("activity"),
         progress_reader=lambda after: read("progress", after), spend_reader=lambda: read("spend"),
+        spend_revision=lambda: receipt_revision,
     )
     with TestClient(app) as client:
         first = samples.get(timeout=5)
@@ -487,6 +489,12 @@ def test_stage_demand_controls_palace_reads_and_advances_the_progress_cursor(tmp
         assert client.get(route, params={"module": "roots", "selected_memory": True}).is_success
         assert client.get(route, params={"module": "palace_nebula"}).is_success
         assert calls[5:] == [("graph", None), ("spend", None), ("activity", None), ("progress", 2)]
+        samples.get(timeout=5)
+        receipt_revision += 1
+        assert client.get(route, params={"as_of": first}).is_success
+        assert calls[-1] == ("progress", 2)
+        assert client.get(route, params={"module": "farm"}).is_success
+        assert calls[9:] == [("spend", None)]
 
 
 def test_a_slow_palace_read_never_holds_the_local_observation(tmp_path):

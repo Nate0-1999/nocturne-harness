@@ -866,6 +866,7 @@ def mount_visualization_routes(
     curator_reader,
     spend_reader,
     progress_reader,
+    spend_revision=lambda: 0,
     retention: timedelta | None = None,
 ) -> None:
     """New M3VZ route family; existing rack/rewind/tool functions stay independent."""
@@ -886,8 +887,10 @@ def mount_visualization_routes(
     held: dict = {}  # feed -> its last good value
     due: dict[str, float] = {}
     progress = {"cursor": 0, "events": []}
+    last_spend_revision = None
 
     def request_feeds(module: str | None, selected_memory: bool) -> None:
+        nonlocal last_spend_revision
         # Only a live module request may start a Palace read. Closing the page leaves
         # no lease or background timer to expire. Legacy callers request the full view.
         if module == "palace_nebula":
@@ -897,6 +900,9 @@ def mount_visualization_routes(
         else:
             wanted = {field for field, _ in feeds}
         now = time.monotonic()
+        if "spend" in wanted and "spend" not in reads and spend_revision() != last_spend_revision:
+            last_spend_revision = spend_revision()
+            due.pop("spend", None)
         for field, reader in feeds:
             if field in wanted and field not in reads and now >= due.get(field, 0):
                 reads[field] = asyncio.create_task(

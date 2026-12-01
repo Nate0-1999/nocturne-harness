@@ -178,12 +178,14 @@ export function RackPluginIframe({
       // every frame; a frame now gets the latest snapshot at once when idle, else within 100 ms.
       let lastSnapshotAt = -Infinity
       let snapshotTimer: ReturnType<typeof setTimeout> | undefined
+      const watchesSpend = manifest.id === 'vitals' || manifest.id === 'spend_strip'
+      const withReceiptRevision = (state: RackSnapshot) => watchesSpend ? { ...state, receiptRevision } : state
       const pushSnapshot = () => {
         snapshotTimer = undefined
         lastSnapshotAt = performance.now()
         send({
           type: 'snapshot',
-          snapshot: rackSnapshotForIframe(api.events.getSnapshot()),
+          snapshot: withReceiptRevision(rackSnapshotForIframe(api.events.getSnapshot())),
         })
       }
       unsubscribe = [
@@ -205,7 +207,7 @@ export function RackPluginIframe({
         type: CONNECT_MESSAGE,
         version: BRIDGE_VERSION,
         manifest,
-        snapshot: rackSnapshotForIframe(api.events.getSnapshot()),
+        snapshot: withReceiptRevision(rackSnapshotForIframe(api.events.getSnapshot())),
         selection: api.selection.getSnapshot(),
         regression_fixture: isRegressionFixture ? 'M2C REGRESSION' : null,
         theme,
@@ -217,6 +219,7 @@ export function RackPluginIframe({
         send({ type: 'snapshot', snapshot: message.snapshot })
         send({ type: 'selection', selection: message.selection })
       }
+      if (watchesSpend && !isRegressionFixture) unsubscribe.push(subscribeReceipts(pushSnapshot))
     }
 
     const send = (message: HostMessage) => {
@@ -300,6 +303,29 @@ function rackFrameUrl(
   }
   url.hash = ''
   return url.toString()
+}
+
+// Both Spend frames share one local stream. The last frame to leave closes it.
+const receiptListeners = new Set<() => void>()
+let receiptStream: EventSource | null = null
+let receiptRevision = 0
+
+function subscribeReceipts(listener: () => void) {
+  receiptListeners.add(listener)
+  if (receiptStream === null) {
+    receiptStream = new EventSource('/v1/spend/changes')
+    receiptStream.onmessage = (event) => {
+      receiptRevision = Number(event.data)
+      for (const notify of receiptListeners) notify()
+    }
+  }
+  return () => {
+    receiptListeners.delete(listener)
+    if (!receiptListeners.size) {
+      receiptStream?.close()
+      receiptStream = null
+    }
+  }
 }
 
 function rackFrameOrigin(): string {

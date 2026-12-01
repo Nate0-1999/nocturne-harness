@@ -84,6 +84,7 @@ export function isRackModuleId(value: unknown): value is RackModuleId {
 }
 
 export interface RackSnapshot {
+  receiptRevision?: number
   preferenceScope?: string
   drafts: Record<string, string>
   catalog: ThreadCatalogEntry[]
