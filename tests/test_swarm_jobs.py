@@ -196,6 +196,34 @@ async def test_overlapping_and_queued_turns_bind_only_their_own_request(tmp_path
     release = asyncio.Event()
     finished = asyncio.Event()
 
+    async def ordinary_worker(name):
+        from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+        from pydantic_ai.models.function import FunctionModel
+        from test_compaction import _delegate_turn, _delegating_parent
+
+        from harness.toolset import open_standard_toolset
+        from tests.test_agent_runtime import context
+
+        project = tmp_path / name
+        project.mkdir()
+        (project / "note.txt").write_text(name)
+        toolset = await open_standard_toolset(cwd=project, workspace_root=project)
+
+        def worker(messages, info):
+            last = messages[-1].parts[-1]
+            if isinstance(last, ToolReturnPart):
+                assert name in str(last.content)
+                return ModelResponse([TextPart("read the note")])
+            return ModelResponse([ToolCallPart("read", {"path": "note.txt"}, tool_call_id="read")])
+
+        try:
+            model = FunctionModel(function=worker, stream_function=_delegating_parent([]))
+            _, rows, _ = await _delegate_turn(project, model, deps=context(toolset=toolset))
+            assert any(row["record_type"] == "worker_return" for row in rows)
+            assert all(row["record_type"] != "swarm_action" for row in rows)
+        finally:
+            await toolset.close()
+
     class Runner:
         async def run(self, *, prompt, **kwargs):
             return await self.work(prompt, "chat")
@@ -205,6 +233,8 @@ async def test_overlapping_and_queued_turns_bind_only_their_own_request(tmp_path
 
         async def work(self, prompt, mode):
             req = current.get()
+            if prompt in ("conversation", "job"):
+                await ordinary_worker(prompt)
             seen[prompt] = (req.root if req else None, mode)
             with model_interval():
                 if prompt in ("0", "1"):
@@ -234,7 +264,7 @@ async def test_overlapping_and_queued_turns_bind_only_their_own_request(tmp_path
         )
 
     try:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(15):
             for i in range(2):
                 await send(threads[i], str(i), swarm=scopes[i])
             await asyncio.gather(*(e.wait() for e in entered))
