@@ -34,6 +34,6 @@ test('the local-copy clock and a joined authored notice retain their wording', (
     'Memory is from the local copy, as of Nov 17, 18:30.',
     'This attempt has already returned; the judges are reviewing it.',
     'Backup is incomplete while a conversation is damaged.',
-    'Damaged conversation. Restore its journal from a verified backup and restart.',
+    'Damaged conversation. Restore its journal from a verified backup.',
   ]) assert.equal(serverMessage(sentence, 'The request failed. Try again.'), sentence)
 })

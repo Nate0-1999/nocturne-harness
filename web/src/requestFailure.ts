@@ -19,7 +19,7 @@ const PUBLIC_MESSAGES = new Set([
   'Commit or save this folder\'s changes before signing a Symphony.',
   'Context shares are unavailable.',
   'Context usage is unavailable.',
-  'Damaged conversation. Restore its journal from a verified backup and restart.',
+  'Damaged conversation. Restore its journal from a verified backup.',
   'Detailed spend is unavailable. Try again.',
   'Detailed spend needs a newer Palace.',
   'History compacted; the Palace could not start optimization.',

@@ -701,7 +701,7 @@ function restoredState(value: unknown): PersistedHarnessState {
   }
   const selectedThreadId =
     typeof candidate.selectedThreadId === 'string' &&
-    catalog.some((entry) => entry.thread_id === candidate.selectedThreadId && !entry.damage)
+    catalog.some((entry) => entry.thread_id === candidate.selectedThreadId && !entry.damage && !entry.archived)
       ? candidate.selectedThreadId
       : null
   return { catalog, selectedThreadId }
@@ -772,9 +772,9 @@ export const useHarnessStore = create<HarnessStoreState>()(
             ...state.catalog.filter((entry) => !restoredIds.has(entry.thread_id)),
           ]
           const selectedThreadId = state.selectedThreadId !== null &&
-            catalog.some((entry) => entry.thread_id === state.selectedThreadId && !entry.damage)
+            catalog.some((entry) => entry.thread_id === state.selectedThreadId && !entry.damage && !entry.archived)
             ? state.selectedThreadId
-            : catalog.find((entry) => !entry.damage)?.thread_id ?? null
+            : catalog.find((entry) => !entry.damage && !entry.archived)?.thread_id ?? null
           // F179: only the selected thread's events reach this page (H7), so a thread left
           // mid-run keeps its last run until the daemon says it stopped; then it reads as after
           // a reload, and its card comes from the catalog.
@@ -830,6 +830,7 @@ export const useHarnessStore = create<HarnessStoreState>()(
       },
 
       selectThread: (threadId) => {
+        if (get().catalog.some((entry) => entry.thread_id === threadId && entry.damage)) return
         set((state) => ({
           selectedThreadId: threadId,
           threads: replaceThread(state.threads, threadId, (thread) => ({
