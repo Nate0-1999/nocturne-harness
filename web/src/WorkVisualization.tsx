@@ -12,9 +12,10 @@ import { Button, Select } from './kit'
 /* eslint-disable react-refresh/only-export-components -- the three modules share this feed hook and its toolbar */
 
 export function useVisualization() {
-  const { query } = useRackPlugin()
+  const { query, manifest } = useRackPlugin()
   const selected = useRackSelection()
   const asOf = selected?.as_of ?? null
+  const selectedMemory = selected?.kind === 'memory'
   const [response, setResponse] = useState<{ data: VisualizationSnapshot; asOf: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The directory trees on screen, by digest: the feed sends a tree only when its digest is new (M3HW).
@@ -22,7 +23,8 @@ export function useVisualization() {
   useEffect(() => {
     let active = true, pending = false
     const read = async (known: string[]) =>
-      (await query.query({ resource: 'visualization', as_of: asOf ?? 'now', known })).data as unknown as WireSnapshot
+      (await query.query({ resource: 'visualization', as_of: asOf ?? 'now', known,
+        visualization_module: manifest.id, selected_memory: selectedMemory })).data as unknown as WireSnapshot
     const refresh = async () => {
       if (pending) return
       pending = true
@@ -40,7 +42,7 @@ export function useVisualization() {
     // A recorded moment never changes, so it is read once; only the present is polled.
     const timer = asOf === null ? globalThis.setInterval(() => { void refresh() }, 2500) : undefined
     return () => { active = false; globalThis.clearInterval(timer) }
-  }, [query, asOf])
+  }, [query, asOf, manifest.id, selectedMemory])
   // The last state read stays drawn while the next one loads (F155: a scrub never blanks the scene).
   return { data: response?.data ?? null, loading: response?.asOf !== asOf, error }
 }

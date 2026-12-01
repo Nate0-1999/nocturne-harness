@@ -884,6 +884,25 @@ def mount_visualization_routes(
     )
     reads: dict = {}  # feed -> its Palace read in flight
     held: dict = {}  # feed -> its last good value
+    due: dict[str, float] = {}
+    progress = {"cursor": 0, "events": []}
+
+    def request_feeds(module: str | None, selected_memory: bool) -> None:
+        # Only a live module request may start a Palace read. Closing the page leaves
+        # no lease or background timer to expire. Legacy callers request the full view.
+        if module == "palace_nebula":
+            wanted = {"palace", "curation", "progress"}
+        elif module in {"farm", "roots"}:
+            wanted = {"spend", "palace"} if selected_memory else {"spend"}
+        else:
+            wanted = {field for field, _ in feeds}
+        now = time.monotonic()
+        for field, reader in feeds:
+            if field in wanted and field not in reads and now >= due.get(field, 0):
+                reads[field] = asyncio.create_task(
+                    reader(progress["cursor"]) if field == "progress" else reader()
+                )
+                due[field] = now + (5 if field == "progress" else 15)
 
     async def sample():
         observation = await asyncio.to_thread(work_observation, journal, home, root, folds, trees)
@@ -891,18 +910,20 @@ def mount_visualization_routes(
         # M3HW (found by M3LV): four Palace reads in a row held the local observation for the sum
         # of their latencies (90 s on a slow Palace). Each read runs on its own, a sample waits at
         # most a second, and a read still running leaves its feed's last good value in place.
-        for field, reader in feeds:
-            if field not in reads:
-                reads[field] = asyncio.create_task(reader())
-        await asyncio.wait(reads.values(), timeout=1)
+        if reads:
+            await asyncio.wait(tuple(reads.values()), timeout=1)
         for field, _reader in feeds:
-            if reads[field].done():
+            if field in reads and reads[field].done():
                 read = reads.pop(field)
                 try:
                     result = read.result()
                     result = None if result is None else result.model_dump(mode="json")
                     if result is not None:
                         result.pop("as_of", None)
+                        if field == "progress":
+                            progress["events"].extend(result["events"])
+                            progress["cursor"] = result["cursor"]
+                            result = progress
                     held[field] = result
                 except Exception as exc:
                     held.pop(field, None)
@@ -940,7 +961,10 @@ def mount_visualization_routes(
         await asyncio.gather(*(t for t in (task, *reads.values()) if t), return_exceptions=True)
 
     @app.get("/v1/visualization")
-    async def visualization_snapshot(as_of: str | None = None, known: str | None = None):
+    async def visualization_snapshot(
+        as_of: str | None = None, known: str | None = None,
+        module: str | None = None, selected_memory: bool = False,
+    ):
         if as_of not in {None, "now"}:
             try:
                 instant = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
@@ -951,6 +975,7 @@ def mount_visualization_routes(
                 raise HTTPException(422, "Choose a recorded time with a timezone.") from None
         else:
             as_of = None
+            request_feeds(module, selected_memory)
         result = await asyncio.to_thread(history.read, as_of)
         if as_of is None:
             result["observed_at"] = observed_at

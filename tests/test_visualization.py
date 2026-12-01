@@ -414,7 +414,7 @@ def test_a_held_tree_is_not_sent_again(tmp_path):
         graph_reader=nothing,
         curator_reader=nothing,
         spend_reader=nothing,
-        progress_reader=nothing,
+        progress_reader=lambda after: nothing(),
     )
     with TestClient(app) as client:
         deadline = time.monotonic() + 10
@@ -472,11 +472,13 @@ def test_a_slow_palace_read_never_holds_the_local_observation(tmp_path):
         graph_reader=slow_graph,
         curator_reader=curation,
         spend_reader=nothing,
-        progress_reader=nothing,
+        progress_reader=lambda after: nothing(),
     )
     with TestClient(app) as client:
         started = time.monotonic()
-        while (response := client.get("/v1/visualization")).status_code == 404:
+        while ((response := client.get("/v1/visualization")).status_code == 404
+               or response.json()["curation"] is None):
+            assert time.monotonic() - started < 5
             time.sleep(0.05)
         first = response.json()
         assert time.monotonic() - started < 4

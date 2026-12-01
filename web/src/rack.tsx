@@ -195,6 +195,8 @@ export interface RackModuleManifest {
 }
 
 export interface RackQueryRequest {
+  visualization_module?: RackModuleId
+  selected_memory?: boolean
   resource: 'catalog' | 'selected_thread' | 'memory_panel' | 'vitals' | 'spend_table' | 'context_window' | 'parameters' | 'memory_graph' | 'scorer_console' | 'recipe_graph' | 'tools' | 'visualization' | 'jobs' | 'targets' | 'overwhelm' | 'palace' | 'profile'
   as_of?: string | null
   thread_id?: string
@@ -951,6 +953,8 @@ export const rackQuerySurface: RackQuerySurface = {
     }
     if (request.resource === 'visualization') {
       const url = new URL('/v1/visualization', globalThis.location.origin)
+      if (request.visualization_module) url.searchParams.set('module', request.visualization_module)
+      if (request.selected_memory) url.searchParams.set('selected_memory', 'true')
       if (asOf !== null) url.searchParams.set('as_of', asOf)
       if (request.known?.length) url.searchParams.set('known', request.known.join(','))
       const response = await fetchRackResponse(url, { cache: 'no-store' })

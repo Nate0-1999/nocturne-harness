@@ -2119,7 +2119,7 @@ def create_dev_app(
             root=discovery_root,
             graph_reader=lambda: read_memory_graph(None),
             curator_reader=lambda: owned_spine.curator_activity(principal_id),
-            progress_reader=lambda: owned_spine.curator_progress(principal_id),
+            progress_reader=lambda after: owned_spine.curator_progress(principal_id, after),
             spend_reader=lambda: read_spend_table_snapshot(None),
             retention=timedelta(hours=configured.visualization_retention_hours),
         )
