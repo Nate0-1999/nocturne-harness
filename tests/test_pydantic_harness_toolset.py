@@ -1248,3 +1248,63 @@ async def test_no_file_tool_reads_or_changes_the_owners_keys_or_sign_ins(
     assert all("MARKER" not in content for content in said)
     assert search.content == "README.md:1:MARKER_README"
     assert made.success
+
+
+@pytest.mark.asyncio
+async def test_another_spelling_or_a_new_name_does_not_pass_the_key_list(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ADR-015: the file tools compare a path with the key list as a Mac's disk compares names,
+    so another case opens nothing; a search started above a key folder does not list inside it;
+    a Symphony's settings file is the owner's before it exists; and a new file inside a
+    project's key folder needs the card (M8FC, the outside review).
+    """
+    home, work = tmp_path / "home", tmp_path / "work"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("NOCTURNE_HOME", str(home / ".nocturne"))
+    files = {
+        home / ".nocturne/env": home / ".nocturne/ENV",
+        home / ".nocturne/vault/key.env": home / ".nocturne/VAULT/key.env",
+        home / ".nocturne/symphonies/01OLD/env": home / ".NOCTURNE/Symphonies/01OLD/ENV",
+        home / ".codex/auth.json": home / ".CODEX/auth.json",
+        home / ".claude.json": home / ".CLAUDE.JSON",
+        home / ".config/gcloud/credentials.db": home / ".Config/GCloud/credentials.db",
+    }
+    for index, path in enumerate(files):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"MARKER_{index:02d}_383 = 1\n")
+    (home / ".nocturne/symphonies/01NEW").mkdir()
+    (work / ".ssh").mkdir(parents=True)
+    crossings = Crossings(thread={"credentials", f"workspace:{home}"})
+    toolset = await open_standard_toolset(cwd=work, workspace_root=work, crossings=crossings)
+    said = []
+    try:
+        for index, (path, spelled) in enumerate(files.items()):
+            near = {"oldText": f"MARKER_{index:02d}383 = 1", "newText": "x"}
+            for tool, arguments in (
+                ("read", {"path": str(spelled)}),
+                ("grep", {"path": str(spelled), "pattern": "MARKER"}),
+                ("grep", {"path": str(spelled.parent), "pattern": "MARKER"}),
+                ("edit", {"path": str(spelled), "edits": [near]}),
+                ("write", {"path": str(spelled), "content": "replaced\n"}),
+            ):
+                said.append((await toolset.execute(tool, arguments)).content)
+            assert path.read_text() == f"MARKER_{index:02d}_383 = 1\n"
+        for folder in (home / ".config", home / ".nocturne"):
+            found = await toolset.execute("find", {"path": str(folder), "pattern": "**/*"})
+            said.append(found.content)
+            assert "credentials.db" not in found.content and "key.env" not in found.content
+        new = home / ".nocturne/symphonies/01NEW/env"
+        made = await toolset.execute("write", {"path": str(new), "content": "X=1\n"})
+        assert not made.success and not new.exists() and "never reads" in made.content
+    finally:
+        await toolset.close()
+    assert all("MARKER" not in content for content in said)
+
+    toolset = await open_standard_toolset(cwd=work, workspace_root=work)
+    try:
+        await toolset.move(work / ".ssh")
+        added = await toolset.execute("write", {"path": "authorized_keys", "content": "x\n"})
+    finally:
+        await toolset.close()
+    assert added.boundary == "credentials" and not (work / ".ssh/authorized_keys").exists()

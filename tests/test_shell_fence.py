@@ -1,5 +1,6 @@
 """ADR-015 / A-084 / F217: one rule table exercises the real fence on either host."""
 
+import asyncio
 import shlex
 import socket
 import sys
@@ -173,5 +174,64 @@ async def test_shell_never_reads_the_owners_keys_or_sign_ins(tmp_path: Path, mon
             assert (f"MARKER_{index:02d}_383" in result.content) == (path in allowed), path
         refused = await tools.execute("bash", {"command": "cat link-00"})
         assert "never reads" in refused.content, refused.content
+    finally:
+        await tools.close()
+
+
+@pytest.mark.asyncio
+async def test_shell_keeps_keys_under_other_names_and_says_why(tmp_path: Path, monkeypatch):
+    """ADR-015: the key list holds for a home or folder with a non-ASCII letter in its name and,
+    on macOS, for a Symphony's settings file made after the command began; the refusal says it
+    is a key after the command changed folder, when the path has a space, and for a command
+    left running (M8FC, the outside review).
+    """
+    ready, message = fence_status()
+    if not ready:
+        pytest.skip(message)
+    home, current = tmp_path / "josé", tmp_path / "current"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("NOCTURNE_HOME", str(home / ".nocturne"))
+    later = home / ".nocturne/symphonies/01LATER/env"
+    secrets = [
+        home / ".nocturne/env",
+        home / ".ssh/id_rsa",
+        current / "café/.env",
+        current / "sub/credentials",
+        current / "my app/credentials",
+        later,
+    ]
+    for index, path in enumerate(secrets):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path != later:
+            path.write_text(f"MARKER_{index:02d}_383")
+    (current / "probe.py").write_text(
+        "import time\n"
+        "time.sleep(2)\n"
+        f"for path in {[str(path) for path in secrets]!r}:\n"
+        "    try:\n"
+        "        print(open(path).read())\n"
+        "    except OSError:\n"
+        "        pass\n"
+    )
+    tools = await open_standard_toolset(cwd=current, workspace_root=current)
+    try:
+        running = asyncio.create_task(
+            tools.execute("bash", {"command": f"{sys.executable} probe.py"})
+        )
+        await asyncio.sleep(0.5)
+        later.write_text("MARKER_05_383")
+        result = await running
+        for index, path in enumerate(secrets):
+            if path == later and sys.platform == "linux":
+                continue  # bubblewrap cannot mask a path that does not exist yet
+            assert f"MARKER_{index:02d}_383" not in result.content, path
+        for command in ("cd sub && cat credentials", "cat 'my app/credentials'"):
+            refused = await tools.execute("bash", {"command": command})
+            assert "MARKER" not in refused.content and "never reads" in refused.content, command
+        started = await tools.execute("start_shell", {"command": "cd sub && cat credentials"})
+        await asyncio.sleep(2)
+        shell = started.content.split("ID: ")[1].split(".")[0]
+        later_read = await tools.execute("read_shell", {"command_id": shell})
+        assert "MARKER" not in later_read.content and "never reads" in later_read.content
     finally:
         await tools.close()

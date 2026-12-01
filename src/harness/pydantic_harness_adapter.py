@@ -255,9 +255,10 @@ _SHELL_WRITE_REMEDY = (
 _REFUSED_PATHS = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"([^\s:'\"()]+)['\"]?\)?: (?:operation not permitted|permission denied)",
-        r"(?:operation not permitted|permission denied): '?([^\s:']+)",
-        r"rename (\S+) to \S+: operation not permitted",
+        r"([^:'\"()\n]+)['\"]?\)?: (?:operation not permitted|permission denied)",
+        r"(?:operation not permitted|permission denied): '([^'\n]+)'",
+        r"(?:operation not permitted|permission denied): ([^\s:']+)",
+        r"rename (.+) to .+: operation not permitted",
     )
 )
 _KEYS_REMEDY = (
@@ -441,8 +442,21 @@ def _owner_keys() -> set[Path]:
     return {path.resolve() for path in keys}
 
 
+def _fold(path: Path) -> str:
+    """M8FC: a Mac's disk does not tell case or accent forms apart; compare names as it does."""
+    return unicodedata.normalize("NFD", str(path)).casefold()
+
+
 def _held(target: Path, keys: set[Path]) -> Path | None:
-    return next((key for key in keys if target == key or key in target.parents), None)
+    spelled = _fold(target)
+    if spelled.endswith("/env") and "/symphonies/" in spelled:
+        # A Symphony's settings file is the owner's before it exists.
+        if _fold(target.parent.parent) == _fold(nocturne_home().resolve() / "symphonies"):
+            return target
+    return next(
+        (key for key in keys if spelled == (held := _fold(key)) or spelled.startswith(held + "/")),
+        None,
+    )
 
 
 def key_refusal(target: Path) -> str | None:
@@ -757,7 +771,12 @@ class PydanticHarnessToolset:
             _credential_path(target)
             and not self.crossings.allowed("credentials")
             # M8FC: edit and write read what they change; a missed anchor quoted a key file's line.
-            and (tool_name in _READ_TOOLS or target.exists())
+            # A new file is free to make, except inside a key folder.
+            and (
+                tool_name in _READ_TOOLS
+                or target.exists()
+                or _credential_path(target.parent / "any")
+            )
         ):
             # WALL credentials / ADR015: do not expose credential files through reads.
             raise WorkspaceBoundaryError(
@@ -1019,7 +1038,15 @@ class PydanticHarnessToolset:
             pattern, path=".", workspace=LocalWorkspaceBackend(target)
         )
         self._emit("read", target)
-        return result
+        keys = _owner_keys()
+        named = not self.crossings.allowed("credentials")
+        # M8FC: a search started above a key folder listed what is inside it.
+        return "\n".join(
+            line
+            for line in result.splitlines()
+            if not _held(found := (target / line).resolve(), keys)
+            and not (named and _credential_path(found.parent / "any"))
+        )
 
     async def _ls(self, arguments: Mapping[str, object]) -> str:
         target = self._preflight("ls", arguments.get("path"), default=".")
@@ -1061,23 +1088,7 @@ class PydanticHarnessToolset:
             await shell.__aexit__()
         self._emit("write", self._location.cwd)
         root = self._location.workspace_root
-        refused = [
-            (self._location.cwd / found.group(1)).resolve()
-            for pattern in _REFUSED_PATHS
-            for found in pattern.finditer(result)
-        ]
-        if key := next(
-            (
-                path
-                for path in self._denied
-                for hit in refused
-                # The path itself, a path inside it, or a workspace folder holding it.
-                if hit == path
-                or path in hit.parents
-                or (hit in path.parents and root in hit.parents)
-            ),
-            None,
-        ):
+        if key := self._key_refused(result):
             # M8FC: the kernel's refusal names no reason; say it is a key, not a write wall.
             result += "\n" + _KEYS_REMEDY.format(path=key)
         elif (
@@ -1104,6 +1115,31 @@ class PydanticHarnessToolset:
                 break
         return result
 
+    def _key_refused(self, result: str) -> Path | None:
+        """The listed path a command's output says the fence refused, if it says so."""
+        names = (
+            found.group(1).strip()
+            for pattern in _REFUSED_PATHS
+            for found in pattern.finditer(result)
+        )
+        return next((key for name in names if (key := self._key_named(name))), None)
+
+    def _key_named(self, name: str) -> Path | None:
+        hit = (self._location.cwd / name).resolve()
+        if key := _held(hit, set(self._denied)):
+            return key
+        parts = Path(name).parts
+        return next(
+            (
+                key
+                for key in self._denied
+                # A workspace folder holding it; or, after a `cd` this tool cannot see, its end.
+                if (hit in key.parents and self._location.workspace_root in hit.parents)
+                or (not Path(name).is_absolute() and key.parts[-len(parts) :] == parts)
+            ),
+            None,
+        )
+
     async def _start_shell(self, arguments: Mapping[str, object]) -> str:
         shell, ctx, wrapped = self._shell_command(arguments)
         try:
@@ -1127,7 +1163,10 @@ class PydanticHarnessToolset:
             # A-069: a shell handle belongs to its originating thread.
             raise ToolsetError("No background shell with that ID in this thread.")
         shell, ctx = handle
-        return await shell.check_command(ctx, command_id)
+        result = await shell.check_command(ctx, command_id)
+        if key := self._key_refused(result):
+            result += "\n" + _KEYS_REMEDY.format(path=key)  # M8FC: as a foreground command
+        return result
 
     async def _stop_shell(self, arguments: Mapping[str, object]) -> str:
         command_id = str(arguments.get("command_id", ""))
@@ -1242,14 +1281,17 @@ class PydanticHarnessToolset:
         # M8FC: Seatbelt follows names, so the list also refuses renaming or linking a listed
         # path, or renaming a folder above it, into a name the list does not hold. Size and
         # dates stay readable: git must see a tracked .env.example is unchanged.
+        # json.dumps writes a non-ASCII letter as \u00e9, which Seatbelt reads as another name.
         denied_reads = "".join(
-            f"(literal {json.dumps(str(path))}) (subpath {json.dumps(str(path))}) "
-            for path in denied
+            f"(literal {quoted}) (subpath {quoted}) "
+            for quoted in (json.dumps(str(path), ensure_ascii=False) for path in denied)
         )
         denied_moves = "".join(
-            f"(literal {json.dumps(str(path))}) "
+            f"(literal {json.dumps(str(path), ensure_ascii=False)}) "
             for path in sorted({above for path in denied for above in path.parents})
         )
+        # A Symphony's settings file is denied before it exists; bubblewrap cannot do this.
+        settings = re.escape(str(nocturne_home().resolve() / "symphonies"))
         profile = (
             "(version 1) (deny default) (allow process*) (allow file-read*) "
             "(allow sysctl-read) (allow mach-lookup) "
@@ -1257,7 +1299,8 @@ class PydanticHarnessToolset:
             f"{git_writes}{environment_writes}{crossed_writes}"
             '(literal "/dev/null"))'
             f" (allow file-write* (subpath {json.dumps(str(self._scratch))}))"
-            f" (deny file-read-data file-write* {denied_reads})"
+            f" (deny file-read-data file-write* {denied_reads}"
+            f'(regex #"^{settings}/[^/]+/env$"))'
             f" (deny file-write-unlink {denied_moves})"
             # WALL credentials / A-084: workflow key values are read by bundle tools only.
             f" (deny file-read* (subpath {json.dumps(str((nocturne_home() / 'vault').resolve()))}))"

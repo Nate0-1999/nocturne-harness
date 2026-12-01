@@ -4690,8 +4690,11 @@ home's env and vault, each Symphony's settings file, ~/.ssh, ~/.aws, ~/.gnupg, ~
 ~/.config/gcloud, ~/.codex, ~/.claude, ~/.claude.json, and the workspace files the read tools
 refuse by name. No card lifts it. The owner's part of it also binds read, grep, find, ls, edit
 and write, by resolved path and with no card; edit and write need the credentials card for an
-existing workspace key file as read does, a folder search skips key files, and a browser page
-address never opens one. Seatbelt follows names, so it also refuses renaming or
+existing workspace key file, or a new file in a key folder, as read does; a folder search
+skips key files and does not list inside a key folder; a browser page address never opens
+one. A path is compared with the list as a Mac's disk compares names, whatever its case or
+accent form, and a Symphony's settings file is on it before it exists (bubblewrap can only
+mask what exists). Seatbelt follows names, so it also refuses renaming or
 linking a listed path or a folder above it. It denies contents, not size and dates: git must
 see a tracked .env.example as unchanged. A folder is hidden for its own name only; hiding one
 for a file's name masked the model libraries' `credentials` packages and broke `import
