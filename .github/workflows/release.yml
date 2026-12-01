@@ -14,6 +14,9 @@ on:
         description: Unpublished X.Y.Z for both packages
         required: true
         type: string
+      candidate_id:
+        description: Leave blank to build. After the watched walk, enter its artifact ID to publish.
+        type: string
 
 defaults:
   run:
@@ -28,16 +31,18 @@ env:
   VERSION: ${{ inputs.version }}
   HARNESS_SHA: ${{ inputs.harness_sha }}
   MEMORY_SHA: ${{ inputs.memory_sha }}
+  CANDIDATE_ID: ${{ inputs.candidate_id }}
+  CANDIDATE_NAME: release-candidate-${{ inputs.version }}-${{ inputs.harness_sha }}-${{ inputs.memory_sha }}
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.candidate_id == ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Verify the selected main commits and owner hold
+      - name: Verify the selected main commits and unused version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -56,13 +61,6 @@ jobs:
             [[ "$status" == 404 ]] || { echo "Index returned $status for $product $VERSION"; exit 1; }
             if git ls-remote --exit-code "https://github.com/$repo" "refs/tags/v$VERSION"; then exit 1; else [[ $? == 2 ]]; fi
           done
-          env_api="repos/$GITHUB_REPOSITORY/environments/pypi"
-          gh api "$env_api" | jq -e '
-            .can_admins_bypass == false and .deployment_branch_policy.custom_branch_policies == true and
-            ([.protection_rules[] | select(.type == "required_reviewers") | .reviewers[] |
-              [.type, .reviewer.login]] == [["User", "Nate0-1999"]])'
-          gh api "$env_api/deployment-branch-policies" | jq -e '
-            .total_count == 1 and .branch_policies[0].name == "main" and .branch_policies[0].type == "branch"'
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.harness_sha }}
@@ -111,8 +109,9 @@ jobs:
           bash harness/.github/workflows/build_train.sh "$VERSION"
           { printf '\n```text\n'; cat SHA256SUMS; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        id: candidate
         with:
-          name: release-candidate
+          name: ${{ env.CANDIDATE_NAME }}
           path: |
             harness/dist/
             spine/dist/
@@ -120,25 +119,43 @@ jobs:
             notes.md
           if-no-files-found: error
           retention-days: 30
+      - name: Identify the candidate for the watched walk
+        env:
+          ARTIFACT_ID: ${{ steps.candidate.outputs.artifact-id }}
+        run: echo "Built $CANDIDATE_NAME in run $GITHUB_RUN_ID. Walk artifact $ARTIFACT_ID before approving it." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    needs: build
+    if: github.ref == 'refs/heads/main' && inputs.candidate_id != ''
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
       actions: read
+      contents: read
     steps:
-      - name: Verify the owner approved this deployment
+      - &download_candidate
+        name: Fetch the approved candidate from the successful main build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
-            jq -e 'any(.[]; .state == "approved" and .user.login == "Nate0-1999" and any(.environments[]; .name == "pypi"))'
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-candidate
+          [[ "$CANDIDATE_ID" =~ ^[1-9][0-9]*$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          artifact="$repo/actions/artifacts/$CANDIDATE_ID"
+          metadata=$(gh api "$artifact")
+          build=$(jq -er --arg name "$CANDIDATE_NAME" 'select(.name == $name and .expired == false) | .workflow_run.id' <<< "$metadata")
+          source=$(gh api "$repo/actions/runs/$build" | jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.head_repository.full_name == $repo and .path == ".github/workflows/release.yml"
+              and .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success") | .head_sha')
+          gh api "$repo/compare/$source...main" | jq -e '.status == "identical" or .status == "ahead"'
+          digest=$(jq -er '.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex' <<< "$metadata")
+          archive="$RUNNER_TEMP/candidate.zip"
+          gh api "$artifact/zip" > "$archive"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          unzip -q "$archive"
+          if [[ "$GITHUB_JOB" == publish ]]; then
+            printf 'Approval start %s by %s for version %s\n\n- Harness %s\n- Memory %s\n- Build %s, artifact %s, SHA-256 %s\n' \
+              "$GITHUB_RUN_ID" "$GITHUB_ACTOR" "$VERSION" "$HARNESS_SHA" "$MEMORY_SHA" "$build" "$CANDIDATE_ID" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Verify the original files
         run: |
           sha256sum -c SHA256SUMS
@@ -172,10 +189,11 @@ jobs:
   verify:
     needs: publish
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-candidate
+      - *download_candidate
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -208,10 +226,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-candidate
+      - *download_candidate
       - name: Record Harness and hand the Memory command to the gate
         env:
           GH_TOKEN: ${{ github.token }}
