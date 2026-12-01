@@ -26,14 +26,15 @@ def test_build_cannot_reach_a_publisher():
     )
     assert jobs["build"]["steps"][-2]["with"]["name"] == "${{ env.CANDIDATE_NAME }}"
     steps = jobs["publish"]["steps"]
-    assert [step["name"] for step in steps[1:]] == [
+    assert steps[0] == jobs["build"]["steps"][0]
+    assert [step["name"] for step in steps[2:]] == [
         "Verify the original files",
         "Publish Memory",
         "Publish Harness",
     ]
-    assert "sha256sum -c SHA256SUMS" in steps[1]["run"]
+    assert "sha256sum -c SHA256SUMS" in steps[2]["run"]
     assert jobs["verify"]["needs"] == "publish" and jobs["record"]["needs"] == "verify"
-    assert jobs["verify"]["steps"][0] == jobs["record"]["steps"][0] == steps[0]
+    assert jobs["verify"]["steps"][0] == jobs["record"]["steps"][0] == steps[1]
     assert "build_train.sh" not in str(steps)
     assert (
         "required_reviewers" not in WORKFLOW.read_text()
@@ -42,9 +43,31 @@ def test_build_cannot_reach_a_publisher():
 
 
 @pytest.mark.parametrize(
-    "case", ["walked", "other cut", "other workflow", "off main", "failed build", "changed bytes"]
+    ("case", "refusal"),
+    [
+        ("walked", ""),
+        ("other cut", "Artifact belongs to a different cut"),
+        ("other workflow", "Build used a different workflow"),
+        ("off main", "Build did not run on main"),
+        ("failed build", "Build did not succeed"),
+        ("changed bytes", "Candidate archive digest differs"),
+        ("expired", "Artifact expired or unavailable"),
+        ("diverged", "Build commit is outside main"),
+        ("behind", "Build commit is outside main"),
+        ("push", "Build was not started by hand"),
+        ("fork", "Build came from a different repository"),
+        ("no digest", "Artifact has no valid SHA-256 digest"),
+        ("malformed id", "Invalid candidate ID"),
+        ("later release", "Version 1.2.3 must be newer than v1.3.0"),
+        ("new tag", "memory tag v1.2.3 already exists"),
+        ("unfinished pair", "Latest releases differ: v1.2.0 and v1.1.0"),
+        ("occupied", "Index returned 200 for memory 1.2.3"),
+        ("bad version", "Invalid cut version"),
+        ("bad harness", "Invalid Harness commit"),
+        ("bad memory", "Invalid Memory commit"),
+    ],
 )
-def test_only_the_walked_archive_reaches_upload(tmp_path, case):
+def test_only_the_walked_archive_reaches_upload(tmp_path, case, refusal):
     """A-122 and A-124 bind the reviewed bytes and audited source to the second start."""
     repo = "Nate0-1999/nocturne-harness"
     with ZipFile(tmp_path / "walked.zip", "w") as archive:
@@ -52,10 +75,12 @@ def test_only_the_walked_archive_reaches_upload(tmp_path, case):
     digest = hashlib.sha256((tmp_path / "walked.zip").read_bytes()).hexdigest()
     artifact = {
         "name": "other" if case == "other cut" else "candidate",
-        "expired": False,
+        "expired": case == "expired",
         "workflow_run": {"id": 17},
         "digest": "sha256:" + ("0" * 64 if case == "changed bytes" else digest),
     }
+    if case == "no digest":
+        del artifact["digest"]
     run = {
         "head_repository": {"full_name": repo},
         "path": ".github/workflows/release.yml",
@@ -70,41 +95,86 @@ def test_only_the_walked_archive_reaches_upload(tmp_path, case):
         run["head_branch"] = "development"
     if case == "failed build":
         run["conclusion"] = "failure"
-    # Only these four reads exist in the scratch host. No token or upload step is used.
-    reads = """
+    if case == "push":
+        run["event"] = "push"
+    if case == "fork":
+        run["head_repository"] = {"full_name": "fork/nocturne-harness"}
+    # The build starts with two available version slots and a completed v1.2.0 pair.
+    # Only the indicated fixture changes before the publish start.
+    reads = r"""
+    curl() {
+      if [[ $CASE == occupied && ${!#} == */nocturne-memory/* ]]; then echo 200; else echo 404; fi
+    }
+    git() {
+      [[ $1 == ls-remote ]] || return 90
+      if [[ $CASE == 'new tag' && $3 == */nocturne-memory ]]; then return 0; fi
+      return 2
+    }
     gh() {
       case "$2" in
-        "repos/$GITHUB_REPOSITORY/actions/artifacts/19") echo "$ARTIFACT" ;;
+        */actions/artifacts/"$CANDIDATE_ID") touch fetched; echo "$ARTIFACT" ;;
         "repos/$GITHUB_REPOSITORY/actions/runs/17") echo "$RUN" ;;
-        "repos/$GITHUB_REPOSITORY/compare/$SOURCE...main") echo '{"status":"ahead"}' ;;
-        "repos/$GITHUB_REPOSITORY/actions/artifacts/19/zip") cat walked.zip ;;
+        "repos/$GITHUB_REPOSITORY/compare/$SOURCE...main") echo "$COMPARISON" ;;
+        */commits/refs/tags/v1.2.0) echo cccccccccccccccccccccccccccccccccccccccc ;;
+        */compare/*) echo '{"status":"ahead"}' ;;
+        */actions/workflows/*)
+          printf '{"workflow_runs":[{"head_sha":"%s","conclusion":"success"}]}\n' "${2##*=}" ;;
+        */releases/latest)
+          if [[ $CASE == 'later release' ]]; then echo v1.3.0
+          elif [[ $CASE == 'unfinished pair' && $2 == */nocturne-memory/* ]]; then echo v1.1.0
+          else echo v1.2.0; fi ;;
+        */actions/artifacts/"$CANDIDATE_ID"/zip) cat walked.zip ;;
         *) return 1 ;;
       esac
     }
     """
-    script = yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"][0]["run"]
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    scripts = []
+    for step in jobs["publish"]["steps"]:
+        if step.get("name") == "Verify the original files":
+            break
+        scripts.append(step["run"])
     env = dict(
         PATH=os.environ["PATH"],
         GITHUB_REPOSITORY=repo,
-        CANDIDATE_ID="19",
+        CANDIDATE_ID="19x" if case == "malformed id" else "19",
+        COMPARISON=json.dumps({"status": case if case in {"behind", "diverged"} else "ahead"}),
+        CASE=case,
         CANDIDATE_NAME="candidate",
         SOURCE=run["head_sha"],
         RUNNER_TEMP=str(tmp_path),
         ARTIFACT=json.dumps(artifact),
         RUN=json.dumps(run),
         GITHUB_STEP_SUMMARY="summary",
+        GITHUB_OUTPUT="outputs",
         GITHUB_RUN_ID="21",
         GITHUB_ACTOR="gate",
         GITHUB_JOB="publish",
-        VERSION="1.2.3",
-        HARNESS_SHA="a" * 40,
-        MEMORY_SHA="b" * 40,
+        VERSION="1.2" if case == "bad version" else "1.2.3",
+        HARNESS_SHA="short" if case == "bad harness" else "a" * 40,
+        MEMORY_SHA="short" if case == "bad memory" else "b" * 40,
     )
-    result = subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", reads + script], env=env, cwd=tmp_path
-    )
+
+    def execute(body, environment):
+        return subprocess.run(
+            ["bash", "-eo", "pipefail", "-c", reads + body],
+            env=environment,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+
+    stale = case in {"later release", "new tag", "unfinished pair", "occupied"}
+    if stale:
+        initial = execute(jobs["build"]["steps"][0]["run"], dict(env, CASE="walked"))
+        assert initial.returncode == 0, initial.stderr
+    result = execute("\n".join(scripts), env)
     assert (result.returncode == 0) == (case == "walked")
     assert (tmp_path / "notes.md").exists() == (case == "walked")
+    if refusal:
+        assert refusal in result.stderr.splitlines(), result.stderr
+    if stale:
+        assert not (tmp_path / "fetched").exists()
     if case == "walked":
         summary = (tmp_path / "summary").read_text()
         assert "Approval start 21 by gate for version 1.2.3" in summary

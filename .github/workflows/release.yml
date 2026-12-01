@@ -42,25 +42,47 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Verify the selected main commits and unused version
+      - &check_cut
+        name: Verify the selected main commits and current release state
+        id: cut
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$HARNESS_SHA" =~ ^[a-f0-9]{40}$ && "$MEMORY_SHA" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          refuse() { echo "$*" >&2; exit 1; }
+          [[ "$HARNESS_SHA" =~ ^[a-f0-9]{40}$ ]] || refuse "Invalid Harness commit"
+          [[ "$MEMORY_SHA" =~ ^[a-f0-9]{40}$ ]] || refuse "Invalid Memory commit"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || refuse "Invalid cut version"
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "Invalid latest release tag"
+          python3 -c 'import sys; prev, cut = (tuple(map(int, v.split("."))) for v in sys.argv[1:]); sys.exit(prev >= cut)' "${previous#v}" "$VERSION" ||
+            refuse "Version $VERSION must be newer than $previous"
+          baseline="$previous"
           for product in harness memory; do
             repo="Nate0-1999/nocturne-$product"
             sha=$HARNESS_SHA
             if [[ $product == memory ]]; then sha=$MEMORY_SHA; fi
-            gh api "repos/$repo/compare/$sha...main" | jq -e '.status == "identical" or .status == "ahead"'
+            gh api "repos/$repo/compare/$sha...main" | jq -e '.status == "identical" or .status == "ahead"' > /dev/null ||
+              refuse "$product commit is outside main"
             for workflow in ci rules; do
               gh api "repos/$repo/actions/workflows/$workflow.yml/runs?event=push&branch=main&head_sha=$sha" |
-                jq -e --arg sha "$sha" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"'
+                jq -e --arg sha "$sha" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' > /dev/null ||
+                refuse "$product $workflow has no successful main check for $sha"
             done
             status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/nocturne-$product/$VERSION/json")
-            [[ "$status" == 404 ]] || { echo "Index returned $status for $product $VERSION"; exit 1; }
-            if git ls-remote --exit-code "https://github.com/$repo" "refs/tags/v$VERSION"; then exit 1; else [[ $? == 2 ]]; fi
+            [[ "$status" == 404 ]] || refuse "Index returned $status for $product $VERSION"
+            if git ls-remote --exit-code "https://github.com/$repo" "refs/tags/v$VERSION"; then
+              refuse "$product tag v$VERSION already exists"
+            else
+              [[ $? == 2 ]] || refuse "Could not check $product tag v$VERSION"
+            fi
+            tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+            [[ "$tag" == "$previous" ]] || refuse "Latest releases differ: $previous and $tag"
+            base=$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha)
+            gh api "repos/$repo/compare/$base...$sha" | jq -e '.status == "identical" or .status == "ahead"' > /dev/null ||
+              refuse "$product latest release is outside the selected commit"
+            baseline="$baseline $base"
           done
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.harness_sha }}
@@ -80,23 +102,20 @@ jobs:
       - name: List the joined pull requests since the last paired release
         env:
           GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ steps.cut.outputs.baseline }}
         run: |
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           cat > notes.md <<EOF
+          Previous paired release: $BASELINE
           Both tags identify source trees carrying the previous package baseline. The published files are those trees stamped with $VERSION.
           To rebuild in clean sibling checkouts named harness ($HARNESS_SHA) and spine ($MEMORY_SHA), activate a Python 3.12 environment with pip and run:
           \`bash harness/.github/workflows/build_train.sh $VERSION\`
           EOF
-          for pair in 'harness harness' 'spine memory'; do
-            read -r folder product <<< "$pair"
+          read -r previous harness_base memory_base <<< "$BASELINE"
+          for pair in "harness harness $harness_base" "spine memory $memory_base"; do
+            read -r folder product base <<< "$pair"
             repo="Nate0-1999/nocturne-$product"
-            tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
-            [[ "$tag" == "$previous" ]] || { echo "Finish the previous Memory release $previous before cutting again"; exit 1; }
-            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            python -c 'import sys; assert tuple(map(int, sys.argv[1][1:].split("."))) < tuple(map(int, sys.argv[2].split(".")))' "$tag" "$VERSION"
-            git -C "$folder" merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD
             echo "## nocturne-$product · $(git -C "$folder" rev-parse HEAD)" >> notes.md
-            for sha in $(git -C "$folder" rev-list --first-parent --reverse "refs/tags/$tag..HEAD"); do
+            for sha in $(git -C "$folder" rev-list --first-parent --reverse "$base..HEAD"); do
               gh api --paginate "repos/$repo/commits/$sha/pulls" --jq ".[] | select(.base.ref == \"main\" and .merged_at != null and .merge_commit_sha == \"$sha\") | .html_url"
             done | sort -u >> notes.md
           done
@@ -133,31 +152,44 @@ jobs:
       actions: read
       contents: read
     steps:
+      - *check_cut
       - &download_candidate
         name: Fetch the approved candidate from the successful main build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$CANDIDATE_ID" =~ ^[1-9][0-9]*$ ]]
+          refuse() { echo "$*" >&2; exit 1; }
+          [[ "$CANDIDATE_ID" =~ ^[1-9][0-9]*$ ]] || refuse "Invalid candidate ID"
           repo="repos/$GITHUB_REPOSITORY"
           artifact="$repo/actions/artifacts/$CANDIDATE_ID"
           metadata=$(gh api "$artifact")
-          build=$(jq -er --arg name "$CANDIDATE_NAME" 'select(.name == $name and .expired == false) | .workflow_run.id' <<< "$metadata")
-          source=$(gh api "$repo/actions/runs/$build" | jq -er --arg repo "$GITHUB_REPOSITORY" '
-            select(.head_repository.full_name == $repo and .path == ".github/workflows/release.yml"
-              and .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success") | .head_sha')
-          gh api "$repo/compare/$source...main" | jq -e '.status == "identical" or .status == "ahead"'
-          digest=$(jq -er '.digest | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex' <<< "$metadata")
+          jq -e --arg name "$CANDIDATE_NAME" '.name == $name' <<< "$metadata" >/dev/null || refuse "Artifact belongs to a different cut"
+          jq -e '.expired == false' <<< "$metadata" >/dev/null || refuse "Artifact expired or unavailable"
+          build=$(jq -er '.workflow_run.id' <<< "$metadata") || refuse "Artifact has no build run"
+          run=$(gh api "$repo/actions/runs/$build")
+          require_run() { jq -e --arg repo "$GITHUB_REPOSITORY" "$1" <<< "$run" >/dev/null || refuse "$2"; }
+          require_run '.head_repository.full_name == $repo' "Build came from a different repository"
+          require_run '.path == ".github/workflows/release.yml"' "Build used a different workflow"
+          require_run '.event == "workflow_dispatch"' "Build was not started by hand"
+          require_run '.head_branch == "main"' "Build did not run on main"
+          require_run '.conclusion == "success"' "Build did not succeed"
+          source=$(jq -er '.head_sha' <<< "$run") || refuse "Build has no source commit"
+          gh api "$repo/compare/$source...main" | jq -e '.status == "identical" or .status == "ahead"' >/dev/null || refuse "Build commit is outside main"
+          digest=$(jq -er '.digest // "" | capture("^sha256:(?<hex>[0-9a-f]{64})$").hex' <<< "$metadata") || refuse "Artifact has no valid SHA-256 digest"
           archive="$RUNNER_TEMP/candidate.zip"
           gh api "$artifact/zip" > "$archive"
-          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          actual=$(shasum -a 256 "$archive")
+          [[ "${actual%% *}" == "$digest" ]] || refuse "Candidate archive digest differs"
           unzip -q "$archive"
           if [[ "$GITHUB_JOB" == publish ]]; then
             printf 'Approval start %s by %s for version %s\n\n- Harness %s\n- Memory %s\n- Build %s, artifact %s, SHA-256 %s\n' \
               "$GITHUB_RUN_ID" "$GITHUB_ACTOR" "$VERSION" "$HARNESS_SHA" "$MEMORY_SHA" "$build" "$CANDIDATE_ID" "$digest" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Verify the original files
+        env:
+          BASELINE: ${{ steps.cut.outputs.baseline }}
         run: |
+          [[ "$(head -n 1 notes.md)" == "Previous paired release: $BASELINE" ]] || { echo "Candidate release baseline changed" >&2; exit 1; }
           sha256sum -c SHA256SUMS
           python - <<'PY'
           import hashlib, json, os
