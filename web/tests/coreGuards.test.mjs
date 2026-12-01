@@ -36,6 +36,12 @@ test('module host wall rejects external origins and accepts a local port', () =>
   })
   context.location.href = 'http://localhost:4000/?rack_host=http://127.0.0.1:4000'
   assert.equal(context.remoteHostOrigin(), 'http://127.0.0.1:4000')
+  context.location.href = 'https://phone.test/private-rack.html?rack_host=https://phone.test'
+  assert.equal(context.remoteHostOrigin(), 'https://phone.test')
+  context.location.href = 'https://phone.test/private-rack.html?rack_host=https://another.test'
+  assert.throws(() => context.remoteHostOrigin(), {
+    message: 'rack frame did not receive its private host origin',
+  })
 })
 
 /** SPEC C.4 / F158 (FL-173): the Palace banner clears on recovery, not only when the one

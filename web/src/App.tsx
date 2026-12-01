@@ -1,3 +1,4 @@
+import { requestPrivateImage } from './privateRackImage'
 import {
   Fragment,
   useCallback,
@@ -34,6 +35,8 @@ import { MemoryGraph } from './MemoryGraph'
 import { PalaceNebula } from './PalaceNebula'
 import { WorkVisualization } from './WorkVisualization'
 import { ProfilerModule } from './ProfilerModule'
+import { T3Module } from './T3Module'
+import { ProfileRunList } from './ProfileRunList'
 import { InjectionConsole } from './InjectionConsole'
 import { RecipeModule } from './RecipeModule'
 import { JobsModule } from './JobsModule'
@@ -45,7 +48,7 @@ import { VitalsModule } from './VitalsModule'
 import { SpendStrip } from './SpendStrip'
 import { PalaceStateModule } from './PalaceStateModule'
 import { CuratorProposal } from './CuratorProposal'
-import { ContextBars } from './ContextBars'
+import { SwarmContextBars } from './SwarmContextBars'
 import { CompactionRecord } from './CompactionRecord'
 import {
   IMAGE_ACCEPT,
@@ -68,6 +71,7 @@ import {
   RACK_MANIFESTS,
   clearRackSelection,
   createHostPluginApi,
+  rackSelectionSurface,
   isRackModuleId,
   useRackHostSnapshot,
   useRackHostSelection,
@@ -77,6 +81,7 @@ import {
   type RackMemoryPanelState,
   type RackModuleId,
   type RackModuleManifest,
+  PhoneStageContext,
 } from './rack'
 import {
   RackPluginIframe,
@@ -101,9 +106,12 @@ import {
   createStageLayer,
   fitStageCamera,
   focusStageModule,
+  phoneStageFrame,
+  stageModulesOverlap,
   loadSavedStageSet,
   loadStageLayout,
   moduleIsOffscreen,
+  moduleFitsViewport,
   moveStageModule,
   persistStageLayout,
   recoverStageModule,
@@ -162,9 +170,13 @@ import {
   type AttunementTarget,
   type StickyAttunementPick,
 } from './attunement'
-import { ActionIcon, Button, Confirm, ConfirmButton, Select, TextField, Toggle } from './kit'
+import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, Select, TextField, Toggle } from './kit'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
+/** SD-129: the modules the Off-screen bar draws as their emblem; any other keeps its name (T3). */
+const OFFSCREEN_EMBLEMS: Partial<Record<RackModuleId, ButtonAction>> = {
+  memory: 'memory', vitals: 'spend', context_bars: 'contextBars', palace_state: 'palaceState', palace_queue: 'ingest',
+}
 const SEAM_COLORS = (JSON.parse(seamColorsRaw) as { colors: SeamColorEntry[] }).colors
 const EMPTY_MEMORY_PANEL: RackMemoryPanelState = {
   items: [],
@@ -176,6 +188,7 @@ const EMPTY_MEMORY_PANEL: RackMemoryPanelState = {
 }
 
 const DISMISSIBLE_OVERLAY_CLASSES = {
+  profiler: 'rack-overlay-module--profiler',
   thread_end: 'rack-overlay-module--thread-end',
   model_device: 'rack-overlay-module--model-device',
 } as const
@@ -284,7 +297,7 @@ function turnLimit(message: AssistantTranscriptMessage | undefined): string | nu
 
 function reframeWork(layout: StageLayoutSet, size: { width: number, height: number }): StageLayoutSet {
   try {
-    return reframeUntouchedWork(layout, size.width, size.height, globalThis.localStorage)
+    return reframeUntouchedWork(layout, size.width, size.height, globalThis.localStorage, location.protocol === 'https:')
   } catch {
     return layout
   }
@@ -446,6 +459,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const [transcriptBackup, setTranscriptBackup] = useState<TranscriptBackupState | null>(null)
   const [transcriptBackupBusy, setTranscriptBackupBusy] = useState(false)
   const [pointerActive, setPointerActive] = useState(false)
+  const [recalledPhoneFrame, setRecalledPhoneFrame] = useState<string | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [sheetMode, setSheetMode] = useState(initialSheetMode)
   const [spendStripOpen, setSpendStripOpen] = useState(initialSpendStripOpen)
@@ -484,12 +498,17 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const dismissibleOverlay = drawerModule !== null && drawerModule in DISMISSIBLE_OVERLAY_CLASSES
     ? drawerModule as DismissibleOverlayModuleId
     : null
-  const offscreenModules = layer.modules.filter((module) => moduleIsOffscreen(
-    module,
-    layer.camera,
-    viewportSize.width,
-    viewportSize.height,
-  ))
+  const phoneStage = !sheetMode && viewportSize.width > 0 && viewportSize.width <= 480
+  const frames = phoneStage ? layer.modules.map(module => phoneStageFrame(
+    module, viewportSize.width, viewportSize.height, layer.camera.zoom,
+  )) : layer.modules
+  const front = phoneStage ? frames.find(frame => frame.instance_id === recalledPhoneFrame) : undefined
+  const behindFront = (frame: StageModuleLayout) =>
+    front !== undefined && front !== frame && stageModulesOverlap(front, frame)
+  const offscreenModules = frames.filter(module => phoneStage
+    ? !moduleFitsViewport(module, layer.camera, viewportSize.width, viewportSize.height, 0) ||
+      behindFront(module)
+    : moduleIsOffscreen(module, layer.camera, viewportSize.width, viewportSize.height))
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
     width: STAGE_COLUMNS * STAGE_UNIT_WIDTH,
@@ -611,12 +630,14 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       !STAGE_MODULE_IDS.includes(selection.id as StageModuleId)
     ) return
     const timeout = globalThis.setTimeout(() => {
+      if (selection.id === 'palace_queue' && !sheetMode) viewportRef.current?.scrollTo(0, 0)
       setLayout((current) => {
         const targetLayer = current.layers.find((candidate) => (
           candidate.modules.some((module) => module.module_id === selection.id)
         ))
-        if (targetLayer === undefined) return current
-        const selected = selectStageLayer(current, targetLayer.layer_id)
+        if (targetLayer === undefined && selection.id !== 'palace_queue') return current
+        const selected = targetLayer === undefined ? restoreStageModule(current, 'palace_queue')
+          : selectStageLayer(current, targetLayer.layer_id)
         const module = activeStageLayer(selected).modules.find(
           (candidate) => candidate.module_id === selection.id,
         )
@@ -631,7 +652,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       })
     }, 0)
     return () => globalThis.clearTimeout(timeout)
-  }, [selection, viewportSize.height, viewportSize.width])
+  }, [selection, sheetMode, viewportSize.height, viewportSize.width])
 
   useEffect(() => {
     try {
@@ -758,6 +779,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       : 'Edited set'
 
   function changeCamera(camera: StageCamera) {
+    setRecalledPhoneFrame(null)
     setLayout((current) => updateStageCamera(current, camera))
   }
 
@@ -809,13 +831,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   }
 
   function focusModule(module: StageModuleLayout) {
-    if (module.module_id === 'recipe' || module.module_id === 'conversation') {
-      const viewport = viewportRef.current
-      if (viewport !== null) {
-        viewport.scrollLeft = 0
-        viewport.scrollTop = 0
-      }
-    }
+    if (phoneStage) setRecalledPhoneFrame(module.instance_id)
     setLayout((current) => recoverStageModule(
       current,
       module.instance_id,
@@ -865,13 +881,28 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
     setPlatePressStatus(`${selectedColorway.label} removed.`)
   }
 
+  const toolbarInert = openGate !== null || dismissibleOverlay !== null
+  const runningProfiles = <ProfileRunList runs={snapshot.profileRuns} current={snapshot.selectedThreadId}
+    onOpen={(id) => rackSelectionSurface.select({ kind: 'profile_run', id })} />
+  const recallBar = !sheetMode && offscreenModules.length > 0 && (
+    <nav className="stage-recall" aria-label="Off-screen modules" inert={toolbarInert || undefined}>
+      <span>Off-screen</span>
+      {offscreenModules.map((module) => (
+        <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
+          {RACK_MANIFESTS[module.module_id].name}
+        </Button>
+      ))}
+    </nav>
+  )
   return (
+    <PhoneStageContext.Provider value={phoneStage}>
     <div
       className="rack-shell rack-shell--stage"
       data-theme={theme}
       data-testid="rack-shell"
     >
       <div className="rack-ambient" aria-hidden="true" />
+      {toolbarInert && dismissibleOverlay !== 'profiler' && runningProfiles}
       <div className="rack-stage-header" data-rack-module="header">
         <RackPluginIframe
           manifest={RACK_MANIFESTS.header}
@@ -997,7 +1028,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       <div
         className="stage-toolbar"
         aria-label="Stage controls"
-        inert={openGate !== null || dismissibleOverlay !== null || undefined}
+        inert={toolbarInert || undefined}
       >
         <div className="stage-layers" role="tablist" aria-label="Stage layers">
           {layout.layers.map((candidate) => (
@@ -1029,8 +1060,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           onClick={() => setLayout(createStageLayer)}
         />
         <div className="stage-camera-controls" role="group" aria-label="View layout">
-          <Button variant="bare" type="button" data-tooltip-detail="Free placement: drag, resize and zoom the modules." aria-pressed={!sheetMode} onClick={() => setSheetMode(false)}>Stage</Button>
-          <Button variant="bare" type="button" data-tooltip-detail="The same modules laid out full size in one scrolling sheet." aria-pressed={sheetMode} onClick={() => setSheetMode(true)}>Sheet</Button>
+          <Button action="stage" iconOnly variant="bare" type="button" data-tooltip-detail="Free placement: drag, resize and zoom the modules." aria-pressed={!sheetMode} onClick={() => setSheetMode(false)}>Stage</Button>
+          <Button action="sheet" iconOnly variant="bare" type="button" data-tooltip-detail="The same modules laid out full size in one scrolling sheet." aria-pressed={sheetMode} onClick={() => setSheetMode(true)}>Sheet</Button>
         </div>
         <div className="stage-camera-controls" aria-label="Stage camera" hidden={sheetMode}>
           <Button action="zoomOut" iconOnly variant="bare" type="button" aria-label="Zoom out" data-tooltip-detail="Show more of this layer without changing module sizes or positions." onClick={() => zoomAt(layer.camera.zoom - 0.1)} />
@@ -1045,7 +1076,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             Whole stage
           </Button>
         </div>
-        <Button variant="bare"
+        <Button action="library" iconOnly variant="bare"
           className="stage-library-toggle"
           type="button"
           data-testid="stage-library-toggle"
@@ -1055,7 +1086,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         >
           Library
         </Button>
+        {!phoneStage && <div className="stage-running-profiles">{!toolbarInert && runningProfiles}</div>}
       </div>
+      {phoneStage && !toolbarInert && runningProfiles}
 
       <div
         ref={viewportRef}
@@ -1072,7 +1105,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           data-stage-rows={STAGE_ROWS}
           style={stageCanvasStyle}
         >
-          {layer.modules.map((module) => {
+          {layer.modules.map((module, index) => {
             const isDrawerOpen = drawerModule === module.module_id
             const isInert = openGate !== null || dismissibleOverlay !== null
             const scope = layout.scopes[module.instance_id]
@@ -1083,6 +1116,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             <RackModuleFrame
               key={module.instance_id}
               instanceId={module.instance_id}
+              frame={frames[index]!}
+              phoneFront={front?.instance_id === module.instance_id}
+              phoneObscured={behindFront(frames[index]!)}
               manifest={RACK_MANIFESTS[module.module_id]}
               sheetMode={sheetMode}
               x={module.x}
@@ -1132,17 +1168,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             )
           })}
         </div>
-        {!sheetMode && offscreenModules.length > 0 && (
-          <nav className="stage-recall" aria-label="Off-screen modules">
-            <span>Off-screen</span>
-            {offscreenModules.map((module) => (
-              <Button variant="bare" key={module.instance_id} type="button" onClick={() => focusModule(module)}>
-                {RACK_MANIFESTS[module.module_id].name}
-              </Button>
-            ))}
-          </nav>
-        )}
+        {!phoneStage && recallBar}
       </div>
+      {phoneStage && recallBar}
 
       <div className="rack-stage-strip" data-rack-module="spend_strip" data-open={spendStripOpen || undefined}>
         <Button action={spendStripOpen ? 'collapse' : 'expand'} iconOnly variant="bare"
@@ -1269,7 +1297,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           isRegressionFixture={isRegressionFixture}
         />
       </div>
-      {dismissibleOverlay !== null && openGate === null && (
+      {dismissibleOverlay !== null && (openGate === null || dismissibleOverlay === 'profiler') && (
         <DismissibleRackOverlay
           moduleId={dismissibleOverlay}
           scope={layout.scopes[dismissibleOverlay]
@@ -1283,6 +1311,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         <RegressionFixtureMarker />
       )}
     </div>
+    </PhoneStageContext.Provider>
   )
 }
 
@@ -1329,6 +1358,9 @@ function DismissibleRackOverlay({
 }
 
 interface RackModuleFrameProps {
+  phoneFront: boolean
+  phoneObscured: boolean
+  frame: StageModuleLayout
   sheetMode?: boolean
   instanceId: string
   manifest: RackModuleManifest
@@ -1363,6 +1395,9 @@ interface RackModuleFrameProps {
 }
 
 function RackModuleFrame({
+  frame,
+  phoneFront,
+  phoneObscured,
   sheetMode = false,
   instanceId,
   manifest,
@@ -1394,6 +1429,7 @@ function RackModuleFrame({
   const [resizeSequence, setResizeSequence] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [filled, setFilled] = useState(false)
   const isDocked = manifest.slot === 'panel'
   const isStrip = manifest.slot === 'strip'
   const usesTemplate = isDocked || isStrip
@@ -1432,7 +1468,7 @@ function RackModuleFrame({
   }
 
   function beginMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!usesTemplate || !manifest.movable || onMove === undefined || event.button !== 0) {
+    if (!usesTemplate || !manifest.movable || onMove === undefined || event.button !== 0 || filled) {
       return
     }
     event.preventDefault()
@@ -1536,10 +1572,10 @@ function RackModuleFrame({
   }
 
   const style: CSSProperties = {
-    left: x * STAGE_UNIT_WIDTH,
-    top: y * STAGE_UNIT_HEIGHT,
-    width: width * STAGE_UNIT_WIDTH,
-    height: height * STAGE_UNIT_HEIGHT,
+    left: frame.x * STAGE_UNIT_WIDTH,
+    top: frame.y * STAGE_UNIT_HEIGHT,
+    width: frame.width * STAGE_UNIT_WIDTH,
+    height: frame.height * STAGE_UNIT_HEIGHT,
   }
   const className = [
     'rack-module',
@@ -1556,6 +1592,8 @@ function RackModuleFrame({
       data-rack-module={manifest.id}
       data-rack-instance={instanceId}
       data-testid={`rack-module-${instanceId}`}
+      data-phone-front={phoneFront || undefined}
+      data-phone-obscured={phoneObscured || undefined}
       data-grid-x={x}
       data-grid-y={y}
       data-grid-width={width}
@@ -1565,6 +1603,7 @@ function RackModuleFrame({
       data-rack-template-module={usesTemplate ? 'true' : undefined}
       data-dragging={usesTemplate ? dragging : undefined}
       data-settings-open={settingsOpen || undefined}
+      data-filled={filled || undefined}
       inert={inert || undefined}
     >
       {usesTemplate && (
@@ -1581,12 +1620,12 @@ function RackModuleFrame({
           >
             <ActionIcon action="move" />
             <strong>{manifest.name}</strong>
-            <span
+            {manifest.id !== 't3' && <span
               className="rack-module__attunement"
               data-testid={`attunement-${instanceId}`}
             >
               {attunementBadge(scope, attunement)}
-            </span>
+            </span>}
           </div>
           {manifest.id === 'conversation' && conversationMode !== undefined && (
             <div className="conversation-mode" role="group" aria-label="Conversation mode">
@@ -1603,14 +1642,26 @@ function RackModuleFrame({
               ))}
             </div>
           )}
-          <RackSettingsControl
+          {/* T3's screen reads nothing from the rack, so it has no scope to show or set. */}
+          {manifest.id !== 't3' && <RackSettingsControl
             manifest={manifest}
             scope={scope}
             onScopeChange={(value) => onScopeChange?.(instanceId, moduleId, value)}
             onOpenChange={setSettingsOpen}
             attunementControl={attunementControl}
             namedStackSelected={namedStackSelected}
-          />
+          />}
+          {manifest.id === 't3' && (
+            <Button action={filled ? 'minimize' : 'fit'} iconOnly variant="bare"
+              className="rack-module__fill"
+              type="button"
+              data-testid="t3-module-fill"
+              aria-label={filled ? 'Minimize T3 to its module' : 'Fit T3 to the window'}
+              data-tooltip={filled ? 'Minimize to its module' : 'Fit to the window'}
+              data-tooltip-detail={filled ? 'Put T3 back in its place on this layer.' : 'T3 covers the whole Nocturne window.'}
+              onClick={() => setFilled((value) => !value)}
+            />
+          )}
           {onRemove !== undefined && (
             <Button action="remove" iconOnly variant="bare"
               className="rack-module__remove"
@@ -1635,7 +1686,7 @@ function RackModuleFrame({
           )}
         </div>
       )}
-      {!sheetMode && resizeDirections.map((direction) => {
+      {!sheetMode && !filled && resizeDirections.map((direction) => {
         return (
           <Button variant="bare"
             key={direction}
@@ -1674,7 +1725,7 @@ function RackModuleFrame({
         )
       })}
       <div className="rack-module__content">
-        <RackPluginIframe
+        {manifest.id === 't3' ? <T3Module /> : <RackPluginIframe
           key={`${instanceId}:${scope}:${attunement?.source_instance_id ?? 'none'}`}
           instanceId={instanceId}
           manifest={manifest}
@@ -1684,7 +1735,7 @@ function RackModuleFrame({
           attunement={scope === 'ATTUNED' ? attunement : null}
           theme={theme}
           isRegressionFixture={isRegressionFixture}
-        />
+        />}
       </div>
     </div>
   )
@@ -1816,6 +1867,7 @@ function RegressionFixtureMarker({ remote = false }: { remote?: boolean }) {
 }
 
 function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] }) {
+  const { phoneStage } = useRackSnapshot()
   const selection = useRackSelection()
   const drawerOpen = rackModuleSelectionIsOpen(selection, moduleId)
   const conversationMode = new URLSearchParams(globalThis.location.search).get('conversation_mode') === 'stack'
@@ -1825,6 +1877,7 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
     <div
       className={`rack-remote rack-remote--${moduleId}`}
       data-rack-remote={moduleId}
+      data-phone-stage={phoneStage || undefined}
       data-drawer-open={drawerOpen || undefined}
     >
       {moduleId === 'header' ? (
@@ -1834,7 +1887,9 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'threads' ? (
         <ThreadsModule />
       ) : moduleId === 'conversation' ? (
-        conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
+        conversationMode === 'stack' ? (
+          <>{phoneStage && <ChatModule setupOnly />}<SymphonyDeck /></>
+        ) : <ChatModuleSlot />
       ) : moduleId === 'memory' ? (
         <MemoryModule />
       ) : moduleId === 'vitals' ? (
@@ -1842,7 +1897,7 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'palace_state' ? (
         <PalaceStateModule />
       ) : moduleId === 'context_bars' ? (
-        <ContextBars />
+        <SwarmContextBars />
       ) : moduleId === 'thread_end' ? (
         <ThreadEndModule />
       ) : moduleId === 'palace_queue' ? (
@@ -2401,7 +2456,7 @@ function ThreadWorkspaceContext({
   )
 }
 
-function ChatModule() {
+function ChatModule({ setupOnly = false }: { setupOnly?: boolean }) {
   const snapshot = useRackSnapshot()
   const rackSelection = useRackSelection()
   const { events, selection } = useRackPlugin()
@@ -2703,8 +2758,7 @@ function ChatModule() {
     transcript.scrollTo({ top: transcript.scrollHeight })
   }
 
-  return (
-    <main className="chat-panel" aria-labelledby="thread-title">
+  const setup = (
       <header className="chat-header">
         <div className="chat-header__orchestration">
           <label>Orchestration
@@ -2785,6 +2839,18 @@ function ChatModule() {
           <ToolInventory key={selectedThreadId} threadId={selectedThreadId} />
         </div>
       </header>
+  )
+
+  const controls = snapshot.phoneStage ? (
+    <details className="chat-setup">
+      <summary>Conversation setup · {orchestration}</summary>
+      {setup}
+    </details>
+  ) : setup
+  if (setupOnly) return controls
+  return (
+    <main className="chat-panel" aria-labelledby="thread-title">
+      {controls}
 
       {(snapshot.globalError !== null || selectedThread?.lastError !== null) && (
         <div className="error-line" role="status" data-testid="error-line">
@@ -3332,6 +3398,7 @@ function markdownFile(markdown: string): File {
 
 function PalaceQueueModule() {
   const { events } = useRackPlugin()
+  const selected = useRackSelection()
   const seedInputRef = useRef<HTMLInputElement>(null)
   const [cards, setCards] = useState<ThreadEndQueueCard[]>([])
   const [agentFiles, setAgentFiles] = useState<AgentFileOffer[]>([])
@@ -3341,11 +3408,16 @@ function PalaceQueueModule() {
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
 
+  const latestLoad = useRef(0)
+  const [queueLoaded, setQueueLoaded] = useState(false)
   const load = useCallback(() => {
+    const request = ++latestLoad.current
     return events.dispatch({ type: 'queue.load' }).then((value) => {
+      if (request !== latestLoad.current) return
       setCards(queueCardsFrom(value).filter((card) =>
         card.birthplace === 'seed' || card.birthplace === 'symphony' || card.birthplace === 'curator'
       ))
+      setQueueLoaded(true)
     })
   }, [events])
 
@@ -3362,6 +3434,28 @@ function PalaceQueueModule() {
       setStatusText('Memory Ingest could not load its pending work or agent-file offers.')
     })
   }, [load, loadAgentFiles])
+
+  useEffect(() => {
+    // Workers can queue lessons on a thread this window is not watching.
+    let active = true
+    const refresh = () => void load().catch(() => {}).finally(() => {
+      if (active) timer = globalThis.setTimeout(refresh, 5000)
+    })
+    let timer = globalThis.setTimeout(refresh, 5000)
+    return () => { active = false; globalThis.clearTimeout(timer) }
+  }, [load])
+
+  const selectedBatch = selected?.kind === 'module' && selected.id === 'palace_queue'
+    ? selected.batch_uid ?? cards.find((card) => card.birthplace === 'symphony')?.batch_uid : null
+  const batchRef = useRef<HTMLElement>(null)
+  const batchAvailable = cards.some((card) => card.batch_uid && card.batch_uid === selectedBatch)
+  useEffect(() => {
+    const batch = batchRef.current
+    const panel = batch?.closest('.palace-queue-module')
+    if (batchAvailable && batch && panel) {
+      panel.scrollTop += batch.getBoundingClientRect().top - panel.getBoundingClientRect().top
+    }
+  }, [selectedBatch, batchAvailable])
 
   const curatorCards = useMemo(
     () => cards.filter((card) => card.birthplace === 'curator'),
@@ -3488,10 +3582,10 @@ function PalaceQueueModule() {
         <section className="curator-state" aria-labelledby="curator-proposals-title" data-testid="curator-proposals">
           <header>
             <div>
-              <span>Curator proposals</span>
+              <span>Memory proposals</span>
               <h3 id="curator-proposals-title">Corpus repairs need your consent</h3>
             </div>
-            <strong>{curatorCards.length} waiting</strong>
+            <strong>{queueLoaded ? cards.length : '—'} waiting</strong>
           </header>
           {curatorCards.length === 0 ? (
             <small title="Curators never change memories without this queue.">Curator passes add proposed repairs here.</small>
@@ -3571,7 +3665,8 @@ function PalaceQueueModule() {
         ) : (
           <div className="seed-batch-list">
             {batches.map(([batchUid, batchCards]) => (
-              <article className="seed-batch" key={batchUid} data-batch-uid={batchUid}>
+              <article className="seed-batch" key={batchUid} data-batch-uid={batchUid}
+                ref={batchUid === selectedBatch ? batchRef : undefined}>
                 <header>
                   <div>
                     <span>
@@ -3715,7 +3810,7 @@ function MessageRow({
   if (message.role === 'user') {
     const status = message.state === 'submitting'
       ? 'Sending'
-      : message.state === 'queued'
+      : message.state === 'refused' ? 'Not sent' : message.state === 'queued'
         ? `Queued ${Math.max(queuePosition, 1)}`
         : null
     return (
@@ -3741,7 +3836,7 @@ function MessageRow({
                   ? message.image_preview_data_url
                   : undefined
               }
-              available={message.state !== 'submitting'}
+              available={message.run_id !== null}
             />
           )}
         </div>
@@ -3876,8 +3971,13 @@ function UserImage({
   available: boolean
 }) {
   const [failed, setFailed] = useState(false)
+  const [thumbnail, setThumbnail] = useState<string>()
+  const privateFrame = location.pathname === '/private-rack.html' && globalThis.origin === 'null'
+  useEffect(() => {
+    if (privateFrame && available) return requestPrivateImage(threadId, messageId, setThumbnail)
+  }, [privateFrame, available, threadId, messageId])
   const source = available
-    ? journalImageSource(threadId, messageId)
+    ? (privateFrame ? thumbnail : journalImageSource(threadId, messageId))
     : previewDataUrl
   const useStaticTile = source === undefined || failed
   return (
@@ -3891,7 +3991,7 @@ function UserImage({
           className={image.media_type === 'image/gif' ? 'image-thumbnail--gif' : undefined}
           src={source}
           alt=""
-          loading="lazy"
+          loading={privateFrame ? 'eager' : 'lazy'}
           onError={() => setFailed(true)}
         />
       )}

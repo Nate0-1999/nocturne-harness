@@ -62,6 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="start without opening the browser",
     )
     commands.add_parser("open", help="open the running local Nocturne UI")
+    phone = commands.add_parser("phone", help="manage private access for one phone")
+    phone.add_argument(
+        "action", nargs="?", choices=("on", "status", "revoke", "off"), default="status"
+    )
     commands.add_parser("backup", help="save a verified Palace backup")
     restore = commands.add_parser("restore", help="inspect and restore a local Palace backup")
     restore.add_argument("backup_id", help="verified backup generation to restore")
@@ -239,6 +243,10 @@ def main(
             update_nocturne(stdout=stdout, announce_current=True)
         elif args.command == "open":
             open_nocturne(stdout=stdout)
+        elif args.command == "phone":
+            from harness.phone import phone_nocturne
+
+            phone_nocturne(load_config(), stdout, args.action)
         elif args.command == "backup":
             backup_nocturne(stdout=stdout)
         elif args.command == "restore":
@@ -263,7 +271,9 @@ def main(
             except httpx.HTTPError:
                 raise OnboardingError("The local daemon is unavailable. Run nocturne up.") from None
             print(
-                "T3’s terminal, Git, file controls and Add environment are your own actions.",
+                "Use the project's current checkout to chat. Direct terminal, file and Git "
+                "controls are blocked. New worktree can create a branch and folder before "
+                "Nocturne refuses the chat. Add environment pairs a separate server.",
                 file=stdout,
             )
         elif args.command == "t3":

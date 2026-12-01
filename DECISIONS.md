@@ -4682,3 +4682,84 @@ elbow over eligible models. If the owner's pin is banned, new conversations use 
 until the ban is lifted. Established conversations retain their model. The settings show
 when the pick changed separately from the catalog date used for a saved pick. In the six
 retained observations the elbow picked six different models. Report 336 records the walk.
+
+## M8TD — T3's screen in a Stage module that can fit the window [P2.5]
+
+SD-114 answers 8 to 10, draft A-101. T3 0.1.11 answers every hosting page "nobody may host
+this"; its code is not ours to change. The daemon passes the front T3 server through on its
+own loopback port and changes that one answer to name this home's page alone. Its own port
+keeps T3's page at an address apart from Nocturne's. One request per connection, so each
+request's Host is read before T3 sees it. The port is remembered per home because T3's page
+keeps its setup by address. Nocturne's page frames T3 directly: inside a rack frame the page
+would have a second host of another site, and T3's sign-in cookie would be withheld. The
+signed-in link is handed only to a request from this home's own page. Fitted, the module
+covers the window below a gate, which must stay visible. A layout the owner already arranged
+gets the module beside its modules. Report 340 records the look-first and the walk.
+
+Return, 2026-11-25. A browser that brings a control into view scrolled the Stage viewport's
+hidden overflow under the camera and threw the whole Stage aside. The viewport now clips
+(`overflow: clip`), so it cannot scroll at all; this replaces Decision 092's scroll reset on
+Recipe and Deck recall. The Sheet still scrolls.
+
+Second return, 2026-11-25. Report 348 (M8TT): one switch, `T3CODE_TELEMETRY_ENABLED=false`,
+was all that kept T3's usage data on this machine, and T3's page names T3 Connect and Axiom
+whatever its server is told. Every T3 server now also gets `T3CODE_OTEL_SDK_DISABLED=true` (no
+trace export), `T3CODE_POSTHOG_HOST` on this machine's empty port 9 (usage events have nowhere
+to go) and `DO_NOT_TRACK=1` (T3's analytics obeys it from 0.1.12; set for the next pin). The
+pass-through's changed answer also says `connect-src 'self'`, in the policy line the
+pass-through adds, so nothing T3's own policy forbids is loosened: T3's page in the Stage
+connects to its own address alone. The `nocturne t3 open` window does not pass through and has
+no such lock.
+
+## M8TS — T3 where the chat window was, in step with Threads and Memory [P2.5]
+
+SD-124, draft A-104. An untouched Work layer is arranged for the window: Threads, T3 and
+Memory whole at 100%, Nocturne's own Conversation one tap away. A window too narrow to leave
+T3 480px between the other two (a phone, a tablet) is T3's alone. Threads is seven units wide
+because at six its title row cuts its own tag short. A layer the owner has panned, zoomed or
+rearranged is kept. The 11px type floor of report 345 is not in this change: at 11px the
+standing sweep finds cut-off text in the phone header, Palace State and the Conversation.
+T3's code is not ours to change, so the two stay in step by T3's own page address for a
+thread. A pick in Threads sets the T3 frame to that address. For the other way the
+pass-through reads the address from the Referer on requests T3's page sends, keeps the thread
+id alone, and Nocturne's page learns it from the poll it already made. T3 does not promise
+this: its page happens to send a request after it moves. If that stops, the Stage stays on
+its thread and nothing else changes. The ACP session carries nothing when a thread is only
+opened, and T3's server does not know which thread a page shows. A thread born in T3 becomes
+the open thread once the journal holds it. A crossing asked for from T3 is the Deck's own
+card, drawn on the T3 module as well. The open thread is one value per home, so two windows
+on one home move each other. Report 347 records the look-first and the walk.
+
+## M8PL · A phone can use the local workspace [P3, SD-133, A-118 draft]
+
+A loopback front attests admission on every request, including socket upgrades. The daemon retains the assertion's digest. A sandboxed private module gets the built code and styles in one document and sends a channel to its exact parent. This keeps the Stage's storage and API out of the module without requiring a second HTTPS origin.
+
+### M8PN · One phone on the Mac (P3, SD-133, A-118 draft)
+
+The running daemon owns foreground Serve and remembers one stable device ID in its private home. The front checks the exact authority and Serve’s device address against a recent status reply. A full 2.5-second reply window for the next poll bounds admission to five seconds from the previous sample’s start. Its proof stays in memory. On 2026-11-28 the gate ruled that an owner-created second forward into the front’s loopback port is outside this boundary. The owner is informed and may overrule it.
+
+## M8LR — Rows parted by a line, emblems on the two bars, a held finger reads a tip, no type under 11px [P2]
+
+SD-129, SD-125, SD-112. The owner saw before and after pictures (report 346) and kept two
+sets; each is its own commit so either can be dropped at his go, and the bundle is rebuilt
+after. The bars: Stage, Sheet and Library, and five modules on the Off-screen bar, are
+emblems from the kit's table with the word as the tip; a module he saw no emblem for keeps
+its name, T3 and the Conversation among them. The rows: a thread row's only edge is the
+line under it; Memory's list drops each card's box, and a card in context keeps its accent
+edge because that edge is its state. The same card elsewhere (the memory review, the trace,
+the Profiler) keeps its box: he saw only the list.
+A finger cannot hover, and a tip under a held finger pressed its control on the lift. Held
+half a second, a finger now raises the tip; the tip stays until the next touch and the
+lift's click is swallowed before the page hears it. A keyboard press is never swallowed, and
+a text field's hold is left to the system (select, paste). Not proven on a real phone.
+Type: the scale's three small steps are 11, 11.5 and 12px. Rows sized for 9px text were
+given closer spacing or a break, never smaller type: the phone header's Palace line, a
+module's title row, the Conversation's model line. The Memory Graph's node labels are
+drawing units that zoom and are outside the floor. nocturne-look step 3 forbids an invented
+emblem as written; its new wording waits for the owner's yes (report 353).
+
+M8PA (P2, P3; SD-098, A-103). The catalog poll already reaches every Stage. It lists the IDs of turns currently executing, including a Symphony's launch turn while its workers continue. The scheduler supplies the workflow name. A tap opens the existing Profiler over the Stage and leaves the conversation selected. The module still reads one thread's profile at a time.
+
+## M8RG · Country selection (P4)
+
+SD-100 and draft A-111. Show the reported maker, provider headquarters and datacenters in the Model Device. Check the current home policy again while preparing the broker request so changing a filter also binds a running conversation's next request.

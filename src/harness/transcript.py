@@ -281,7 +281,9 @@ class TranscriptJournal:
                 self._next_parent_ids[thread_id] = self._read_last_tail_id(thread_id)
             return self._next_parent_ids[thread_id]
 
-    def read_messages(self, thread_id: str) -> list[dict[str, Any]]:
+    def read_messages(
+        self, thread_id: str, *, exclude_unstarted: bool = False
+    ) -> list[dict[str, Any]]:
         """Read the immutable message snapshots for an extraction pass."""
 
         self._require_thread_id(thread_id)
@@ -292,21 +294,22 @@ class TranscriptJournal:
         except FileNotFoundError:
             return []
         messages: list[dict[str, Any]] = []
+        unstarted: set[str] = set()
         for raw in rows:
             try:
                 row = json.loads(raw)
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
-            if (
-                not isinstance(row, dict)
-                or row.get("thread_id") != thread_id
-                or (row.get("record_type") != "message")
-            ):
+            if not isinstance(row, dict) or row.get("thread_id") != thread_id:
+                continue
+            if exclude_unstarted and row.get("record_type") == "unstarted_run":
+                unstarted.add(row["run_id"])
+            if row.get("record_type") != "message":
                 continue
             message = row.get("message")
             if isinstance(message, dict):
                 messages.append(deepcopy(message))
-        return messages
+        return [m for m in messages if m.get("run_id") not in unstarted] if unstarted else messages
 
     def rewind(self, thread_id: str, parent_id: str | None) -> HydratedTranscript:
         """Move the durable branch cursor; every abandoned message remains in the journal."""

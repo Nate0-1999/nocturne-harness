@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -8,6 +9,7 @@ import {
 
 import {
   RACK_MANIFESTS,
+  PhoneStageContext,
   RackApiProvider,
   createHostPluginApi,
   rackSelectionsEqual,
@@ -35,6 +37,8 @@ import type { RackEnvelopeEvent, RackResizeEvent } from './rackEvents'
 import type { SpatialSelectionContext } from './spatialSelection'
 import type { AttunementTarget } from './attunement'
 import type { ConversationMode } from './stageLayout'
+import { connectPrivateImages, journalThumbnail } from './privateRackImage'
+import { connectPrivatePreferences, privatePreferences, storePrivatePreference, subscribePrivatePreferences } from './privateRackStorage'
 import { installedRackPlugins, rackPluginDocument } from './rackPlugins'
 import { failureMessage, RequestFailure } from './requestFailure'
 
@@ -61,6 +65,7 @@ type RemoteRequestPayload =
   | { type: 'query'; request: RackQueryRequest }
 
 interface ConnectMessage {
+  preferences?: ReturnType<typeof privatePreferences>
   type: typeof CONNECT_MESSAGE
   version: typeof BRIDGE_VERSION
   manifest: RackModuleManifest
@@ -91,7 +96,9 @@ export function RackPluginIframe({
   isRegressionFixture?: boolean
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const channelRef = useRef<MessageChannel | null>(null)
+  const phoneStage = useContext(PhoneStageContext)
+  const channelRef = useRef<MessagePort | null>(null)
+  const viewRef = useRef<MessagePort | null>(null)
   const spatialLayerId = spatialContext?.layer_id ?? null
   const spatialFrameId = spatialContext?.frame_id ?? null
   const spatialScope = spatialContext?.scope ?? null
@@ -107,7 +114,8 @@ export function RackPluginIframe({
     [attunement, instanceId, manifest, spatialFrameId, spatialLayerId, spatialScope],
   )
   const customPlugin = installedRackPlugins.find((plugin) => plugin.id === manifest.id)
-  const frameOrigin = customPlugin ? 'null' : rackFrameOrigin()
+  const privateRack = !customPlugin && globalThis.location.protocol === 'https:'
+  const frameOrigin = customPlugin || privateRack ? 'null' : rackFrameOrigin()
   const colorway = useMemo(() => {
     if (!theme.startsWith('pressed-')) return null
     try {
@@ -118,7 +126,8 @@ export function RackPluginIframe({
   }, [theme])
 
   useEffect(() => () => {
-    channelRef.current?.port1.close()
+    channelRef.current?.close()
+    viewRef.current?.close()
     channelRef.current = null
   }, [])
 
@@ -133,17 +142,43 @@ export function RackPluginIframe({
       unsubscribe = []
     }
 
-    const connect = () => {
+    const connect = (reply?: MessagePort) => {
       const target = frameRef.current?.contentWindow
       if (target === null || target === undefined) {
         return
       }
+      if (privateRack && !reply && !channelRef.current) return
       closeBridge()
       // INCIDENT M3CP: replacing a live channel stranded the prompt acknowledgement.
-      const connecting = channelRef.current === null
-      const channel = channelRef.current ?? new MessageChannel()
-      channelRef.current = channel
-      port = channel.port1
+      const channel = reply || channelRef.current ? null : new MessageChannel()
+      port = reply ?? channelRef.current ?? channel!.port1
+      channelRef.current = port
+      const view = viewRef.current
+      if (privateRack && view) view.onmessage = event => {
+        const message = event.data
+        if (message.type === 'thumbnail' && event.ports[0]) {
+          const reply = event.ports[0]
+          const snapshot = api.events.getSnapshot()
+          const allowed = manifest.id === 'conversation' &&
+            snapshot.selectedThreadId === message.threadId &&
+            snapshot.threads[message.threadId]?.messages.some(
+              item => item.role === 'user' && item.message_id === message.messageId && item.image,
+            )
+          if (allowed) {
+            void journalThumbnail(message.threadId, message.messageId)
+              .then(url => reply.postMessage(url), () => reply.postMessage(null))
+              .finally(() => reply.close())
+          } else {
+            reply.postMessage(null)
+            reply.close()
+          }
+          return
+        }
+        if (message.type === 'preference') {
+          storePrivatePreference(message.change)
+          return
+        }
+      }
       port.onmessage = (event: MessageEvent<RemoteMessage>) => {
         const message = event.data
         if (message.type === 'dispatch') {
@@ -178,12 +213,13 @@ export function RackPluginIframe({
       // every frame; a frame now gets the latest snapshot at once when idle, else within 100 ms.
       let lastSnapshotAt = -Infinity
       let snapshotTimer: ReturnType<typeof setTimeout> | undefined
+      const withFrameLayout = (snapshot: RackSnapshot) => phoneStage ? { ...snapshot, phoneStage } : snapshot
       const pushSnapshot = () => {
         snapshotTimer = undefined
         lastSnapshotAt = performance.now()
         send({
           type: 'snapshot',
-          snapshot: rackSnapshotForIframe(api.events.getSnapshot()),
+          snapshot: withFrameLayout(rackSnapshotForIframe(api.events.getSnapshot())),
         })
       }
       unsubscribe = [
@@ -202,16 +238,23 @@ export function RackPluginIframe({
       ]
 
       const message: ConnectMessage = {
+        ...(privateRack && reply ? { preferences: privatePreferences() } : {}),
         type: CONNECT_MESSAGE,
         version: BRIDGE_VERSION,
         manifest,
-        snapshot: rackSnapshotForIframe(api.events.getSnapshot()),
+        snapshot: withFrameLayout(rackSnapshotForIframe(api.events.getSnapshot())),
         selection: api.selection.getSnapshot(),
         regression_fixture: isRegressionFixture ? 'M2C REGRESSION' : null,
         theme,
         colorway,
       }
-      if (connecting) {
+      if (privateRack && view) {
+        unsubscribe.push(subscribePrivatePreferences(change => view.postMessage({ type: 'preference', change })))
+      }
+      if (reply) {
+        // Reply to the document that announced itself, even if the iframe has since navigated.
+        reply.postMessage(message)
+      } else if (channel) {
         target.postMessage(message, frameOrigin === 'null' ? '*' : frameOrigin, [channel.port2])
       } else {
         send({ type: 'snapshot', snapshot: message.snapshot })
@@ -246,9 +289,12 @@ export function RackPluginIframe({
         event.data.type === READY_MESSAGE &&
         event.data.module_id === manifest.id
       ) {
-        channelRef.current?.port1.close()
+        if (privateRack && (!event.ports[0] || !event.ports[1])) return
+        viewRef.current?.close()
+        viewRef.current = privateRack ? event.ports[1] : null
+        channelRef.current?.close()
         channelRef.current = null
-        connect()
+        connect(privateRack ? event.ports[0] : undefined)
       }
     }
 
@@ -259,7 +305,7 @@ export function RackPluginIframe({
       globalThis.removeEventListener('message', onWindowMessage)
       closeBridge()
     }
-  }, [api, colorway, frameOrigin, isRegressionFixture, manifest, theme])
+  }, [api, colorway, frameOrigin, isRegressionFixture, manifest, phoneStage, privateRack, theme])
 
   return (
     <iframe
@@ -268,7 +314,7 @@ export function RackPluginIframe({
       data-testid={`rack-plugin-frame-${manifest.id}`}
       title={manifest.name}
       allow={!customPlugin && manifest.id === 'conversation' ? 'microphone; autoplay' : undefined}
-      sandbox={customPlugin ? 'allow-scripts' : 'allow-scripts allow-same-origin'}
+      sandbox={customPlugin || privateRack ? 'allow-scripts' : 'allow-scripts allow-same-origin'}
       src={customPlugin ? undefined : rackFrameUrl(manifest.id, theme, conversationMode, sheetMode)}
       srcDoc={customPlugin ? rackPluginDocument(customPlugin) : undefined}
     />
@@ -283,8 +329,8 @@ function rackFrameUrl(
 ): string {
   const url = new URL(globalThis.location.href)
   const fixture = url.searchParams.get('fixture')
-  url.hostname = 'rack.localhost'
-  url.pathname = '/'
+  if (url.protocol !== 'https:') url.hostname = 'rack.localhost'
+  url.pathname = url.protocol === 'https:' ? '/private-rack.html' : '/'
   url.search = ''
   url.searchParams.set('rack_module', moduleId)
   url.searchParams.set('module_version', RACK_MANIFESTS[moduleId].version)
@@ -324,13 +370,8 @@ export function RackRemoteProvider({
   useEffect(() => {
     let activePort: MessagePort | null = null
 
-    const onConnect = (event: MessageEvent<ConnectMessage>) => {
-      const message = event.data
-      const transferredPort = event.ports[0]
-      // WALL credentials / ADR018: accept capability only from this frame's local host.
+    const accept = (message: ConnectMessage, transferredPort: MessagePort) => {
       if (
-        event.source !== globalThis.parent ||
-        event.origin !== hostOrigin ||
         message.type !== CONNECT_MESSAGE ||
         message.manifest?.id !== moduleId ||
         transferredPort === undefined
@@ -339,19 +380,35 @@ export function RackRemoteProvider({
       }
       activePort?.close()
       activePort = transferredPort
+      if (message.preferences && viewChannel) connectPrivatePreferences(message.preferences, viewChannel.port1)
+      if (viewChannel && moduleId === 'conversation') connectPrivateImages(viewChannel.port1)
       document.documentElement.dataset.theme = message.theme
       applyColorwayTokens(document.documentElement, message.colorway)
       setApi(createRemoteApi(message, transferredPort))
       setIsRegressionFixture(message.regression_fixture === 'M2C REGRESSION')
     }
 
-    globalThis.addEventListener('message', onConnect)
+    const onConnect = (event: MessageEvent<ConnectMessage>) => {
+      if (event.source === globalThis.parent && event.origin === hostOrigin) {
+        accept(event.data, event.ports[0])
+      }
+    }
+    const privateChannel = globalThis.location.protocol === 'https:' ? new MessageChannel() : null
+    const viewChannel = privateChannel ? new MessageChannel() : null
+    if (privateChannel) {
+      privateChannel.port1.onmessage = event => accept(event.data, privateChannel.port1)
+    } else {
+      globalThis.addEventListener('message', onConnect)
+    }
     globalThis.parent.postMessage(
       { type: READY_MESSAGE, version: BRIDGE_VERSION, module_id: moduleId },
       hostOrigin,
+      privateChannel && viewChannel ? [privateChannel.port2, viewChannel.port2] : [],
     )
     return () => {
       globalThis.removeEventListener('message', onConnect)
+      viewChannel?.port1.close()
+      privateChannel?.port1.close()
       activePort?.close()
     }
   }, [hostOrigin, moduleId])
@@ -372,11 +429,18 @@ export function RackRemoteProvider({
 }
 
 function remoteHostOrigin(): string {
-  const origin = new URL(globalThis.location.href).searchParams.get('rack_host')
+  const url = new URL(globalThis.location.href)
+  const origin = url.searchParams.get('rack_host')
+  if (url.protocol === 'https:') {
+    if (url.pathname === '/private-rack.html' && origin === url.origin) return origin
+    // WALL credentials / ADR018: only this private document's own HTTPS host may connect.
+    throw new Error('rack frame did not receive its private host origin')
+  }
   // WALL credentials / ADR018: never connect a local module to an external host.
   if (
     origin === null ||
-    !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin)
+    !/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(origin) ||
+    new URL(origin).port !== url.port
   ) {
     throw new Error('rack frame did not receive a valid local host origin')
   }
@@ -390,6 +454,9 @@ function createRemoteApi(
   let snapshot = connection.snapshot
   let selection = connection.selection
   let nextRequest = 0
+  // A page that has just reloaded listens on the channel of the page before it. Its request ids carry
+  // a mark of their own, so a late answer to that earlier page finds nobody waiting for it here.
+  const page = Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) => part.toString(36)).join('')
   const stateListeners = new Set<() => void>()
   const envelopeListeners = new Set<(event: RackEnvelopeEvent) => void>()
   const resizeListeners = new Set<(event: RackResizeEvent) => void>()
@@ -402,7 +469,7 @@ function createRemoteApi(
   const request = <Result,>(
     message: RemoteRequestPayload,
   ): Promise<Result> => {
-    const requestId = `${connection.manifest.id}:${++nextRequest}`
+    const requestId = `${connection.manifest.id}:${page}:${++nextRequest}`
     return new Promise<Result>((resolve, reject) => {
       pending.set(requestId, {
         resolve: (value) => resolve(value as Result),

@@ -118,7 +118,10 @@ def test_module_frames_load_under_their_content_policy(served):
     """ADR-018: a module's frame on its own local name loads its files and may call nobody."""
     frame = served.get("/?rack_module=conversation&theme=nocturne", headers=FRAME)
     assert (frame.status_code, frame.text) == (200, "stage")
-    assert frame.headers["content-security-policy"] == _RACK_FRAME_CSP
+    policy = frame.headers["content-security-policy"]
+    ancestors = f"frame-ancestors http://localhost:{PORT} http://127.0.0.1:{PORT}"
+    assert policy == f"{_RACK_FRAME_CSP}; {ancestors}"
+    assert policy.count("frame-ancestors") == 1
     assert "connect-src 'none'" in _RACK_FRAME_CSP
     inside = {"host": FRAME["host"], "sec-fetch-site": "same-origin"}
     assert served.get("/assets/module.js", headers=inside).text == "module"
