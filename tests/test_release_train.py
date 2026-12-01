@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -33,6 +34,7 @@ def test_build_cannot_reach_a_publisher():
         "Publish Harness",
     ]
     assert "sha256sum -c SHA256SUMS" in steps[2]["run"]
+    assert all(step["with"]["skip-existing"] is True for step in steps[3:])
     assert jobs["verify"]["needs"] == "publish" and jobs["record"]["needs"] == "verify"
     assert jobs["verify"]["steps"][0] == jobs["record"]["steps"][0] == steps[1]
     assert "build_train.sh" not in str(steps)
@@ -61,7 +63,12 @@ def test_build_cannot_reach_a_publisher():
         ("later release", "Version 1.2.3 must be newer than v1.3.0"),
         ("new tag", "memory tag v1.2.3 already exists"),
         ("unfinished pair", "Latest releases differ: v1.2.0 and v1.1.0"),
-        ("occupied", "Index returned 200 for memory 1.2.3"),
+        ("build occupied memory", "Index returned 200 for memory 1.2.3"),
+        ("build occupied harness", "Index returned 200 for harness 1.2.3"),
+        ("partial upload", ""),
+        ("foreign file", "memory: an existing file differs from this candidate"),
+        ("wrong digest", "memory: an existing file differs from this candidate"),
+        ("yanked file", "memory: an existing file differs from this candidate"),
         ("bad version", "Invalid cut version"),
         ("bad harness", "Invalid Harness commit"),
         ("bad memory", "Invalid Memory commit"),
@@ -70,8 +77,48 @@ def test_build_cannot_reach_a_publisher():
 def test_only_the_walked_archive_reaches_upload(tmp_path, case, refusal):
     """A-122 and A-124 bind the reviewed bytes and audited source to the second start."""
     repo = "Nate0-1999/nocturne-harness"
+    baseline = "v1.2.0 " + " ".join(["c" * 40] * 2)
+    memory_urls = []
+    sums = []
     with ZipFile(tmp_path / "walked.zip", "w") as archive:
-        archive.writestr("notes.md", "walked candidate")
+        archive.writestr("notes.md", f"Previous paired release: {baseline}\n")
+        for folder, product in (("spine", "memory"), ("harness", "harness")):
+            for suffix in ("whl", "tar.gz"):
+                name = f"nocturne_{product}-1.2.3.{suffix}"
+                data = name.encode()
+                checksum = hashlib.sha256(data).hexdigest()
+                path = f"{folder}/dist/{name}"
+                archive.writestr(path, data)
+                sums.append(f"{checksum}  {path}\n")
+                if product == "memory":
+                    memory_urls.append(
+                        {"filename": name, "digests": {"sha256": checksum}, "yanked": False}
+                    )
+        archive.writestr("SHA256SUMS", "".join(sums))
+    index_cases = {"partial upload", "foreign file", "wrong digest", "yanked file"}
+    if case in index_cases or case.startswith("build occupied"):
+        if case == "foreign file":
+            memory_urls[0]["filename"] = "unexpected.whl"
+        elif case == "wrong digest":
+            memory_urls[0]["digests"]["sha256"] = "0" * 64
+        elif case == "yanked file":
+            memory_urls[0]["yanked"] = True
+        product = "harness" if case == "build occupied harness" else "memory"
+        (tmp_path / f"nocturne-{product}.json").write_text(json.dumps({"urls": memory_urls}))
+    (tmp_path / "sitecustomize.py").write_text("""
+import urllib.request
+from pathlib import Path
+from urllib.error import HTTPError
+def index(url, **kwargs):
+    assert url in [f'https://pypi.org/pypi/nocturne-{p}/1.2.3/json' for p in ('memory', 'harness')]
+    product = url.split('/')[-3]
+    Path(product + '.requested').touch()
+    path = Path(product + '.json')
+    if path.exists():
+        return path.open('rb')
+    raise HTTPError(url, 404, 'fixture', {}, None)
+urllib.request.urlopen = index
+""")
     digest = hashlib.sha256((tmp_path / "walked.zip").read_bytes()).hexdigest()
     artifact = {
         "name": "other" if case == "other cut" else "candidate",
@@ -103,7 +150,9 @@ def test_only_the_walked_archive_reaches_upload(tmp_path, case, refusal):
     # Only the indicated fixture changes before the publish start.
     reads = r"""
     curl() {
-      if [[ $CASE == occupied && ${!#} == */nocturne-memory/* ]]; then echo 200; else echo 404; fi
+      local project=${!#}
+      project=${project%/1.2.3/json}
+      if [[ -f ${project##*/}.json ]]; then echo 200; else echo 404; fi
     }
     git() {
       [[ $1 == ls-remote ]] || return 90
@@ -131,11 +180,13 @@ def test_only_the_walked_archive_reaches_upload(tmp_path, case, refusal):
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
     scripts = []
     for step in jobs["publish"]["steps"]:
-        if step.get("name") == "Verify the original files":
+        if "uses" in step:
             break
         scripts.append(step["run"])
     env = dict(
-        PATH=os.environ["PATH"],
+        PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
+        PYTHONPATH=str(tmp_path),
+        BASELINE=baseline,
         GITHUB_REPOSITORY=repo,
         CANDIDATE_ID="19x" if case == "malformed id" else "19",
         COMPARISON=json.dumps({"status": case if case in {"behind", "diverged"} else "ahead"}),
@@ -164,13 +215,22 @@ def test_only_the_walked_archive_reaches_upload(tmp_path, case, refusal):
             text=True,
         )
 
-    stale = case in {"later release", "new tag", "unfinished pair", "occupied"}
+    build_env = dict(env, GITHUB_JOB="build", CANDIDATE_ID="")
+    if case.startswith("build occupied"):
+        result = execute(jobs["build"]["steps"][0]["run"], build_env)
+        assert result.returncode != 0 and refusal in result.stderr.splitlines()
+        return
+    stale = case in {"later release", "new tag", "unfinished pair"}
     if stale:
-        initial = execute(jobs["build"]["steps"][0]["run"], dict(env, CASE="walked"))
+        initial = execute(jobs["build"]["steps"][0]["run"], dict(build_env, CASE="walked"))
         assert initial.returncode == 0, initial.stderr
     result = execute("\n".join(scripts), env)
-    assert (result.returncode == 0) == (case == "walked")
-    assert (tmp_path / "notes.md").exists() == (case == "walked")
+    assert (result.returncode == 0) == (not refusal), result.stderr
+    assert (tmp_path / "notes.md").exists() == (case == "walked" or case in index_cases)
+    if case in index_cases:
+        assert (tmp_path / "nocturne-memory.requested").exists()
+    if case == "partial upload":
+        assert (tmp_path / "nocturne-harness.requested").exists()
     if refusal:
         assert refusal in result.stderr.splitlines(), result.stderr
     if stale:

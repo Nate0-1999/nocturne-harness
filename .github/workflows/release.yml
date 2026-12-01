@@ -68,8 +68,10 @@ jobs:
                 jq -e --arg sha "$sha" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' > /dev/null ||
                 refuse "$product $workflow has no successful main check for $sha"
             done
-            status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/nocturne-$product/$VERSION/json")
-            [[ "$status" == 404 ]] || refuse "Index returned $status for $product $VERSION"
+            if [[ "$GITHUB_JOB" == build ]]; then
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/nocturne-$product/$VERSION/json")
+              [[ "$status" == 404 ]] || refuse "Index returned $status for $product $VERSION"
+            fi
             if git ls-remote --exit-code "https://github.com/$repo" "refs/tags/v$VERSION"; then
               refuse "$product tag v$VERSION already exists"
             else
