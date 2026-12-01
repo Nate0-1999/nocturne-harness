@@ -446,6 +446,13 @@
     var(--seam-ff82f9842fa7);
 }
 
+.rack-module__heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
 .rack-module__drag {
   display: flex;
   align-items: center;
@@ -486,6 +493,15 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rack-remote--memory .memory-panel__header h2 {
+  display: none;
+}
+
+.rack-remote--memory:not([data-drawer-open]) .memory-panel__header,
+.rack-remote--threads:not([data-drawer-open]) .thread-rail__header {
+  display: none;
 }
 
 .rack-module__drag > .rack-module__attunement {
@@ -880,8 +896,8 @@ button.rack-module__resize-handle--nw {
   gap: .45rem;
   margin-left: .75rem;
   padding: .35rem .7rem;
-  border: 1px solid var(--line-strong);
-  background: transparent;
+  box-sizing: border-box;
+  box-shadow: inset 0 -1px var(--line-strong);
   color: var(--ink);
   font-family: var(--data-font);
   font-size: var(--text-sm);
@@ -1137,6 +1153,13 @@ button.rack-module__resize-handle--nw {
   grid-template-columns: 1fr;
   margin: 0;
 }
+
+.kit-segmented.model-configs__choices { display: grid; }
+.model-configs__choices .model-config { grid-template-columns: minmax(0, 1fr); }
+.model-configs__choices .model-config > span { grid-column: 1; }
+.model-configs__choices .model-config[aria-pressed="true"] { box-shadow: inset 2px 0 var(--accent); padding-inline-start: var(--space-2); }
+.model-config.kit-switch { display: grid; }
+.model-config.kit-switch > .kit-switch__track { grid-column: 1; grid-row: 1 / span 4; }
 
 .model-configs > .model-row--head {
   grid-template-columns: 1fr auto;
@@ -4129,11 +4152,15 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
   cursor: pointer;
 }
 .rack-remote[data-phone-stage] .symphony-deck { padding: .5rem; }
+.rack-remote[data-phone-stage] .symphony-deck__header { gap: var(--space-2); }
+.rack-remote[data-phone-stage] .symphony-deck__header > div { flex-basis: 7rem; }
+.rack-remote[data-phone-stage] .deck-proposal textarea { height: 3rem; min-height: var(--control-height); }
 .rack-remote[data-phone-stage]:has(> .chat-setup) { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .rack-remote[data-phone-stage] .deck-proposal-queue { max-height: none; margin-top: .4rem; padding: 0; }
 .rack-remote[data-phone-stage] .deck-proposal { padding: .55rem; }
 .rack-remote[data-phone-stage] .deck-proposal > :is(header, footer) { gap: .35rem; }
 .rack-remote[data-phone-stage] .deck-proposal > footer {
+  margin-top: .35rem;
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;

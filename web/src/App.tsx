@@ -170,7 +170,7 @@ import {
   type AttunementTarget,
   type StickyAttunementPick,
 } from './attunement'
-import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, Select, TextField, Toggle } from './kit'
+import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, EmptyLine, Segmented, Select, Switch, TextField } from './kit'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 /** SD-129: the modules the Off-screen bar draws as their emblem; any other keeps its name (T3). */
@@ -975,17 +975,14 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           </section>
           <section>
             <h2>Conversation backup</h2>
-            <label className="transcript-backup-control">
-              <Toggle
+              <Switch className="transcript-backup-control"
                 data-testid="transcript-backup-toggle"
                 data-tooltip="Transcript backup"
                 data-tooltip-detail="Copy conversation transcripts to your Palace as well as this machine."
                 checked={transcriptBackup?.enabled ?? false}
                 disabled={transcriptBackup === null || transcriptBackupBusy}
-                onChange={(event) => void changeTranscriptBackup(event.currentTarget.checked)}
-              />
-              <span>Back up conversation transcripts to cloud?</span>
-            </label>
+                onChange={enabled => void changeTranscriptBackup(enabled)}
+              >Back up conversation transcripts to cloud?</Switch>
             <p data-testid="transcript-backup-status">
               {transcriptBackup === null
                 ? 'Checking Palace backup…'
@@ -1192,7 +1189,6 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             <strong>Stage library</strong>
             <Button action="close" iconOnly variant="bare" type="button" aria-label="Close stage library" onClick={() => setLibraryOpen(false)} />
           </header>
-          <RackPluginUpload onInstalled={(id) => setLayout((current) => restoreStageModule(current, id))} />
           <ul>
             {STAGE_MODULE_IDS.map((moduleId) => {
               const present = layer.modules.some((module) => module.module_id === moduleId)
@@ -1221,6 +1217,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
               )
             })}
           </ul>
+          <RackPluginUpload onInstalled={(id) => setLayout((current) => restoreStageModule(current, id))} />
           {layer.removed_modules.length > 0 && (
             <>
               <h2>Removed instruments</h2>
@@ -1603,6 +1600,7 @@ function RackModuleFrame({
     >
       {usesTemplate && (
         <div className="rack-module__chrome">
+          <div role="heading" aria-level={2} aria-label={manifest.name} className="rack-module__heading">
           <div
             className="rack-module__drag"
             role={sheetMode ? undefined : 'button'}
@@ -1617,13 +1615,15 @@ function RackModuleFrame({
             <strong>{manifest.name}</strong>
             {manifest.id !== 't3' && <span
               className="rack-module__attunement"
+              hidden={scope === 'ATTUNED' && attunement?.source_instance_id === instanceId && attunement.name === manifest.name}
               data-testid={`attunement-${instanceId}`}
             >
               {attunementBadge(scope, attunement)}
             </span>}
           </div>
+          </div>
           {manifest.id === 'conversation' && conversationMode !== undefined && (
-            <div className="conversation-mode" role="group" aria-label="Conversation mode">
+            <Segmented className="conversation-mode" aria-label="Conversation mode">
               {(['focused', 'stack'] as const).map((mode) => (
                 <Button variant="bare"
                   key={mode}
@@ -1635,7 +1635,7 @@ function RackModuleFrame({
                   {mode === 'focused' ? 'Focused' : 'Deck'}
                 </Button>
               ))}
-            </div>
+            </Segmented>
           )}
           {/* T3's screen reads nothing from the rack, so it has no scope to show or set. */}
           {manifest.id !== 't3' && <RackSettingsControl
@@ -1811,7 +1811,7 @@ function RackSettingsControl({
                 />
               </header>
               <p>Choose what this module {spatial ? 'watches' : 'follows'}.</p>
-              <div className="rack-module__scope" aria-label={`${manifest.name} view`}>
+              <Segmented className="rack-module__scope" aria-label={`${manifest.name} view`}>
                 {(['GLOBAL', 'ATTUNED'] as const).map((value) => (
                   <Button
                     key={value}
@@ -1822,7 +1822,7 @@ function RackSettingsControl({
                     {value === 'GLOBAL' ? 'Everything' : spatial ? 'Nearest frame' : 'Nearest source'}
                   </Button>
                 ))}
-              </div>
+              </Segmented>
               {attunementControl}
             </>
           ) : (
@@ -1875,6 +1875,8 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       data-phone-stage={phoneStage || undefined}
       data-drawer-open={drawerOpen || undefined}
     >
+      {window.parent === window && RACK_MANIFESTS[moduleId].slot === 'panel' &&
+        <h2 className="rack-standalone-title">{RACK_MANIFESTS[moduleId].name}</h2>}
       {moduleId === 'header' ? (
         <HeaderModule />
       ) : moduleId === 'spend_strip' ? (
@@ -2167,9 +2169,8 @@ function ThreadsModule() {
   }
 
   return (
-    <aside className="thread-rail" aria-labelledby="thread-rail-title">
+    <aside className="thread-rail" aria-label="Threads">
       <div className="thread-rail__header">
-        <h2 id="thread-rail-title">Threads</h2>
         <Button action="close" iconOnly variant="bare"
           className="rail-close"
           type="button"
@@ -3139,8 +3140,8 @@ function ThreadEndModule({ inline = false }: { inline?: boolean }) {
   return (
     <div className="thread-end-module">
       {cards.length === 0 ? (inline ? null : (
-        <section className="thread-end-card thread-end-card--empty">
-          <p title="Duplicate lessons are folded out; only durable candidates need review.">Archive a thread to review the memories it suggests.</p>
+        <section aria-label="Thread memory review" className="thread-end-card thread-end-card--empty">
+          <EmptyLine title="Duplicate lessons are folded out; only durable candidates need review.">No suggestions from archived threads.</EmptyLine>
         </section>
       )) : (
         <ThreadEndCard
@@ -3654,9 +3655,7 @@ function PalaceQueueModule() {
         </label>
         <p className="seed-status" aria-live="polite">{statusText}</p>
         {batches.length === 0 ? (
-          <div className="palace-queue-empty">
-            <p>Upload a document to review its suggested memories.</p>
-          </div>
+          <EmptyLine>Upload a document to review its suggested memories.</EmptyLine>
         ) : (
           <div className="seed-batch-list">
             {batches.map(([batchUid, batchCards]) => (

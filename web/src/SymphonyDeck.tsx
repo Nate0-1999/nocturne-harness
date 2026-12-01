@@ -16,7 +16,7 @@ import './assets/symphonyDeck.css'
 import { WorkerContext } from './WorkerContext'
 import { OutLoud } from './OutLoud'
 import { ReplyReader } from './ReplyReader'
-import { Button, ConfirmButton, Select, TextArea, TextField, Toggle } from './kit'
+import { Button, ConfirmButton, EmptyLine, Select, TextArea, TextField, Toggle } from './kit'
 import { ExactValue, LocalTime, Money } from './ExactValue'
 import { useSeenProposals } from './deckSeen'
 import { attemptOutcome, deckCount, deckEvidence, record, type PendingLessons } from './deckCards'
@@ -385,14 +385,13 @@ export function SymphonyDeck() {
 
   return (
     <section className="symphony-deck" data-testid="symphony-deck">
-      <header className="symphony-deck__header">
+      <header className="symphony-deck__header" title="The longest-waiting reply stays first. Browse freely; steer the conductor here. Workers are never directly addressable.">
         <div><p>Conductor channel</p><h1>The Deck</h1></div>
         <span>{deckCount(stacks, waitingCards, lessonIds, pendingLessons)}</span>
       </header>
-      <p className="symphony-deck__rule" title="The longest-waiting reply stays first. Browse freely; steer the conductor here. Workers are never directly addressable.">Reply to steer the conductor.</p>
       <BoundaryCards onFailure={setStatus} />
       {visibleCards.length === 0 ? (
-        totalCards === 0 && <p className="symphony-deck__empty" data-testid="deck-empty">Run a Symphony to receive replies for review.</p>
+        totalCards === 0 && <EmptyLine data-testid="deck-empty">Run a Symphony to receive replies for review.</EmptyLine>
       ) : (
         <div className="deck-proposal-queue" data-testid="deck-proposal-queue">
           {visibleCards.map((card, index) => (
@@ -420,7 +419,7 @@ export function SymphonyDeck() {
       )}
       <p className="deck-status" role="status">{status}</p>
       {snapshot.selectedThreadId === null ? (
-        <p className="symphony-deck__empty">Select a conversation to see its Symphony lineages.</p>
+        <EmptyLine>Select a conversation to see its Symphony lineages.</EmptyLine>
       ) : stacks.length > 0 && (
         <div className="symphony-deck__stacks" aria-label="Symphony steering">
           {stacks.map((stack) => <DeckStackCard key={stack.symphony_id} stack={stack} />)}

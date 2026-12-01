@@ -51,16 +51,16 @@ try {
   await page.locator('[data-testid="rack-plugin-frame-farm"]').scrollIntoViewIfNeeded()
   await shot('FL-130.png')
   // FL-132: Time order selects the longest-waiting agent in both modules.
-  await roots.getByRole('button', { name: 'Time order' }).click()
+  await roots.getByRole('switch', { name: 'Time order' }).click()
   await page.waitForTimeout(4000)
   log.time_order = {
-    roots_pressed: await roots.getByRole('button', { name: 'Time order' }).getAttribute('aria-pressed'),
-    farm_pressed: await farm.getByRole('button', { name: 'Time order' }).getAttribute('aria-pressed'),
+    roots_pressed: await roots.getByRole('switch', { name: 'Time order' }).getAttribute('aria-checked'),
+    farm_pressed: await farm.getByRole('switch', { name: 'Time order' }).getAttribute('aria-checked'),
     roots_selected_row: await roots.locator('.work-viz__data tbody tr[data-selected] button').innerText().catch(() => 'none'),
   }
   await page.locator('[data-testid="rack-plugin-frame-roots"]').scrollIntoViewIfNeeded()
   await shot('FL-132.png')
-  await roots.getByRole('button', { name: 'Time order' }).click()
+  await roots.getByRole('switch', { name: 'Time order' }).click()
   // FL-134: scrub to the first recorded state, then back to Live.
   await page.locator('[data-testid="rack-plugin-frame-roots"]').scrollIntoViewIfNeeded()
   const history = roots.getByLabel('Visualization history')
@@ -74,7 +74,7 @@ try {
   }
   await shot('FL-134.png')
   await page.locator('[data-testid="rack-plugin-frame-roots"]').scrollIntoViewIfNeeded()
-  await roots.getByRole('button', { name: 'Live', exact: true }).click()
+  await roots.getByRole('switch', { name: 'Live', exact: true }).click()
   const settled = Date.now()
   await roots.locator('.work-viz__readout strong').filter({ hasNotText: /^0 roots$/ }).waitFor({ timeout: 30_000 }).catch(() => {})
   log.history.live_settled_ms = Date.now() - settled

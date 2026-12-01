@@ -170,7 +170,6 @@ export function PalaceNebula() {
     <header className="palace-nebula__header">
       <div className="palace-nebula__title">
         <small>Palace current · {contextName}</small>
-        <h1>Living Memory</h1>
       </div>
       <div className="palace-nebula__controls">
         <label>Axis<Select aria-label="Nebula axis" data-tooltip-detail="What connects the memories: families, colours and links re-form at once." value={axis} onChange={(event) => setAxis(event.target.value as NebulaAxis)}>

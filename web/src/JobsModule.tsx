@@ -63,7 +63,7 @@ export function JobsModule() {
   const selectedJob = snapshot?.jobs.find(job => job.job_id === selected)
   const runs = snapshot?.runs.filter(run => run.job_id === selected).sort((a, b) => b.started_at.localeCompare(a.started_at)) ?? []
   return <section className="jobs-instrument" aria-label="Jobs monitor">
-    <header><h1>Jobs</h1>
+    <header>
       <Button action="import" type="button" data-tooltip-detail="Load a saved workflow from a JSON file." disabled={busy} onClick={() => file.current?.click()}>Import recipe</Button>
       <input hidden ref={file} type="file" accept=".json,application/json" onChange={async event => {
         const selectedFile = event.target.files?.[0]
@@ -99,7 +99,7 @@ export function JobsModule() {
           <td data-label="Workflow"><Button type="button" data-tooltip-detail="Show this job's prompt, settings and run history." onClick={() => setSelected(job.job_id)}>{job.definition.name}</Button><small>{job.definition.cron ? `${job.definition.cron} UTC` : job.definition.trigger ? `On ${job.definition.trigger} change` : 'On demand'}{!job.enabled ? ' · paused' : ''}{job.definition.bundle ? <> · <ExactValue raw={job.definition.bundle.digest}>Bundle</ExactValue></> : ''}</small></td>
           <td data-label="Next run">{time(job.next_run_at)}</td><td data-label="Last run">{time(last?.started_at ?? null)}</td>
           <td data-label="State" data-state={last?.state}>{last?.state ?? 'Ready'}</td><td data-label="Spend">{spend(history)}</td><td data-label="Exit verdict">{last?.verdict ?? '—'}</td>
-          <td data-label="Run"><Button action="run" iconOnly variant="primary" type="button" data-tooltip-detail="Start this job once, outside its schedule." disabled={busy || !!active} onClick={() => void act({ type: 'jobs.run', job_id: job.job_id })}>Run now</Button></td>
+          <td data-label="Run"><Button action="run" iconOnly type="button" data-tooltip-detail="Start this job once, outside its schedule." disabled={busy || !!active} onClick={() => void act({ type: 'jobs.run', job_id: job.job_id })}>Run now</Button></td>
         </tr>
       })}</tbody>
     </table></div>}

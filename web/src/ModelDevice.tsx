@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { JsonValue } from './protocol'
 import type { CountryFilters, CountryRule, ListedModel } from './modelBrowser'
 import { RACK_MANIFESTS, useRackPlugin, useRackSnapshot } from './rack'
-import { Button, Select, TextField } from './kit'
+import { Button, Segmented, Select, Switch, TextField } from './kit'
 import { formatHumanCount } from './humanNumbers'
 import { failureMessage, serverMessage } from './requestFailure'
 import { attachModelPinHold } from './modelPinHold'
@@ -56,7 +56,9 @@ function CountryControls({ filters, options, models, save }: {
             </Select>
             {rule.countries.map(code => <Button key={code} action="remove" type="button" aria-label={'Remove ' + regions.of(code) + ' from ' + label} onClick={() => update(key, { countries: rule.countries.filter(c => c !== code) })}>{regions.of(code)}</Button>)}
           </div>
-          <label><input type="checkbox" checked={rule.keep_unknown} onChange={e => { void update(key, { keep_unknown: e.target.checked }) }} /> Keep unknown {key === 'maker' ? 'maker' : 'provider'} countries</label>
+          <Switch checked={rule.keep_unknown} onChange={keep_unknown => { void update(key, { keep_unknown }) }}>
+            Keep unknown {key === 'maker' ? 'maker' : 'provider'} countries
+          </Switch>
         </div>
       })}
     </fieldset>
@@ -564,6 +566,7 @@ export function ModelDevice() {
         <StrategyRail className="model-configs" aria-label="Strategies">
           {subscription && <summary title="Show broker strategies">Broker strategies</summary>}
           <div className="model-row--head" aria-hidden="true"><span>Strategy</span><span>Picks now</span></div>
+          <Segmented className="model-configs__choices" aria-label="Model strategy">
           {browser.configurations.map((configuration) => {
             const entry = browser.models.find((item) => item.model === configuration.model)
             return (
@@ -589,19 +592,18 @@ export function ModelDevice() {
               </Button>
             )
           })}
+          </Segmented>
           {browser.local !== undefined && (
-            <Button
-              variant="bare"
-              type="button"
+            <Switch
               className="model-config"
-              aria-pressed={!subscription && browser.local.when_offline}
+              checked={browser.local.when_offline}
               data-testid="model-config-local_when_offline"
               data-tooltip="Local when offline"
               data-tooltip-detail="Switch on or off. Only while OpenRouter cannot be reached; a reachable refusal never switches."
-              onClick={() => {
+              onChange={when_offline => {
                 const local = { url: browser.local?.url ?? null,
                   model: resolved?.startsWith('local:') ? resolved : browser.local?.model ?? null,
-                  when_offline: !browser.local?.when_offline }
+                  when_offline }
                 setBrowser((current) => current === null ? current : { ...current, local })
                 void events.dispatch({ type: 'models.local', ...local }).then(() => loadBrowser()).catch((error) => {
                   setBrowserError(failureMessage(error, 'The configuration was not deleted. Try again.')); void loadBrowser()
@@ -612,7 +614,7 @@ export function ModelDevice() {
               <span className="model-config__meaning">{strategyMeaning('local_when_offline')}</span>
               <span className="model-config__model">{localPick?.name ?? 'No local model running'}</span>
               <span className="model-config__price">{localPick === undefined ? '—' : formatPrice(localPick)}</span>
-            </Button>
+            </Switch>
           )}
         </StrategyRail>
       )}

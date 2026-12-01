@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { useRackSnapshot } from './rack'
 import './assets/out-loud.css'
-import { Button } from './kit'
+import { ActionIcon, Button, Switch } from './kit'
 import { ReadingSpeed } from './ReplyReader'
 import { reader, storedRate } from './speechReader'
 
@@ -213,16 +213,16 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
 
   return (
     <div className="out-loud" data-testid="out-loud">
-      <Button action="listen" iconOnly type="button" aria-label="Out Loud"
+      <Switch aria-label="Out Loud"
         data-tooltip={enabled ? 'Switch to typing' : 'Speak and hear replies'}
         data-tooltip-detail={enabled ? 'Stop listening and type prompts again.' : 'Talk to Nocturne and hear its replies aloud.'}
-        aria-pressed={enabled} disabled={!supported || preferenceKey === null}
-        onClick={() => {
-          if (enabled) {
+        checked={enabled} disabled={!supported || preferenceKey === null}
+        onChange={next => {
+          if (!next) {
             stop(); setPhase('idle'); setStatus('')
           }
-          setEnabled(!enabled)
-        }}>Out Loud</Button>
+          setEnabled(next)
+        }}><ActionIcon action="listen" /></Switch>
       {!supported && <small>This browser does not support Out Loud. Typing is available.</small>}
       {enabled && <>
         <Button action={phase === "listening" ? "stop" : "listen"} type="button" disabled={blocked} onClick={() => {

@@ -59,7 +59,6 @@ export function SecurityModule() {
   return (
     <section className="security-instrument" aria-label="Context shares">
       <header>
-        <h1>Security</h1>
         {snapshot && (
           <dl className="security-shares" data-testid="security-shares">
             <div>

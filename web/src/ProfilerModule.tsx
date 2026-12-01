@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
 import type { RunningProfile } from './store'
 import { ProfileRunList } from './ProfileRunList'
-import { Button, Chip, EmptyState, ModuleHeader } from './kit'
+import { Button, Chip, EmptyLine, ModuleHeader } from './kit'
 import { LocalTime } from './ExactValue'
 import { MemoryCard } from './MemoryCard'
 import './assets/profiler.css'
@@ -81,11 +81,11 @@ function ProfileSelection({ current, runs }: { current: string | null; runs: Run
   return <section className="profiler-instrument" aria-label="Agent profiler">
     <ProfileRunList runs={runs} current={current} opened={active?.run_id}
       onOpen={(id) => overlay ? selection.select({ kind: 'profile_run', id }) : setPicked(id)} />
-    <Profiler key={active?.run_id ?? current} threadId={active?.thread_id ?? current} liveId={active?.run_id} />
+    <Profiler key={active?.run_id ?? current} threadId={active?.thread_id ?? current} liveId={active?.run_id} overlay={overlay} />
   </section>
 }
 
-function Profiler({ threadId, liveId }: { threadId: string | null; liveId?: string }) {
+function Profiler({ threadId, liveId, overlay }: { threadId: string | null; liveId?: string; overlay: boolean }) {
   const { events, query } = useRackPlugin()
   const [profile, setProfile] = useState<Profile | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
@@ -180,18 +180,18 @@ function Profiler({ threadId, liveId }: { threadId: string | null; liveId?: stri
 
   const finished = profile?.runs.filter((entry) => entry.end !== null).slice().reverse() ?? []
   return <>
-    <ModuleHeader title="Profiler" detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
+    {(overlay || shown) && <ModuleHeader title={overlay ? 'Profiler' : undefined} detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
       {shown && (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>)}
       {shown && !live && <Button action="close" iconOnly type="button" data-tooltip="Close" data-tooltip-detail="Close this run and list the finished runs."
         onClick={() => { setOpened(null); setChosen(null) }} />}
-    </ModuleHeader>
+    </ModuleHeader>}
     {failed && <p role="alert">The profile could not be loaded. Reload to try again.</p>}
     {shown && <div className="profiler-chart" ref={chart} data-testid="profiler-chart" data-live={live || undefined}>
       <ol>{row(shown, 0)}</ol>
     </div>}
     {picked?.given && <GoingIn agent={picked} onClose={() => setChosen(null)} />}
     {!shown && profile && !liveId && <>
-      <EmptyState title={threadId ? 'No agents are running in this conversation.' : 'Select a conversation to profile its agents.'} />
+      {finished.length === 0 && <EmptyLine>{threadId ? 'No agents are running in this conversation.' : 'Select a conversation to profile its agents.'}</EmptyLine>}
       {finished.length > 0 && <ol className="profiler-runs" aria-label="Finished runs">
         {finished.map((entry) => <li key={entry.id}>
           <Button variant="bare" type="button" data-testid="profiler-run" data-tooltip-detail="Open this finished run's agents and times."

@@ -70,7 +70,7 @@ try {
   await page.getByTestId('back-to-stage').waitFor({ timeout: 180_000 })
   await page.getByTestId('back-to-stage').click()
   await page.getByRole('tab', { name: 'Graph', exact: true }).click()
-  await frame('memory_graph').getByRole('heading', { name: 'Memory Graph', exact: true }).waitFor()
+  await page.getByTestId('rack-module-memory_graph').getByRole('heading', { name: 'Memory Graph', exact: true }).waitFor()
   await capture('FL-124-graph')
   await page.getByRole('tab', { name: 'Work', exact: true }).click()
   await capture('FL-124')
