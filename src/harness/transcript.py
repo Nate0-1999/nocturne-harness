@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from errno import ELOOP, ENOENT, ENOTDIR
 from itertools import pairwise
@@ -64,8 +64,9 @@ class HydratedTranscript:
     project_label: str | None = None
     workspace_root: str | None = None
     current_location: str | None = None
-    model_history: tuple[object, ...] = ()
+    compaction_histories: Mapping[str, list[Any]] = field(default_factory=dict)
     repository: str | None = None
+    model_history: tuple[object, ...] = ()
 
     def conversation_title(self, fallback: str | None = None) -> str:
         return _conversation_title(self.messages, fallback)
@@ -1445,7 +1446,7 @@ class TranscriptJournal:
                     project_label,
                     workspace_root,
                     current_location,
-                    (),
+                    compaction_histories,
                     repository,
                 )
             # WALL files / D.2 082: reject an unsafe journal before appending.
@@ -1498,8 +1499,9 @@ class TranscriptJournal:
             project_label,
             workspace_root,
             current_location,
-            history,
+            compaction_histories,
             repository,
+            history,
         )
 
     def _existing_attachments(self, thread_id: str) -> Mapping[str, ImageAttachment]:
