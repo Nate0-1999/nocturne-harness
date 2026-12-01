@@ -101,6 +101,10 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
                 definition = WorkflowDefinition.model_validate_json(Path(target).read_text())
             except (OSError, ValueError) as exc:
                 raise OnboardingError(f"Cannot read workflow: {exc}") from exc
+        try:
+            definition.check_request_scope()
+        except ValueError as exc:
+            raise OnboardingError(str(exc)) from exc
         job_id = args.job_id or generate_ulid()
         method, path = "PUT", f"/v1/jobs/{job_id}"
         body = {"definition": definition.model_dump(mode="json")}

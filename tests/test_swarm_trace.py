@@ -51,3 +51,74 @@ def test_page_marks_must_match_the_current_thread_journal(tmp_path, change):
     )
     assert bool(result["verified"]) == (change == "none")
     assert (result["differences"] == 0) == (change == "none")
+
+
+def test_new_journal_row_remains_unverified_after_profiler_refresh(tmp_path):
+    """A-093: refreshing the screen cannot attest unrelated activity after settlement."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    run = {
+        "run_id": "request",
+        "thread_id": "thread",
+        "state": "completed",
+        "request": {"sender": "owner"},
+    }
+    request = SwarmRequest(run, journal)
+    request.edge(request.root, "request", "start")
+    settle(journal, "thread", "request", "completed")
+    journal.append_thread_location("thread", "later")
+    path = journal.path_for_thread("thread")
+    edges, position = snapshot(path, "thread")
+    result = compare(
+        lambda: sqlite3.connect(":memory:"),
+        journal,
+        "thread",
+        run,
+        position,
+        display(edges, position)["marks"],
+    )
+    assert not result["verified"]
+
+
+def test_waiting_spend_wall_is_an_open_trace(tmp_path):
+    """A-093: a run held at a spend wall can match its current bars but cannot earn Verified."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    run = {
+        "run_id": "request",
+        "thread_id": "thread",
+        "request": {"sender": "owner"},
+        "state": "waiting",
+    }
+    req = SwarmRequest(run, journal)
+    req.edge(req.root, "request", "start")
+    edges, pos = snapshot(journal.path_for_thread("thread"), "thread")
+    result = compare(
+        lambda: sqlite3.connect(":memory:"),
+        journal,
+        "thread",
+        run,
+        pos,
+        display(edges, pos)["marks"],
+    )
+    assert result["differences"] == 0 and not result["verified"]
+
+
+def test_proof_without_a_palace_reader_is_unavailable(tmp_path):
+    """A-093: an independently mounted Profiler cannot attest a request without Palace state."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from harness.visualization import mount_visualization_routes
+
+    app = FastAPI()
+    mount_visualization_routes(
+        app,
+        home=tmp_path,
+        journal=TranscriptJournal(tmp_path / "journal"),
+        root=tmp_path,
+        graph_reader=None,
+        curator_reader=None,
+        spend_reader=None,
+        progress_reader=None,
+    )
+    response = TestClient(app).post("/v1/profile/thread/proof", json={"position": 0, "marks": []})
+    assert response.status_code == 503

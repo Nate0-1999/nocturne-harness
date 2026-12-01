@@ -7,11 +7,10 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from spine.jobs import WorkflowDefinition
 
 from harness.bundle import SealedTools, bundle_definition, bundle_record
@@ -20,7 +19,7 @@ from harness.model_policy import ModelPolicyResolver, parse_model_policy
 from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_home
 from harness.spend_walls import workflow_budget
 from harness.spine_client import MemoryGraphQuery, SpineClientError
-from harness.swarm import SwarmRequest, current
+from harness.swarm import SwarmRequest
 
 
 class WorkflowTurnRunner:
@@ -32,9 +31,7 @@ class WorkflowTurnRunner:
         if definition is None:
             return await self.delegate.run(**kwargs)
         with workflow_budget(definition.budget_usd):
-            return await self.delegate.run_workflow(
-                memory_scope="none" if current.get() else definition.memory_scope, **kwargs
-            )
+            return await self.delegate.run_workflow(memory_scope=definition.memory_scope, **kwargs)
 
 
 class WorkflowModelResolver:
@@ -74,6 +71,13 @@ class WorkflowSave(BaseModel):
 class RequestInput(BaseModel):
     key: UUID
     text: str = Field(min_length=1)
+
+    @field_validator("text")
+    @classmethod
+    def nonblank(cls, text: str) -> str:
+        if not text.strip():
+            raise ValueError("Enter request text.")
+        return text
 
 
 class JobScheduler:
@@ -196,6 +200,7 @@ class JobScheduler:
 
     async def save(self, job_id, body):
         definition = body.definition
+        definition.check_request_scope()
         root = Path(definition.folder).expanduser().resolve(strict=True)
         if not root.is_dir():
             raise ValueError("Choose an existing workflow folder.")
@@ -216,7 +221,11 @@ class JobScheduler:
         kept = replaced.bundle if replaced and replaced.folder == definition.folder else None
         if definition.bundle is not None and definition.bundle != kept:
             raise ValueError("A recipe never carries `bundle`; save its folder to record it.")
-        added = [wall for wall in definition.allow if not replaced or wall not in replaced.allow]
+        added = [
+            wall
+            for wall in definition.allow
+            if not replaced or replaced.request_timeout_seconds or wall not in replaced.allow
+        ]
         if (
             definition.request_timeout_seconds
             and not body.grants_confirmed
@@ -253,8 +262,6 @@ class JobScheduler:
         )
 
     async def launch(self, job, *, manual=False, cursor=None, request=None):
-        if request and urlsplit(self.settings.spine_url).hostname not in {"localhost", "127.0.0.1"}:
-            raise SpineClientError("Submit Swarm requests to a local Palace.")
         if (
             not request
             and manual
@@ -316,8 +323,8 @@ class JobScheduler:
                             _atomic_write_config(
                                 self.results / f"{run_id}.settled", json.dumps(result)
                             )
-                        elif result.get("swarm_thread"):
-                            self._settle_request(run_id, result)
+                        if run and result.get("swarm_thread"):
+                            self._settle_request(run_id, {**result, "state": run["state"]})
                         (self.results / f"{run_id}.json").unlink(missing_ok=True)
                 if not recovered:
                     # Another job can finish while the Palace snapshot or a retry is in flight.
@@ -415,11 +422,11 @@ class JobScheduler:
         state, verdict = "failed", "Workflow did not complete."
         crossings = sealed = None
         swarm = SwarmRequest(run, self.journal) if run.get("request") else None
-        token = current.set(swarm)
         try:
             if swarm:
                 received = datetime.fromisoformat(run["request"]["received"])
                 swarm.edge(run_id, "request", "start", at_us=round(received.timestamp() * 1e6))
+                definition.check_request_scope()
             if definition.bundle and not swarm:
                 sealed = SealedTools.seal(
                     Path(definition.folder), definition.bundle, definition.name
@@ -454,7 +461,11 @@ class JobScheduler:
                         thread_id, observe, workspace_root=definition.folder
                     )
                 loop_run_id = await self.loop.submit(
-                    thread_id=thread_id, prompt_id=generate_ulid(), prompt=prompt, sink=observe
+                    thread_id=thread_id,
+                    prompt_id=generate_ulid(),
+                    prompt=prompt,
+                    sink=observe,
+                    **({"swarm": swarm} if swarm else {}),
                 )
                 result = await asyncio.shield(done)
             if swarm and result["stop_reason"] == "end_turn" and swarm.answer:
@@ -491,7 +502,6 @@ class JobScheduler:
         except Exception as exc:
             verdict = f"Workflow failed: {exc}"
         finally:
-            current.reset(token)
             result = {
                 "job_id": run["job_id"],
                 "name": definition.name,

@@ -337,6 +337,20 @@ def _history_worker(history: list, returned: float) -> dict:
     return worker
 
 
+def _profile_run(at, model=None):
+    return {
+        "start": at,
+        "end": None,
+        "last": at,
+        "model": model,
+        "memory_end": None,
+        "memories": None,
+        "calls": {},
+        "workers": {},
+        "symphonies": {},
+    }
+
+
 def _profile_row(fold: dict, row: dict) -> None:
     """SD-098: fold one journal row into the thread's runs. Every record carries its time."""
     at = _seconds(row["captured_at"])
@@ -354,6 +368,13 @@ def _profile_row(fold: dict, row: dict) -> None:
         message = row.get("message") or {}
         if message.get("role") == "user" and message.get("run_id"):
             fold["tasks"][message["run_id"]] = str(message.get("content", ""))
+            edges = fold.get("swarm")
+            if (
+                edges
+                and not edges[0]["loop_run_id"]
+                and not (edges[-1]["kind"] == "request" and edges[-1]["phase"] == "end")
+            ):
+                fold.setdefault("request_turn", message["run_id"])
         run = fold["runs"].get(message.get("run_id"))
         for step in message.get("events") or () if run is not None else ():
             if step.get("event_kind") in {"symphony_started", "symphony_state"}:
@@ -375,17 +396,7 @@ def _profile_row(fold: dict, row: dict) -> None:
     kind = event.get("type")
     if kind == "run.started":
         fold["open"] = payload["run_id"]
-        fold["runs"][payload["run_id"]] = {
-            "start": at,
-            "end": None,
-            "last": at,
-            "model": payload.get("resolved_model"),
-            "memory_end": None,
-            "memories": None,
-            "calls": {},
-            "workers": {},
-            "symphonies": {},
-        }
+        fold["runs"][payload["run_id"]] = _profile_run(at, payload.get("resolved_model"))
         return
     run = fold["runs"].get(payload.get("run_id"))
     if run is None:
@@ -579,6 +590,19 @@ def agent_profile(
                 _profile_row(fold, row)
     now = time.time()
     runs, tasks = fold["runs"], fold["tasks"]
+    edges = fold.get("swarm", [])
+    request_run = next((edge["loop_run_id"] for edge in edges if edge["loop_run_id"]), None)
+    if edges and not request_run:
+        request_run = fold.get("request_turn", edges[0]["request_id"])
+    standalone = bool(edges) and request_run not in runs
+    if standalone:
+        request = _profile_run(edges[0]["at_us"] / 1e6)
+        runs = dict(
+            sorted({**runs, request_run: request}.items(), key=lambda item: item[1]["start"])
+        )
+        tasks = {request_run: "Workflow request", **tasks}
+    if edges and edges[-1]["kind"] == "request" and edges[-1]["phase"] == "end":
+        runs = {**runs, request_run: {**runs[request_run], "end": edges[-1]["at_us"] / 1e6}}
     chosen = run_id if run_id in runs else next(reversed(runs), None)
     return {
         **(
@@ -586,10 +610,10 @@ def agent_profile(
                 "swarm": {
                     **swarm_trace.display(fold["swarm"], fold["offset"]),
                     "details": fold.get("swarm_details", {}),
+                    "standalone": standalone,
                 }
             }
-            if fold.get("swarm")
-            and (not run_id or any(edge["loop_run_id"] == run_id for edge in fold["swarm"]))
+            if edges and chosen == request_run
             else {}
         ),
         "now": now,
@@ -1007,6 +1031,8 @@ def mount_visualization_routes(
 
     @app.post("/v1/profile/{thread_id}/proof")
     async def check_marks(thread_id: str, body: DrawnRequest):
+        if jobs_reader is None:
+            raise HTTPException(503, "Request records are unavailable.")
         jobs = await jobs_reader()
         run = next(
             (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")), None

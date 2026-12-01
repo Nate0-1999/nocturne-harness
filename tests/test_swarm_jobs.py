@@ -1,0 +1,308 @@
+"""Exercise request admission, task isolation and deadline delivery through Jobs."""
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+from spine.jobs import WorkflowDefinition
+from test_run_loop import RecordingResolver
+
+from harness.envelope import EnvelopeFactory, StopReason, generate_ulid
+from harness.jobs import JobScheduler, RequestInput, WorkflowSave, WorkflowTurnRunner
+from harness.model_policy import ThreadModelResolution
+from harness.run_loop import RunLoop
+from harness.run_protocol import TurnOutcome
+from harness.spend_walls import SpendLimits, SpendWalls
+from harness.swarm import SwarmRequest, current, model_interval
+from harness.transcript import TranscriptJournal
+from harness.visualization import agent_profile
+from tests.test_agent_runtime import settings
+
+
+def recipe(folder, **updates):
+    return WorkflowDefinition.model_validate(
+        {
+            "name": "Notes",
+            "prompt": "Join notes",
+            "folder": str(folder),
+            "model_policy": "elbow",
+            "budget_usd": "0.12",
+            "exit_condition": "true",
+            "memory_scope": "none",
+            "request_timeout_seconds": 5,
+            **updates,
+        }
+    )
+
+
+def record(seconds=5):
+    now = datetime.now(UTC)
+    return {
+        "run_id": generate_ulid(),
+        "job_id": "job",
+        "thread_id": str(uuid4()),
+        "request": {
+            "sender": "local",
+            "received": now.isoformat(),
+            "deadline": (now + timedelta(seconds=seconds)).isoformat(),
+            "input": "notes",
+        },
+    }
+
+
+def scheduler(tmp_path, loop=None):
+    return JobScheduler(
+        spine=SimpleNamespace(job_write=AsyncMock()),
+        settings=SimpleNamespace(
+            nocturne_home=tmp_path, machine_id="machine", spine_url="https://palace.example"
+        ),
+        loop=loop,
+        definitions={},
+        toolset_for=None,
+        journal=TranscriptJournal(tmp_path / "journal"),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "changes,reason",
+    [
+        ({}, "Confirm the planning skill"),
+        ({"memory_scope": "workspace"}, "memory_scope"),
+        ({"allow": ["remote"]}, "wall grants"),
+    ],
+)
+async def test_request_save_explains_authority(tmp_path, changes, reason):
+    """A-084: invalid unattended memory and grants must never ride a generic approval."""
+    job = scheduler(tmp_path)
+    with pytest.raises(ValueError, match=reason):
+        await job.save(
+            "job",
+            WorkflowSave(definition=recipe(tmp_path, **changes), grants_confirmed=bool(changes)),
+        )
+    job.spine.job_write.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_request_may_use_the_configured_palace(tmp_path):
+    """A-069: handing in a request on this computer must work with its configured Palace."""
+    job = scheduler(tmp_path)
+    job.spine.job_write.return_value = {"run_id": "already-received"}
+    reply = await job.launch(
+        {"definition": recipe(tmp_path).model_dump(), "revision": 2, "job_id": "j"},
+        manual=True,
+        request=RequestInput(key=uuid4(), text="notes"),
+    )
+    assert reply["run_id"] == "already-received"
+    assert job.spine.job_write.await_args.args[2]["request_text"] == "notes"
+    with pytest.raises(ValidationError):
+        RequestInput(key=uuid4(), text="  \n")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["expired", "resolving", "starting", "spend"])
+async def test_deadline_stops_work_and_delivers_the_failed_record(tmp_path, phase):
+    """A-069: the receipt deadline covers model resolution and a wait at the real spend wall."""
+    run = record(-1 if phase == "expired" else 0.35)
+    stopped = asyncio.Event()
+    wall_entered = asyncio.Event()
+
+    class Runner:
+        async def run(self, *, emit, **kwargs):
+            from decimal import Decimal
+
+            from test_spend_walls import Gateway
+
+            gateway = Gateway()
+            gateway.total = Decimal("1")
+            walls = SpendWalls(tmp_path / "limits", gateway, gateway.read)
+            await walls.configure(SpendLimits(day_usd="0.01"))
+            try:
+                with walls.bind(emit.run_id, emit):
+                    wall_entered.set()
+                    from harness.spend_walls import _current
+
+                    await walls.check(_current.get())
+            finally:
+                stopped.set()
+            raise AssertionError("A blocking wall admitted the model.")
+
+    class Resolver(RecordingResolver):
+        async def resolve(self, thread_id):
+            if phase == "resolving":
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopped.set()
+            return await super().resolve(thread_id)
+
+    model = settings().chat_model
+    res = ThreadModelResolution(model=model, context_tokens=1000, policy="pinned")
+    job = scheduler(tmp_path)
+    job.loop = RunLoop(
+        Runner(),
+        EnvelopeFactory(machine_id="test"),
+        transcript_journal=job.journal,
+        model_resolver=Resolver({run["thread_id"]: res}, {model: res}),
+    )
+    if phase == "starting":
+        publish = job.loop._publish_locked
+
+        async def hold_start(thread, envelope):
+            await publish(thread, envelope)
+            if envelope.type.value == "run.started":
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopped.set()
+
+        job.loop._publish_locked = hold_start
+    try:
+        await asyncio.wait_for(job._execute(run, recipe(tmp_path)), 3)
+        finish = job.spine.job_write.await_args.args[2]
+        assert finish["state"] == "failed" and "deadline" in finish["verdict"]
+        assert wall_entered.is_set() == (phase == "spend")
+        assert stopped.is_set() == (phase != "expired")
+        rows = [
+            json.loads(s)
+            for s in job.journal.path_for_thread(run["thread_id"]).read_text().splitlines()
+        ]
+        edges = [r["edge"] for r in rows if r["record_type"] == "swarm_action"]
+        ended_at = edges[-1]["at_us"] / 1e6
+        assert 0 <= ended_at - datetime.fromisoformat(run["request"]["deadline"]).timestamp() < 2
+        assert edges[-1]["kind"] == "request" and edges[-1]["outcome"] == "failed"
+        profile = agent_profile(job.journal, tmp_path, {}, run["thread_id"])
+        assert profile["swarm"]["marks"][0]["outcome"] == "failed"
+        assert profile["run"]["end"] is not None
+    finally:
+        await job.loop.close()
+
+
+@pytest.mark.asyncio
+async def test_overlapping_and_queued_turns_bind_only_their_own_request(tmp_path):
+    """A-093: ordinary jobs and conversations cannot acquire a concurrent request’s trace."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    runs = [record() for _ in range(2)]
+    scopes = [SwarmRequest(r, journal) for r in runs]
+    for scope in scopes:
+        scope.edge(scope.root, "request", "start")
+    seen = {}
+    entered = [asyncio.Event(), asyncio.Event()]
+    release = asyncio.Event()
+    finished = asyncio.Event()
+
+    class Runner:
+        async def run(self, *, prompt, **kwargs):
+            return await self.work(prompt, "chat")
+
+        async def run_workflow(self, *, prompt, memory_scope, **kwargs):
+            return await self.work(prompt, memory_scope)
+
+        async def work(self, prompt, mode):
+            req = current.get()
+            seen[prompt] = (req.root if req else None, mode)
+            with model_interval():
+                if prompt in ("0", "1"):
+                    entered[int(prompt)].set()
+                    await release.wait()
+            if prompt == "followup":
+                finished.set()
+            return TurnOutcome(StopReason.END_TURN, (), assistant_text="done")
+
+    threads = [r["thread_id"] for r in runs] + [str(uuid4()), str(uuid4())]
+    model = settings().chat_model
+    res = ThreadModelResolution(model=model, context_tokens=1000, policy="pinned")
+    definitions = {t: recipe(tmp_path) for t in threads[:2]}
+    definitions[threads[3]] = recipe(
+        tmp_path, request_timeout_seconds=None, memory_scope="workspace"
+    )
+    loop = RunLoop(
+        WorkflowTurnRunner(Runner(), definitions),
+        EnvelopeFactory(machine_id="test"),
+        transcript_journal=journal,
+        model_resolver=RecordingResolver(dict.fromkeys(threads, res), {model: res}),
+    )
+
+    async def send(thread, prompt, **kwargs):
+        return await loop.submit(
+            thread_id=thread, prompt_id=generate_ulid(), prompt=prompt, **kwargs
+        )
+
+    try:
+        async with asyncio.timeout(5):
+            for i in range(2):
+                await send(threads[i], str(i), swarm=scopes[i])
+            await asyncio.gather(*(e.wait() for e in entered))
+            await send(threads[0], "followup")
+            await send(threads[2], "conversation")
+            await send(threads[3], "job")
+            while not {"conversation", "job"} <= seen.keys():
+                await asyncio.sleep(0)
+            release.set()
+            await finished.wait()
+        assert seen == {
+            "0": (scopes[0].root, "none"),
+            "1": (scopes[1].root, "none"),
+            "conversation": (None, "chat"),
+            "job": (None, "workspace"),
+            "followup": (None, "none"),
+        }
+        for i, thread in enumerate(threads):
+            rows = [json.loads(s) for s in journal.path_for_thread(thread).read_text().splitlines()]
+            assert {
+                r["edge"]["request_id"] for r in rows if r["record_type"] == "swarm_action"
+            } == ({scopes[i].root} if i < 2 else set())
+        assert "swarm" not in agent_profile(journal, tmp_path, {}, threads[0])
+    finally:
+        release.set()
+        await loop.close()
+
+
+@pytest.mark.asyncio
+async def test_outbox_closes_root_with_the_palace_verdict(tmp_path):
+    """A-069: a conflicting Palace verdict must close the root before retiring the local outbox."""
+    job = scheduler(tmp_path)
+    run = record()
+    req = SwarmRequest(run, job.journal)
+    req.edge(req.root, "request", "start")
+    definition = recipe(tmp_path)
+    job.spine.jobs = AsyncMock(
+        return_value={
+            "jobs": [],
+            "runs": [
+                {
+                    **run,
+                    "definition": definition.model_dump(),
+                    "state": "cancelled",
+                    "verdict": "Palace cancellation",
+                }
+            ],
+        }
+    )
+    pending = job.results / (req.root + ".json")
+    pending.parent.mkdir(parents=True)
+    pending.write_text(
+        json.dumps(
+            dict(
+                job_id="job",
+                name="Notes",
+                state="completed",
+                verdict="local answer",
+                swarm_thread=run["thread_id"],
+            )
+        )
+    )
+    job.start()
+    try:
+        async with asyncio.timeout(2):
+            while pending.exists():
+                await asyncio.sleep(0.01)
+        rows = job.journal.path_for_thread(run["thread_id"]).read_text().splitlines()
+        assert json.loads(rows[-1])["edge"]["outcome"] == "failed"
+    finally:
+        await job.stop()

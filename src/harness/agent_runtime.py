@@ -588,13 +588,15 @@ class PydanticAITurnRunner:
                         f"The sub-agent failed and returned nothing. What failed: {reason}\n"
                         "Its work so far is kept in the journal."
                     )
+                    if swarm is not None:
+                        # WALL money / A-090: drain the sibling before closing a failed request.
+                        raise ValueError(answer) from exc
                     raise ToolFailed(answer) from exc  # A-090: the parent reads it and goes on
                 finally:
                     if toolset is not None:
                         await toolset.close()
 
             if swarm is not None:
-                swarm.loop_run_id = emit.run_id
                 with capture_run_messages() as captured:
                     result = await swarm.manage(
                         prompt,

@@ -41,7 +41,7 @@ class SwarmRequest:
         self.run = run
         self.journal = journal
         self.seq = 0
-        self.loop_run_id = None
+        self.loop_run_id = generate_ulid()
         self.root = run["run_id"]
         self.answer = None
 
@@ -97,14 +97,14 @@ class SwarmRequest:
         selected = False
         step = None
 
-        def choose_skill(name: Literal["enhanced-planning"]) -> str:
+        async def choose_skill(name: Literal["enhanced-planning"]) -> str:
             """Load the planning skill approved for this workflow."""
             nonlocal selected
             selected = True
             self.point("skill", name)
             return (Path(__file__).parent / "resources/swarm-planning.md").read_text()
 
-        def save_plan(first: Piece, second: Piece) -> str:
+        async def save_plan(first: Piece, second: Piece) -> str:
             """Save two independent briefs and their private acceptance checks before dispatch."""
             if (
                 not selected
@@ -130,11 +130,11 @@ class SwarmRequest:
             returns[piece_id] = answer
             return answer
 
-        def check_piece(piece_id: str, passed: bool, evidence: str) -> str:
+        async def check_piece(piece_id: str, passed: bool, evidence: str) -> str:
             """Judge the actual worker return against its saved check and supply the evidence."""
-            if not returns.get(piece_id) or piece_id in checks or not evidence.strip():
+            if returns.get(piece_id) is None or piece_id in checks or not evidence.strip():
                 raise ValueError("Check each returned piece once with evidence.")
-            checks[piece_id] = passed
+            checks[piece_id] = (passed, evidence)
             lane = Lane(_lane.get().parent, "manager", piece_id)
             self.edge(
                 generate_ulid(),
@@ -144,8 +144,6 @@ class SwarmRequest:
                 lane=lane,
                 details={"evidence": evidence},
             )
-            if not passed:
-                raise ValueError(f"Piece {piece_id} failed its check: {evidence}")
             return "Check saved."
 
         manager = Agent(
@@ -155,7 +153,12 @@ class SwarmRequest:
         )
         with self.interval("manager", Lane(self.root, "manager")):
             result = await manager.run(prompt, **settings)
-            if len(checks) != 2 or not all(checks.values()) or not result.output.strip():
+            failures = [
+                f"{piece}: {evidence}" for piece, (passed, evidence) in checks.items() if not passed
+            ]
+            if failures:
+                raise ValueError("Failed piece checks: " + "; ".join(failures))
+            if len(checks) != 2 or not result.output.strip():
                 raise ValueError(
                     "The manager did not accept both returned pieces and assemble an answer."
                 )

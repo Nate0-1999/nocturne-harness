@@ -22,19 +22,30 @@ EDGE = SCOPE + IDENTITY + ("seq", "phase", "at_us", "outcome")
 QUERY = Path(__file__).parent / "resources/swarm-trace.sql"
 
 
-def snapshot(path, thread):
+def _snapshot(path, thread):
     with path.open("rb") as stream:
         content = stream.read()
     if not content.endswith(b"\n"):
         raise ValueError("Incomplete journal row.")
     edges = []
-    for line in content.splitlines():
+    offset = 0
+    settled_at = None
+    for line in content.splitlines(keepends=True):
+        offset += len(line)
         row = json.loads(line)
         if row["thread_id"] != thread:
             raise ValueError("Unexpected journal scope.")
         if row["record_type"] == "swarm_action":
-            edges.append(row["edge"])
-    return edges, len(content)
+            edge = row["edge"]
+            edges.append(edge)
+            if edge["kind"] == "request" and edge["phase"] == "end":
+                settled_at = offset
+    return edges, offset, settled_at
+
+
+def snapshot(path, thread):
+    edges, position, _ = _snapshot(path, thread)
+    return edges, position
 
 
 def settle(journal, thread, run, state):
@@ -76,8 +87,15 @@ def display(edges, position):
 
 def compare(connect, journal, thread, run, page_position, marks):
     path = journal.path_for_thread(thread)
-    edges, position = snapshot(path, thread)
-    state = {"completed": "delivered", "running": "running"}.get(run["state"], "failed")
+    edges, position, settled_at = _snapshot(path, thread)
+    state = {
+        "completed": "delivered",
+        "failed": "failed",
+        "interrupted": "failed",
+        "cancelled": "failed",
+    }.get(run["state"], "running")
+    if settled_at is not None and settled_at != position:
+        page_position = settled_at
     with closing(connect()) as db:
         db.execute(
             "CREATE TEMP TABLE trace_snapshot(request_id,user_key,target,state,"
