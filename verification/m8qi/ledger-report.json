@@ -6,11 +6,12 @@
   "diffs": [
     {
       "repo": "harness",
-      "base": "8cce28747a682b34b97b780d26c2df93180745d0",
-      "head": "d93d3ffc6cae0f3ecbf675dc159a27ee7aea6c83"
+      "base": "94a1149808429dce58ea7f8a5803d933e3c172f1",
+      "head": "2eb869a2477c8203efb6ddb377207ac1e21aa20a"
     }
   ],
   "unmapped": {
+    "harness/tests/test_projection_client.py": "HTTP revision, cached scope, mirror expiry and composed daemon cursor regressions.",
     "harness/tests/test_receipt_queue.py": "Checks that listeners can read pending accounting when a receipt is queued.",
     "harness/tests/test_visualization.py": "Clock and cursor regressions for the behavior measured by M8QI.",
     "harness/verification/m8qi/FL-061.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
@@ -62,9 +63,10 @@
     "harness/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/ledger-report.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/web/dist/assets/index-BWYIIaiE.js": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
-    "harness/web/dist/assets/index-LH6tr_PF.js": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
+    "harness/web/dist/assets/index-Cngari4K.js": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
     "harness/web/dist/index.html": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
-    "harness/web/tests/spendTable.test.mjs": "Checks Today across local midnight before minute rates refresh."
+    "harness/web/tests/spendTable.test.mjs": "Checks Today across local midnight before minute rates refresh.",
+    "harness/web/tests/visualization.test.mjs": "Mounted module, selected memory and history demand through the web rack."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
