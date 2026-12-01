@@ -1013,13 +1013,14 @@ async def test_scheduled_job_cannot_resume_damaged_history(tmp_path):
     assert not runner.called and path.read_bytes() == before
 
 
-def test_conflicting_journal_identities_stop_startup(tmp_path):
+@pytest.mark.parametrize("extra", [{"record_type": "event"}, {"record_type": None}, {}])
+def test_conflicting_journal_identities_stop_startup(tmp_path, extra):
     """A-121: keep the daemon-wide refusal when the damaged file claims two conversations."""
     journal = TranscriptJournal(tmp_path / "journals")
-    journal.append_message("orchard", {"message_id": "root"}, parent_id="missing")
+    journal.append_message("orchard", {"message_id": "root"}, parent_id=None)
     path = journal.path_for_thread("orchard")
     with path.open("ab") as stream:
-        stream.write(b'{"thread_id":"other","record_type":"event"}\n')
+        stream.write(json.dumps({"thread_id": "other", **extra}).encode() + b"\n")
     before = path.read_bytes()
     with pytest.raises(
         TranscriptJournalUnavailable,
@@ -2086,3 +2087,95 @@ def test_descriptor_open_cannot_follow_a_replaced_journal(tmp_path: Path, operat
             journal._open_append_descriptor("thread")
     assert "regular file" in str(caught.value) or "non-file transcript" in str(caught.value)
     assert outside.read_text() == "keep"
+
+
+@pytest.mark.parametrize("kind", ["parent", "provider"])
+@pytest.mark.parametrize("action", [
+    "read_messages", "read_image_attachment", "compaction_records", "current_thread",
+    "thread_feet", "conversation_title", "next_parent_id", "transcript_tail", "extracted_tail",
+    "front_prompts", "front_thread", "subscription_binding", "compaction_policy", "plan_compaction",
+    "append_archive", "append_message", "append_image_attachment", "cloud_records",
+])
+def test_independent_journal_reserves_damaged_history(tmp_path, kind, action):
+    """A-121: a second consumer must refuse work and preserve both kinds of damaged history."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    journal.append_message("orchard", {"message_id": "u", "role": "user", "content": "Orchard"},
+                           parent_id=None)
+    journal.append_message("orchard", {"message_id": "a", "role": "assistant", "content": "A",
+                                       "run_id": "run", "partial": False},
+                           parent_id="u" if kind == "provider" else "missing")
+    if kind == "provider":
+        journal.append_compaction_history("orchard", "run", [{"kind": "invalid-message"}])
+    journal.append_message("garden", {"message_id": "g", "role": "user"}, parent_id=None)
+    path = journal.path_for_thread("orchard")
+    before = path.read_bytes()
+    fresh = TranscriptJournal(journal.root)
+    args = {
+        "read_image_attachment": ("orchard", "u"), "front_thread": ("orchard", "env"),
+        "append_message": ("orchard", {"message_id": "later"}), "cloud_records": (),
+        "append_image_attachment": ("orchard", "pic", png_input()),
+    }.get(action, ("orchard",))
+    with pytest.raises((DamagedConversation, TranscriptJournalUnavailable), match="verified backup"):
+        getattr(fresh, action)(*args, **({"parent_id": "a"} if action == "append_message" else {}))
+    assert path.read_bytes() == before
+    assert fresh.current_thread("garden").messages[0]["message_id"] == "g"
+
+
+@pytest.mark.asyncio
+async def test_restore_updates_catalog_and_live_and_restarted_snapshot(tmp_path):
+    """A-121: a complete restored file supplies the same real history live and after restart."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    journal.append_message("orchard", {"message_id": "u", "role": "user", "content": "Orchard"},
+                           parent_id=None)
+    path = journal.path_for_thread("orchard")
+    saved = path.read_bytes()
+    journal.append_message("orchard", {"message_id": "bad"}, parent_id="lost")
+    loop = RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
+    assert journal.catalog()[0].damage
+    assert next(iter(path.parent.glob("*.jsonl"))) == path
+    staged = tmp_path / "verified"
+    staged.write_bytes(saved)
+    staged.replace(path)
+    assert not journal.catalog()[0].damage
+    assert journal.current_thread("orchard").messages[0]["content"] == "Orchard"
+    assert len(journal.cloud_records()) == 1
+    for reader in [loop, RunLoop(RecordingRunner(), factory(Ids()),
+                                 transcript_journal=TranscriptJournal(journal.root))]:
+        sink = Sink()
+        await reader.request_snapshot("orchard", sink)
+        assert sink.messages[-1].payload.messages[0]["content"] == "Orchard"
+    journal.append_archive("orchard")
+    assert path.read_bytes().startswith(saved)
+
+
+def test_provider_damage_is_visible_before_and_after_startup(tmp_path):
+    """A-121: catalog callers cannot open an apparently healthy compacted conversation."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    journal.append_message("orchard", {"message_id": "u", "role": "user"}, parent_id=None)
+    journal.append_message("orchard", {"message_id": "a", "role": "assistant", "run_id": "r"},
+                           parent_id="u")
+    journal.append_compaction_history("orchard", "r", [{"kind": "invalid-message"}])
+    before = journal.catalog()[0]
+    RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
+    assert journal.catalog()[0].damage
+    assert before.damage
+
+
+@pytest.mark.parametrize("content", ["/model", "", [{"type": "image"}]])
+def test_damaged_catalog_keeps_the_healthy_display_name(tmp_path, content):
+    """A-121: a picture or slash command keeps the same recognizable navigation title."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    journal.append_message("orchard", {"message_id": "u", "role": "user", "content": content},
+                           parent_id=None)
+    title = journal.catalog()[0].title
+    journal.append_message("orchard", {"message_id": "bad"}, parent_id="missing")
+    RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
+    assert journal.catalog()[0].title == title
+
+
+def test_fifo_stops_daemon_startup(tmp_path):
+    """A-121: the daemon cannot assign a special-file failure to a verified journal identity."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    os.mkfifo(journal.path_for_thread("orchard"))
+    with pytest.raises(TranscriptJournalUnavailable, match="non-file"):
+        RunLoop(RecordingRunner(), factory(Ids()), transcript_journal=journal)
