@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "eee853b0622be722494771d3514c0ace60374f91",
-      "head": "99b4860d9cdea1397000004ca9f71b89d0c1c87d"
+      "head": "010055fa30f0967c55b4f486e9f07b7e149f6b94"
     }
   ],
   "unmapped": {
@@ -26,7 +26,7 @@
       "verdict": "PASS",
       "screenshot": "FL-195.png",
       "flag": "",
-      "observed": "On the migrated M8IC records the live verifier accepted Harness and Garden with 3 walked and 107 outside, and refused Memory with 0 walked and 5 outside. CI and verify agreed in all four branch/merge modes."
+      "observed": "The new zero-row and unnamed-parent cases passed. On the migrated M8IC records the live verifier accepted Harness and Garden with 3 walked and 107 outside, and refused Memory with 0 walked and 5 outside. CI and verify agreed in all four branch/merge modes."
     },
     "FL-196": {
       "label": "The rules machine checks citations, frozen law, product vocabulary, seed states and packet precedents.",
