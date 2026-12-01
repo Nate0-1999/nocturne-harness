@@ -58,7 +58,13 @@ class PrivateEntry:
         external = headers.get("sec-fetch-site") in {"cross-site", "same-site"}
         origin = "https://" + host.removesuffix(":443")
         configured = _read(self.origin).removesuffix(":443")
-        if direct and local in _LOCAL and _AUTHORITY.fullmatch(host) and configured != origin and not proofs:
+        if (
+            direct
+            and local in _LOCAL
+            and _AUTHORITY.fullmatch(host)
+            and configured != origin
+            and not proofs
+        ):
             rack_navigation = (
                 local == "rack.localhost"
                 and scope["path"] == "/"
