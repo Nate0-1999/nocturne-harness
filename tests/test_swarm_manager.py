@@ -79,6 +79,7 @@ async def test_manager_accepts_only_two_independently_checked_returns(tmp_path, 
                 await call("save_plan", first, second)
             if case == "unreturned":
                 await call("check_piece", "a", True, "proof")
+                pytest.fail("The manager accepted a check before dispatch.")
             ctx = SimpleNamespace(run_step=3)
             await call("delegate_task", ctx, "other" if case == "unknown" else "a")
             if case == "different_step":
