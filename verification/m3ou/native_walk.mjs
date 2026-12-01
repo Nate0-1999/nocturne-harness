@@ -57,7 +57,7 @@ try{
  assert.equal(identity.home,process.env.M3OU_HOME ?? '/private/tmp/m3ou-verification/home')
  await page.goto(base)
  await page.getByRole('button',{name:'Sheet',exact:true}).click()
- await conversation().getByRole('button',{name:'Out Loud',exact:true}).click()
+ await conversation().getByRole('switch',{name:'Out Loud',exact:true}).click()
  await wait(async()=>/moon/i.test(await conversation().getByTestId('composer').inputValue()))
  await capture('out-loud-native-dictation')
  const gate=page.frameLocator('[data-testid="rack-plugin-frame-gate"]')
@@ -81,7 +81,7 @@ try{
  await capture('out-loud-card-fired')
  assert.ok(traces.stack.some(e=>e.kind==='result'&&e.results.some(r=>r.final&&/^send[.!?]?$/i.test(r.text.trim()))))
  await wait(async()=>!(await conversation().getByTestId('deck-undo').isVisible()))
- await conversation().getByRole('button',{name:'Out Loud',exact:true}).click({timeout:90000})
+ await conversation().getByRole('switch',{name:'Out Loud',exact:true}).click({timeout:90000})
  await capture('out-loud-next-card')
  console.log('Native voice conversation PASS')
 }finally{

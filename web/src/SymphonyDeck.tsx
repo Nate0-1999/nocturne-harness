@@ -385,7 +385,7 @@ export function SymphonyDeck() {
 
   return (
     <section className="symphony-deck" data-testid="symphony-deck">
-      <header className="symphony-deck__header" title="Reply to steer the conductor. The longest-waiting reply stays first.">
+      <header className="symphony-deck__header" title="The longest-waiting reply stays first. Browse freely; steer the conductor here. Workers are never directly addressable.">
         <div><p>Conductor channel</p><h1>The Deck</h1></div>
         <span>{deckCount(stacks, waitingCards, lessonIds, pendingLessons)}</span>
       </header>
