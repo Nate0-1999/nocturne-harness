@@ -1,0 +1,58 @@
+{
+  "main": "8cce28747a682b34b97b780d26c2df93180745d0",
+  "installed": {
+    "harness/agent_runtime.py": {
+      "checkout_sha256": "84b8064157b3296903579adb0f1ad84a1e8449894681c85ce5100347e13540ee",
+      "installed_sha256": "84b8064157b3296903579adb0f1ad84a1e8449894681c85ce5100347e13540ee"
+    },
+    "harness/packaged.py": {
+      "checkout_sha256": "0f85174df175acb08e51436afc012fa536fbb60434d1701ba5dd34d0cad988ad",
+      "installed_sha256": "0f85174df175acb08e51436afc012fa536fbb60434d1701ba5dd34d0cad988ad"
+    },
+    "harness/jobs.py": {
+      "checkout_sha256": "0d2472a1c6d1e5912a62d3229379adcadd23b7d176edb60f2ff2630189ec29e2",
+      "installed_sha256": "0d2472a1c6d1e5912a62d3229379adcadd23b7d176edb60f2ff2630189ec29e2"
+    },
+    "harness/visualization.py": {
+      "checkout_sha256": "36bf04fea6755c60dc540e4ad4d62455503a60b8832637715da1e5f44cdd3242",
+      "installed_sha256": "36bf04fea6755c60dc540e4ad4d62455503a60b8832637715da1e5f44cdd3242"
+    }
+  },
+  "job_id": "01M8QV5VFGAP7QTX28VJQ3AKTC",
+  "run_id": "01M8QV5VFS7EP81W4DR6QZG1BA",
+  "thread_id": "4e424a00-0086-49cf-92d8-c308d9315fab",
+  "journal_sha256": "c8ceae4be93f82d7540ce4de7d74ffda114f816aea2593804b4cc6d8043e1dcd",
+  "run_route": {
+    "path": "POST /v1/jobs/{job_id}/run",
+    "accepts_request_body": false
+  },
+  "workers": [
+    {
+      "part_index": 0,
+      "tool_call_id": "call_GyfwaiXtfV7lk0Df4t94TV0F",
+      "call_row": 10,
+      "task": "Given only this note A: 'The team considered Wednesday and Thursday for the rehearsal. We agreed to rehearse on Thursday at noon.' Return the decision made and a supporting verbatim quotation from the note.",
+      "worker_id": "01M8QV5Y8F3DQPGJN7VCP4HKRQ",
+      "start_row": 18,
+      "end_row": 21,
+      "start": "2026-12-01T03:43:08.053298+00:00",
+      "end": "2026-12-01T03:43:08.984670+00:00",
+      "returned_text": "Decision made: The rehearsal will be on Thursday at noon.\n\nSupporting quotation: \"We agreed to rehearse on Thursday at noon.\""
+    },
+    {
+      "part_index": 1,
+      "tool_call_id": "call_vbmKBgKYcRY8k9x1celfsKlz",
+      "call_row": 14,
+      "task": "Given only this note B: 'A printed guide would delay shipping. We chose the digital guide for launch.' Return the decision made and a supporting verbatim quotation from the note.",
+      "worker_id": "01M8QV5Y8GRSM3C7JEG3N8B7HC",
+      "start_row": 19,
+      "end_row": 25,
+      "start": "2026-12-01T03:43:08.056429+00:00",
+      "end": "2026-12-01T03:43:09.184614+00:00",
+      "returned_text": "Decision made: The digital guide was chosen for launch.\n\nSupporting quotation: \"A printed guide would delay shipping. We chose the digital guide for launch.\""
+    }
+  ],
+  "overlap_seconds": 0.928241,
+  "manager_stop_reason": "end_turn",
+  "workflow_exit": "failed: sandbox-exec could not apply the exit-check sandbox (71)"
+}
