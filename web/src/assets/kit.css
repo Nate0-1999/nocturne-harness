@@ -343,8 +343,7 @@ label:has(> .kit-select-wrap, > .kit-field),
   aspect-ratio: 1;
   background: var(--ink);
 }
-[aria-checked="true"] > .kit-switch__track,
-.kit-toggle:checked + .kit-switch__track {
+[aria-checked="true"] > .kit-switch__track {
   justify-content: flex-end;
   --kit-edge: var(--accent);
   --kit-fill: var(--accent-soft);

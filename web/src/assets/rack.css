@@ -4152,11 +4152,15 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
   cursor: pointer;
 }
 .rack-remote[data-phone-stage] .symphony-deck { padding: .5rem; }
+.rack-remote[data-phone-stage] .symphony-deck__header { gap: var(--space-2); }
+.rack-remote[data-phone-stage] .symphony-deck__header > div { flex-basis: 7rem; }
+.rack-remote[data-phone-stage] .deck-proposal textarea { height: 3rem; min-height: var(--control-height); }
 .rack-remote[data-phone-stage]:has(> .chat-setup) { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .rack-remote[data-phone-stage] .deck-proposal-queue { max-height: none; margin-top: .4rem; padding: 0; }
 .rack-remote[data-phone-stage] .deck-proposal { padding: .55rem; }
 .rack-remote[data-phone-stage] .deck-proposal > :is(header, footer) { gap: .35rem; }
 .rack-remote[data-phone-stage] .deck-proposal > footer {
+  margin-top: .35rem;
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;

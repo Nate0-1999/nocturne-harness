@@ -61,9 +61,3 @@
 /* F198: a boundary card's answers sit on one line under its reason. */
 .deck-proposal-card > footer { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .5rem; }
 .deck-proposal-card > footer small { margin-right: auto; color: var(--dim); }
-.rack-remote[data-phone-stage] .symphony-deck__header { gap: var(--space-2); }
-.rack-remote[data-phone-stage] .symphony-deck__header > div { flex-basis: 7rem; }
-.rack-remote[data-phone-stage] .deck-proposal-queue { margin-top: var(--space-1); }
-.rack-remote[data-phone-stage] .deck-proposal__answer { margin-block: var(--space-2); }
-.rack-remote[data-phone-stage] .deck-proposal > footer { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
-.rack-remote[data-phone-stage] .deck-proposal > footer > small { flex: 1; }
