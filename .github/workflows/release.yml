@@ -1,67 +1,234 @@
-name: Release nocturne-harness
-
+name: Release train
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      harness_sha:
+        description: Audited Harness main commit
+        required: true
+        type: string
+      memory_sha:
+        description: Audited Memory main commit
+        required: true
+        type: string
+      version:
+        description: Unpublished X.Y.Z for both packages
+        required: true
+        type: string
 
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  HARNESS_SHA: ${{ inputs.harness_sha }}
+  MEMORY_SHA: ${{ inputs.memory_sha }}
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - name: Verify the selected main commits and owner hold
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$HARNESS_SHA" =~ ^[a-f0-9]{40}$ && "$MEMORY_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          for product in harness memory; do
+            repo="Nate0-1999/nocturne-$product"
+            sha=$HARNESS_SHA
+            if [[ $product == memory ]]; then sha=$MEMORY_SHA; fi
+            gh api "repos/$repo/compare/$sha...main" | jq -e '.status == "identical" or .status == "ahead"'
+            for workflow in ci rules; do
+              gh api "repos/$repo/actions/workflows/$workflow.yml/runs?event=push&branch=main&head_sha=$sha" |
+                jq -e --arg sha "$sha" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"'
+            done
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/nocturne-$product/$VERSION/json")
+            [[ "$status" == 404 ]] || { echo "Index returned $status for $product $VERSION"; exit 1; }
+            if git ls-remote --exit-code "https://github.com/$repo" "refs/tags/v$VERSION"; then exit 1; else [[ $? == 2 ]]; fi
+          done
+          env_api="repos/$GITHUB_REPOSITORY/environments/pypi"
+          gh api "$env_api" | jq -e '
+            .can_admins_bypass == false and .deployment_branch_policy.custom_branch_policies == true and
+            ([.protection_rules[] | select(.type == "required_reviewers") | .reviewers[] |
+              [.type, .reviewer.login]] == [["User", "Nate0-1999"]])'
+          gh api "$env_api/deployment-branch-policies" | jq -e '
+            .total_count == 1 and .branch_policies[0].name == "main" and .branch_policies[0].type == "branch"'
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.harness_sha }}
+          path: harness
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Nate0-1999/nocturne-memory
+          ref: ${{ inputs.memory_sha }}
+          path: spine
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Require the lockstep version tag
+          python-version: '3.12'
+      - name: List the joined pull requests since the last paired release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python - <<'PY'
-          import ast
-          import os
-          from pathlib import Path
-
-          module = ast.parse(Path("src/harness/__init__.py").read_text(encoding="utf-8"))
-          version = next(
-              ast.literal_eval(node.value)
-              for node in module.body
-              if isinstance(node, ast.Assign)
-              and any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)
-          )
-          assert os.environ["GITHUB_REF_NAME"] == f"v{version}"
-          PY
-      - name: Build and verify distributions
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          cat > notes.md <<EOF
+          Both tags identify source trees carrying the previous package baseline. The published files are those trees stamped with $VERSION.
+          To rebuild in clean sibling checkouts named harness ($HARNESS_SHA) and spine ($MEMORY_SHA), activate a Python 3.12 environment with pip and run:
+          \`bash harness/.github/workflows/build_train.sh $VERSION\`
+          EOF
+          for pair in 'harness harness' 'spine memory'; do
+            read -r folder product <<< "$pair"
+            repo="Nate0-1999/nocturne-$product"
+            tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+            [[ "$tag" == "$previous" ]] || { echo "Finish the previous Memory release $previous before cutting again"; exit 1; }
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            python -c 'import sys; assert tuple(map(int, sys.argv[1][1:].split("."))) < tuple(map(int, sys.argv[2].split(".")))' "$tag" "$VERSION"
+            git -C "$folder" merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD
+            echo "## nocturne-$product · $(git -C "$folder" rev-parse HEAD)" >> notes.md
+            for sha in $(git -C "$folder" rev-list --first-parent --reverse "refs/tags/$tag..HEAD"); do
+              gh api --paginate "repos/$repo/commits/$sha/pulls" --jq ".[] | select(.base.ref == \"main\" and .merged_at != null and .merge_commit_sha == \"$sha\") | .html_url"
+            done | sort -u >> notes.md
+          done
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Check frozen copies and stamp the cut
         run: |
-          python -m pip install --upgrade pip build twine
-          python -m build --sdist --wheel
-          python scripts/verify_sdist.py dist/nocturne_harness-*.tar.gz
-          python -m pip wheel --no-deps --wheel-dir /tmp/from-sdist dist/nocturne_harness-*.tar.gz
-          cmp dist/nocturne_harness-*.whl /tmp/from-sdist/nocturne_harness-*.whl
-          python -m venv /tmp/wheel-smoke
-          /tmp/wheel-smoke/bin/python -m pip install /tmp/from-sdist/nocturne_harness-*.whl
-          cd /tmp
-          /tmp/wheel-smoke/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
-          cd "$GITHUB_WORKSPACE"
-          python -m twine check dist/*
+          python harness/scripts/check_rules.py --freeze-only
+          python spine/scripts/check_rules.py --freeze-only
+          diff <(jq -S 'del(.repository)' harness/docs/frozen-law.json) <(jq -S 'del(.repository)' spine/docs/frozen-law.json)
+          bash harness/.github/workflows/build_train.sh "$VERSION"
+          { printf '\n```text\n'; cat SHA256SUMS; printf '```\n'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: nocturne-harness-distributions
-          path: dist/
+          name: release-candidate
+          path: |
+            harness/dist/
+            spine/dist/
+            SHA256SUMS
+            notes.md
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   publish:
     needs: build
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/p/nocturne-harness
+    environment: pypi
     permissions:
       id-token: write
+      actions: read
+    steps:
+      - name: Verify the owner approved this deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e 'any(.[]; .state == "approved" and .user.login == "Nate0-1999" and any(.environments[]; .name == "pypi"))'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate
+      - name: Verify the original files
+        run: |
+          sha256sum -c SHA256SUMS
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+          for product, folder in [('memory', 'spine'), ('harness', 'harness')]:
+              try:
+                  with urlopen(f'https://pypi.org/pypi/nocturne-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
+                      existing = json.load(response)['urls']
+              except HTTPError as error:
+                  if error.code == 404: continue
+                  raise
+              files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(folder, 'dist').iterdir()}
+              if any(f['yanked'] or files.get(f['filename']) != f['digests']['sha256'] for f in existing):
+                  raise SystemExit(f'{product}: an existing file differs from this candidate')
+          PY
+      - name: Publish Memory
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+          packages-dir: spine/dist/
+      - name: Publish Harness
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+          packages-dir: harness/dist/
+
+  verify:
+    needs: publish
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: nocturne-harness-distributions
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+          name: release-candidate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare index digests and install from PyPI on a clean runner
+        run: |
+          python - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+          expected = dict((Path(path).name, sha) for sha, path in (line.split() for line in Path('SHA256SUMS').read_text().splitlines()))
+          for attempt in range(30):
+              actual = {}
+              for product in ('memory', 'harness'):
+                  try:
+                      with urlopen(f'https://pypi.org/pypi/nocturne-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
+                          actual.update({f['filename']: f['digests']['sha256'] for f in json.load(response)['urls'] if not f['yanked']})
+                  except HTTPError as error:
+                      if error.code != 404: raise
+              if actual == expected: break
+              time.sleep(10)
+          else: raise SystemExit('PyPI has not served the exact four candidate files')
+          PY
+          python -m venv "$RUNNER_TEMP/installed"
+          timeout 5m bash -ec 'until "$RUNNER_TEMP/installed/bin/pip" --isolated install --no-cache-dir --index-url https://pypi.org/simple "nocturne-harness==$VERSION"; do sleep 10; done'
+          "$RUNNER_TEMP/installed/bin/nocturne" --help
+
+  record:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate
+      - name: Record Harness and hand the Memory command to the gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$HARNESS_SHA" >/dev/null; then
+            [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha) == "$HARNESS_SHA" ]]
+          fi
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "nocturne-harness $VERSION" --notes-file notes.md
+          fi
+          memory=Nate0-1999/nocturne-memory
+          command=$(cat <<EOF
+          (gh api --method POST repos/$memory/git/refs -f ref=refs/tags/$tag -f sha=$MEMORY_SHA --silent ||
+            test "\$(gh api repos/$memory/commits/refs/tags/$tag --jq .sha)" = "$MEMORY_SHA") &&
+          gh release create $tag --repo $memory --verify-tag --title 'nocturne-memory $VERSION' --notes-file notes.md
+          EOF
+          )
+          printf '\n```sh\n%s\n```\n' "$command" >> "$GITHUB_STEP_SUMMARY"
+          echo "$command"

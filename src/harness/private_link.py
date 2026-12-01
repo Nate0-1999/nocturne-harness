@@ -41,7 +41,7 @@ class PrivateEntry:
         host = hosts[0].lower() if len(hosts) == 1 else ""
         local = host.rsplit(":", 1)[0] if re.search(r":\d+$", host) else host
         peer = scope.get("client")
-        # WALL credentials / SD-133: a forwarding header cannot turn a browser into a local caller.
+        # WALL credentials / SD-143: a forwarding header cannot turn a browser into a local caller.
         direct = (
             peer
             and peer[0] in {"127.0.0.1", "::1"}
@@ -58,17 +58,15 @@ class PrivateEntry:
         external = headers.get("sec-fetch-site") in {"cross-site", "same-site"}
         origin = "https://" + host.removesuffix(":443")
         configured = _read(self.origin).removesuffix(":443")
-        if direct and local in _LOCAL and _AUTHORITY.fullmatch(host) and configured != origin:
+        if direct and local in _LOCAL and _AUTHORITY.fullmatch(host) and configured != origin and not proofs:
             rack_navigation = (
                 local == "rack.localhost"
                 and scope["path"] == "/"
                 and headers.get("sec-fetch-dest") == "iframe"
                 and scope.get("method") == "GET"
             )
-            if (
-                not proofs
-                and (not external or page_navigation or rack_navigation)
-                and (not origins or origins == [f"http://{host}"])
+            if (not external or page_navigation or rack_navigation) and (
+                not origins or origins == [f"http://{host}"]
             ):
                 await self.app(scope, receive, send)
                 return

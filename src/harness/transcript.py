@@ -6,10 +6,12 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import stat
 import threading
 import uuid
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -107,6 +109,10 @@ class TranscriptJournal:
         self._catalog_cache: dict[str, tuple[tuple[int, int], TranscriptCatalogEntry | None]] = {}
         self._reject_git_ancestor()
         self._preflight()
+        self._restore_stage = self._root.with_name(f".{self._root.name}.restore")
+        if self._restore_stage.is_dir() and not self._restore_stage.is_symlink():
+            # Finish local cleanup even when backup is Off or new conversations exist.
+            self.restore_cloud_records(())
 
     @property
     def root(self) -> Path:
@@ -275,13 +281,6 @@ class TranscriptJournal:
                 self._next_parent_ids[thread_id] = self._read_last_tail_id(thread_id)
             return self._next_parent_ids[thread_id]
 
-    def record_unstarted_run(self, thread_id: str, run_id: str) -> None:
-        """Keep failed acceptance distinct from an owner's later rewind."""
-        with self._lock:
-            self._append(
-                thread_id, {"version": 1, "record_type": "unstarted_run", "run_id": run_id}
-            )
-
     def read_messages(
         self, thread_id: str, *, exclude_unstarted: bool = False
     ) -> list[dict[str, Any]]:
@@ -314,16 +313,21 @@ class TranscriptJournal:
 
     def rewind(self, thread_id: str, parent_id: str | None) -> HydratedTranscript:
         """Move the durable branch cursor; every abandoned message remains in the journal."""
+        return self._move_cursor(thread_id, parent_id, record_type="rewind")
+
+    def record_unstarted_run(self, thread_id: str, run_id: str, tail_id: str | None) -> None:
+        """Withdraw this run while preserving the conversation's native session."""
+        self._move_cursor(thread_id, tail_id, record_type="unstarted_run", run_id=run_id)
+
+    def _move_cursor(
+        self, thread_id: str, tail_id: str | None, **record: str
+    ) -> HydratedTranscript:
         with self._lock:
             self._append(
                 thread_id,
-                {
-                    "version": 1,
-                    "record_type": "rewind",
-                    "tail_message_id": parent_id,
-                },
+                {"version": 1, **record, "tail_message_id": tail_id},
             )
-            self._next_parent_ids[thread_id] = parent_id
+            self._next_parent_ids[thread_id] = tail_id
             transcript = self._hydrate_file(self._filename_for_thread(thread_id))
             # WALL ADR-016: an appended branch cursor must rehydrate its durable journal.
             assert transcript is not None
@@ -405,13 +409,13 @@ class TranscriptJournal:
             return tuple(records)
 
     def restore_cloud_records(self, records: tuple[JournalCloudRecord, ...]) -> int:
-        """Restore exact Palace rows only into a completely empty local journal."""
+        """Restore exact Palace rows only into a journal with no local conversations."""
 
         with self._lock:
             existing = [
                 name for name in os.listdir(self._root) if self._is_transcript_filename(name)
             ]
-            if existing:
+            if existing and records:
                 # WALL files / D.2 082: restore verified rows into an empty journal.
                 raise TranscriptJournalUnavailable(
                     "Conversation resurrection refuses to overwrite existing local transcripts."
@@ -447,22 +451,53 @@ class TranscriptJournal:
                     raise TranscriptJournalUnavailable(
                         f"Palace transcript for thread {thread_id} has a sequence gap."
                     )
-            created: list[Path] = []
-            try:
+            stage = self._restore_stage
+
+            def discard_stage() -> None:
+                # A crash can leave unrelated entries in the stage just before publication.
+                if stage.is_dir() and not stage.is_symlink():
+                    for entry in stage.iterdir():
+                        if self._is_transcript_filename(entry.name):
+                            continue
+                        target = self._root / entry.name
+                        if os.path.lexists(target):
+                            # Both versions survived a crash (e.g. Finder recreated its file).
+                            recovered = self._root / f".restore-recovered-{uuid.uuid4().hex}"
+                            recovered.mkdir(mode=0o700)
+                            target = recovered / entry.name
+                        entry.rename(target)
+                    shutil.rmtree(stage)
+
+            with ExitStack() as cleanup:
+                parent = os.open(self._root.parent, os.O_RDONLY | os.O_DIRECTORY)
+                cleanup.callback(os.close, parent)
+                # Serialize recovery of the same staging directory across starts.
+                fcntl.flock(parent, fcntl.LOCK_EX)
+                discard_stage()
+                if not grouped:
+                    return 0
+                cleanup.callback(discard_stage)
+                staged = TranscriptJournal(stage)
                 for thread_id, rows in grouped.items():
-                    path = self.path_for_thread(thread_id)
+                    path = staged.path_for_thread(thread_id)
                     with path.open("xb") as stream:
                         os.chmod(path, 0o600)
                         for row in rows:
                             stream.write(row.journal_line.encode("utf-8") + b"\n")
                         stream.flush()
                         os.fsync(stream.fileno())
-                    created.append(path)
-                self.hydrate_threads()
-            except BaseException:
-                for path in created:
-                    path.unlink(missing_ok=True)
-                raise
+                staged.hydrate_threads()
+                for entry in self._root.iterdir():
+                    if not self._is_transcript_filename(entry.name):
+                        entry.rename(stage / entry.name)
+                directory = os.open(stage, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+                # POSIX directory replacement also refuses a concurrent local append.
+                os.replace(stage, self._root)
+                os.fsync(parent)
             return sum(len(rows) for rows in grouped.values())
 
     def catalog(self) -> tuple[TranscriptCatalogEntry, ...]:
@@ -984,7 +1019,7 @@ class TranscriptJournal:
         message_image_rows: list[tuple[str, object, bool, object]] = []
         tail_message_id: str | None = None
         saw_tail = False
-        saw_rewind = False
+        saw_cursor_move = False
         saw_message_row = False
         resolved_model: str | None = None
         project_key: str | None = None
@@ -1046,6 +1081,12 @@ class TranscriptJournal:
                         # D.2 082: old retries copied their own ID from the tail. The
                         # preceding capture still supplies the parent for this run.
                         message["parentId"] = previous["parentId"]
+                        checkpoint = message.get("checkpoint")
+                        if (
+                            isinstance(checkpoint, dict)
+                            and checkpoint.get("parent_id") == message_id
+                        ):
+                            checkpoint["parent_id"] = previous["parentId"]
                         recovered_runs[message_id] = run
                 message_image_rows.append(
                     (
@@ -1061,10 +1102,12 @@ class TranscriptJournal:
                     if candidate_tail is None or isinstance(candidate_tail, str) and candidate_tail:
                         tail_message_id = candidate_tail
                         saw_tail = True
-            elif row.get("record_type") == "rewind":
+            elif row.get("record_type") == "rewind" or (
+                row.get("record_type") == "unstarted_run" and "tail_message_id" in row
+            ):
                 tail_message_id = row["tail_message_id"]
                 saw_tail = True
-                saw_rewind = True
+                saw_cursor_move = True
             elif row.get("record_type") == "compaction_history":
                 compaction_histories[row["run_id"]] = row["history"]
             elif row.get("record_type") == "attachment":
@@ -1206,7 +1249,7 @@ class TranscriptJournal:
                 "Conversation journal contains an unreadable transcript. "
                 "Restore the journal from a verified backup before starting Nocturne."
             )
-        if not saw_tail or (tail_message_id is None and not saw_rewind):
+        if not saw_tail or (tail_message_id is None and not saw_cursor_move):
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal for thread {thread_id} has no durable tail. "
@@ -1443,7 +1486,11 @@ class TranscriptJournal:
             row = json.loads(line)
         except (UnicodeDecodeError, json.JSONDecodeError):
             return False, None
-        if not isinstance(row, dict) or row.get("record_type") not in {"message", "rewind"}:
+        if not isinstance(row, dict) or row.get("record_type") not in {
+            "message",
+            "rewind",
+            "unstarted_run",
+        }:
             return False, None
         if "tail_message_id" in row:
             tail_id = row["tail_message_id"]

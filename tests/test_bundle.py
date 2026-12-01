@@ -203,3 +203,161 @@ async def test_a_declared_grant_needs_the_owners_confirmation_and_save_records_t
         "tools": [{"name": "show", "summary": "show: print the key it was given."}],
         "keys": ["SHOW_KEY"],
     }
+
+
+class _Palace:
+    """The Palace's job rows as its save keeps them: one revision forward on a matching write."""
+
+    def __init__(self):
+        self.rows = {}
+
+    async def jobs(self, machine_id):
+        return {"jobs": list(self.rows.values()), "runs": []}
+
+    async def job_write(self, method, path, body):
+        job_id = path.rsplit("/", 1)[1]
+        revision = self.rows.get(job_id, {"revision": 0})["revision"]
+        assert body["expected_revision"] == revision
+        self.rows[job_id] = {
+            "job_id": job_id,
+            "revision": revision + 1,
+            "enabled": body["enabled"],
+            "definition": body["definition"],
+        }
+        return self.rows[job_id]
+
+
+def _scheduler(palace: _Palace) -> JobScheduler:
+    return JobScheduler(
+        spine=palace,
+        settings=SimpleNamespace(machine_id="test"),
+        loop=None,
+        definitions={},
+        toolset_for=None,
+    )
+
+
+def test_a_change_to_a_saved_job_confirms_what_it_adds_and_authors_no_bundle(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ADR-015 / A-084: through the app's own route, a later save widens a job's walls on the
+    same terms as the first; what the owner already confirmed is not asked again, and a job
+    carries only the bundle record save itself read from that job's folder."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    root = _bundle(tmp_path, monkeypatch, allow=["remote"])
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    palace = _Palace()
+    app = FastAPI()
+    _scheduler(palace).mount(app)
+    client = TestClient(app)
+    recipe = WorkflowDefinition(
+        name="Plain",
+        prompt="Plain",
+        folder=str(plain),
+        model_policy="elbow",
+        budget_usd="0.01",
+        exit_condition="true",
+    )
+
+    def put(job_id, definition, revision, **body):
+        body.update(definition=definition.model_dump(mode="json"), expected_revision=revision)
+        return client.put(f"/v1/jobs/{job_id}", json=body)
+
+    def change(revision, confirmed=False, **update):
+        return put("plain", recipe.model_copy(update=update), revision, grants_confirmed=confirmed)
+
+    def refused(answer, why):
+        return answer.status_code == 409 and why in answer.json()["detail"]
+
+    assert change(0).status_code == 200
+    walls = ["credentials", "remote", "workspace:/"]
+    assert refused(change(1, allow=walls), "Confirm it once")
+    assert refused(change(1, bundle=bundle_record(root)), "never carries `bundle`")
+    assert palace.rows["plain"]["revision"] == 1
+    assert change(1, confirmed=True, allow=walls).status_code == 200
+    # The page sends no confirmation: the same or fewer grants pass, a new one does not.
+    assert change(2, allow=walls).status_code == 200
+    assert change(3, allow=["remote"]).status_code == 200
+    assert refused(change(4, allow=["remote", "credentials"]), "cross credentials unattended")
+    # Only the revision being replaced counts as confirmed.
+    assert refused(change(2, allow=walls), "Confirm it once")
+    assert palace.rows["plain"]["definition"]["allow"] == ["remote"]
+
+    definition = WorkflowDefinition.model_validate_json(
+        (root / "workflow.json").read_text()
+    ).model_copy(update={"folder": str(root)})
+    saved = put("show", definition, 0, grants_confirmed=True).json()
+    # The page returns the job as it read it, record included, to pause it.
+    read = WorkflowDefinition.model_validate(saved["definition"])
+    paused = put("show", read, 1, enabled=False).json()
+    assert (paused["enabled"], paused["definition"]["bundle"]) == (
+        False,
+        bundle_record(root).model_dump(mode="json"),
+    )
+    forged = read.model_copy(update={"bundle": read.bundle.model_copy(update={"keys": ["OTHER"]})})
+    assert refused(put("show", forged, 2), "never carries `bundle`")
+    # A record belongs to the folder it was read from: it does not follow the job elsewhere.
+    moved = read.model_copy(update={"folder": str(plain)})
+    assert refused(put("show", moved, 2), "never carries `bundle`")
+    assert palace.rows["show"]["definition"]["folder"] == str(root)
+
+
+def test_a_target_switching_releases_has_save_record_the_proven_folder(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A-084 / A-085: enabling a proven release over the running one changes the saved job to
+    the proven folder's own record and declared grants, through the same save as any caller."""
+    import asyncio
+    import shutil
+
+    from harness import targets
+    from harness.onboarding import NocturneConfig
+
+    source = _bundle(tmp_path, monkeypatch, allow=["remote"])
+    config = NocturneConfig(tmp_path / "home", "fixture", "fixture", "fixture", "test")
+    palace = _Palace()
+    scheduler = _scheduler(palace)
+    releases = {}
+    for job_id in ("running", "proven"):
+        staged = tmp_path / job_id
+        shutil.copytree(source, staged)
+        (staged / "tools" / "show").write_text(TOOL + f"# {job_id}\n")
+        releases[job_id] = digest(staged)
+        folder = targets._folder(config, releases[job_id])
+        folder.parent.mkdir(exist_ok=True)
+        staged.rename(folder)
+        definition, _ = targets.check(folder, config.home)
+        asyncio.run(
+            scheduler.save(job_id, WorkflowSave(definition=definition, grants_confirmed=True))
+        )
+        action = "activate" if job_id == "running" else "proof"
+        targets._append(
+            config,
+            workflow="Show",
+            digest=releases[job_id],
+            verdict="PASS",
+            source="test",
+            action=action,
+            job_id=job_id,
+            proof_run_id="fixture",
+        )
+
+    sent = []
+
+    def request(url, method, path, body):
+        if method == "GET":
+            return asyncio.run(scheduler.snapshot())
+        sent.append(body["definition"]["bundle"])
+        return asyncio.run(scheduler.save(path.rsplit("/", 1)[1], WorkflowSave(**body)))
+
+    monkeypatch.setattr(targets, "_request", request)
+    targets._activate(config, "Show", releases["proven"], "test")
+    # The target hands save no record of its own.
+    assert sent == [None]
+    running = palace.rows["running"]
+    assert (running["revision"], running["enabled"]) == (2, True)
+    assert running["definition"]["bundle"]["digest"] == releases["proven"]
+    assert running["definition"]["allow"] == ["remote"]

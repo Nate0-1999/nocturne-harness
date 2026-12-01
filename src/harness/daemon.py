@@ -82,7 +82,7 @@ from harness.rack_query import RackQueryResult
 from harness.receipt_queue import SpendReceiptQueue
 from harness.recipe_graph import RecipeGraphSnapshot
 from harness.resources import ResourceWatch
-from harness.run_loop import ProjectBindingConflict, RunLoop, ThreadWorkspaceMoved
+from harness.run_loop import ProjectBindingConflict, PromptIdConflict, RunLoop, ThreadWorkspaceMoved
 from harness.run_protocol import RunEmitter, TurnOutcome, UsageSnapshot
 from harness.seed import SeedIngestionService, SeedUploadRequest
 from harness.seed_jump_start import AgentFileOffers, discover_agent_files
@@ -838,12 +838,17 @@ def create_app(
                                 thread_id=message.thread_id,
                             ),
                         )
-                    except ThreadWorkspaceMoved as exc:
+                    except (ThreadWorkspaceMoved, PromptIdConflict) as exc:
+                        code = (
+                            "workspace_moved"
+                            if isinstance(exc, ThreadWorkspaceMoved)
+                            else "invalid_prompt_id"
+                        )
                         await loop.send_direct(
                             send,
                             factory.create(
                                 MessageType.ERROR,
-                                {"code": "workspace_moved", "message": str(exc)},
+                                {"code": code, "message": str(exc)},
                                 thread_id=message.thread_id,
                             ),
                         )

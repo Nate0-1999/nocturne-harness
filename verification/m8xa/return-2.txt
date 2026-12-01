@@ -1,0 +1,110 @@
+Gate f/g/h on audited 9b54535a
+F1 empty journal, Palace down: synced None None calls 0 0
+F8 reopened snapshot before sync: synced
+F7A: synced 1 palace has {'5702': 1} local rows 2 status calls 0
+  at t=170: {'5702': 1, '5701': 1}
+F3 snapshot raised TypeError can't compare offset-naive and offset-aware datetimes
+F4a flush with unreadable dir entry first -> False gateway calls 0 0001 still there True
+
+Interrupted publication on audited code
+Kill status 137 then made a new local conversation.
+Ordinary open, no Palace or restore request: note returned False local journal unchanged True
+
+Original T1/T2 on M8JC
+..                                                                       [100%]
+2 passed, 6 deselected in 0.25s
+
+Strengthened T1/T2 on M8JC
+FAILED tests/test_transcript_sync.py::test_lost_backup_ack_retries_exact_rows_and_changed_prefix_reaches_palace
+FAILED tests/test_transcript_sync.py::test_idle_palace_rollback_refills_unchanged_journal
+2 failed, 8 deselected in 0.29s
+
+Regression tests on audited code
+FAILED tests/test_transcript_sync.py::test_idle_backup_checks_remote_state_without_uploading_history
+FAILED tests/test_transcript_sync.py::test_empty_home_confirms_palace_status_before_claiming_sync
+FAILED tests/test_transcript_sync.py::test_new_thread_ack_detects_missing_history_before_next_status_probe
+FAILED tests/test_transcript_sync.py::test_restore_preserves_nonjournal_entries_through_interrupted_publication
+4 failed, 6 passed in 0.33s
+FAILED tests/test_receipt_queue.py::test_damaged_spool_metadata_cannot_hide_or_starve_valid_receipts
+1 failed, 4 deselected in 0.83s
+
+Gate f/g/h on repaired source d229becaec33fbb6c319de084909ba5335969124
+F1 empty journal, Palace down: waiting None Transcript backup is waiting for the Palace; it will retry. calls 0 1
+F8 reopened snapshot before sync: starting
+F7A: starting 1 palace has {'5702': 1} local rows 2 status calls 0
+  at t=170: {'5702': 1, '5701': 1}
+Unreadable spend receipt retained at 0000.json
+F3 snapshot: AccountingQueueSnapshot(status='pending', pending_lines=2, oldest_queued_at=datetime.datetime(2026, 8, 14, 12, 0, tzinfo=TzInfo(0)), source='harness.receipt_queue')
+F4a flush with unreadable dir entry first -> False gateway calls 1 0001 still there False
+
+Interrupted publication from installed wheel
+Kill status 137 then made a new local conversation.
+Ordinary open, no Palace or restore request: note returned True local journal unchanged True
+
+Repaired focused tests
+...............                                                          [100%]
+15 passed in 0.81s
+
+Return 1 gate scripts, installed wheel
+1 first backup: local rows 2, Palace holds 2, state synced
+2 after the Palace lost its rows, two idle passes: calls 1, Palace holds 2, app says synced with count 2
+3 after one new local message, three passes: Palace holds 3 of 3, state synced, error None
+files in an untouched empty journal folder: []
+restored rows: 1
+after: ['.DS_Store', '2ccb8dac3ea38b1923ea9478d3e182bdf4d03651083c49674c17d7f8e20604d2.jsonl']
+
+Audited installed screen and seed
+Palace seeded: 3 conversations 3 rows
+audited-empty visible: synced · 0 records
+
+Repaired installed engine and screen. Browser previously opened its own fourth thread.
+Daemon before opening browser, 0 local rows. Settings API: synced 4
+Installed engine reopened from that checkpoint, before its first pass: starting None
+First pass against same Palace: synced 4
+repaired-empty visible: synced · 4 records
+
+Repaired installed daemon with real PostgreSQL. Wipe the 500 rows, add a new conversation.
+Before wipe all 500 row identities and hashes matched.
+Healthy idle 3.5 seconds: []
+Polled Settings after new thread: [('synced', 500), ('starting', 1), ('syncing', 1), ('syncing', 101), ('syncing', 201), ('syncing', 301), ('syncing', 401), ('synced', 501)]
+Requests from new thread through repair: ['Backup POST 1 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 100 200', 'Backup POST 1 200']
+Restored in 1.72s
+All 501 thread/sequence/hash triples verified before the next probe.
+repaired-rollback visible: synced · 501 records
+
+Real Palace receipt replay with hand-edited queue date and an unreadable entry
+Unreadable spend receipt retained at 0000.json
+Before flush, counted 2 readable lines, age timezone UTC
+Complete flush: False remaining files: ['0000.json']
+Palace distinct verification receipts and USD: 2|0.000000000000
+
+Audited commit and repaired commit versus wheels and installed modules
+Audited source, wheel and serving module: receipt_queue 870dc01e76048715e00ff732fcfa3fbc2f277b0b5088efe0264f04044a24c0cf
+Audited source, wheel and serving module: transcript_sync feb5e20e24ac5878f27d8c9feb4b6d7074b542733ea7b23924560b48ca70a4aa
+Audited source, wheel and serving module: transcript d45131c472bd50f4be0b06fbbd869a2c9c7458198fdfa4617eddc3d13f09090b
+Audited source, wheel and serving module: onboarding 6f1031f8629c701aec23c1892dc34994d6d11879b99233eb5addce7d3c5b3533
+{
+  "harness": {
+    "commit": "d229becaec33fbb6c319de084909ba5335969124",
+    "version": "0.1.142",
+    "wheel_sha256": "4dc53c79b662c6bc10aeb0fe9f09569de89ec8fb32b1921782e09c4a2ae3d27f",
+    "matched_source_wheel_install": {
+      "harness.onboarding": "6f1031f8629c701aec23c1892dc34994d6d11879b99233eb5addce7d3c5b3533",
+      "harness.transcript": "889e85e1fd82d2e7f22efbf3d3c2a51e9171f4852813cef613da5fc2c9805091",
+      "harness.transcript_sync": "cc9b4f59ff9968aa3a9bde857d9aa038916aac5f17328bd7ca8e7a024af36cad",
+      "harness.receipt_queue": "7cba44a675da4b0652517c15a09be16671cbedd07da59c7c42531672f464def8"
+    }
+  },
+  "spine": {
+    "commit": "40a65e670e68ea95f001e3b3cb76ac27b45970ac",
+    "version": "0.1.142",
+    "wheel_sha256": "0954c02a65c84dca2f525df61b350f69e88b6e2701ab2ca481803a8f56d7d4a6",
+    "matched_source_wheel_install": {
+      "spine.spend.service": "9bceb53d146db9af89fa32f2d9507e4744347e8c5b47d78bd1e900e3646a0c84",
+      "spine.transcripts.service": "23d4b0aedbada80d195cc0fb9b798fa5dbc8009e28a42a2026f446cb2c25ac57"
+    }
+  }
+}
+Queued lines: 0
+Palace prompts|lines|USD: 1|2|0.000000000000
+Measured USD including queued receipts once: 0E-12
