@@ -7,14 +7,16 @@
     {
       "repo": "harness",
       "base": "8cce28747a682b34b97b780d26c2df93180745d0",
-      "head": "20f58dbb205ebe0f03d25aed5ad32ab1ca72d242"
+      "head": "d93d3ffc6cae0f3ecbf675dc159a27ee7aea6c83"
     }
   ],
   "unmapped": {
+    "harness/tests/test_receipt_queue.py": "Checks that listeners can read pending accounting when a receipt is queued.",
     "harness/tests/test_visualization.py": "Clock and cursor regressions for the behavior measured by M8QI.",
     "harness/verification/m8qi/FL-061.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-067.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-074.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-104.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-105.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-107.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-108.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
@@ -24,8 +26,10 @@
     "harness/verification/m8qi/FL-113.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-115.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-116.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-117.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-118.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-119.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-120.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-123.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-124.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-126.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
@@ -34,6 +38,12 @@
     "harness/verification/m8qi/FL-132.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-133.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-134.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-151.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-155.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-156.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-159.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-160.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
+    "harness/verification/m8qi/FL-161.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-165.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-168.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/FL-171.png": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
@@ -51,9 +61,10 @@
     "harness/verification/m8qi/SHA256SUMS": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/impacted.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
     "harness/verification/m8qi/ledger-report.json": "M8QI local measurement, coverage, captured Stage evidence or its integrity record.",
-    "harness/web/dist/assets/index-BWYIIaiE.js": "Generated web bundle and index for the Stage module query parameters.",
-    "harness/web/dist/assets/index-DPFqZs3e.js": "Generated web bundle and index for the Stage module query parameters.",
-    "harness/web/dist/index.html": "Generated web bundle and index for the Stage module query parameters."
+    "harness/web/dist/assets/index-BWYIIaiE.js": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
+    "harness/web/dist/assets/index-LH6tr_PF.js": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
+    "harness/web/dist/index.html": "Generated bundle and index for Stage demand and locally acknowledged receipts.",
+    "harness/web/tests/spendTable.test.mjs": "Checks Today across local midnight before minute rates refresh."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -72,6 +83,15 @@
       "protected": true,
       "verdict": "FAIL",
       "screenshot": "FL-074.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
+    "FL-104": {
+      "label": "A draft response to the final synthesis that you tweak and fire, after which the stack switches to the agent that has waited longest for your attention.",
+      "walk": "Tweak the draft on the top card and fire it; the stack moves to the agent that has waited longest.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-104.png",
       "flag": "F086",
       "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
     },
@@ -147,6 +167,15 @@
       "flag": "F086",
       "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
     },
+    "FL-117": {
+      "label": "A proposed reply prefilled and editable; queued prompts advance on Enter with a scrollable queue.",
+      "walk": "Press Enter in the prefilled proposed reply; the next queued prompt comes up and the queue scrolls.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-117.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
     "FL-119": {
       "label": "A Palace State module holding the general state stats.",
       "walk": "Open the Palace State module; the general state stats are there, not in the Spend table.",
@@ -155,6 +184,15 @@
       "screenshot": "FL-119.png",
       "flag": "",
       "observed": "The installed Stage showed Palace State with curator growth and general gauges beside the Spend module with receipt and token totals."
+    },
+    "FL-120": {
+      "label": "One conversation module with stack and focused modes.",
+      "walk": "Toggle the conversation module between stack and focused; the one module shows the stack or a single thread.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-120.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
     },
     "FL-124": {
       "label": "Threads removable or archivable; a back-to-the-stage control on every view.",
@@ -189,6 +227,33 @@
       "protected": true,
       "verdict": "FAIL",
       "screenshot": "FL-134.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
+    "FL-151": {
+      "label": "KV-cache optimization, usage accounting, and sticky sessions on one provider for cache benefits.",
+      "walk": "Send several messages in one thread; the spend module's KV cache column fills in after the first message and the provider stays the same across the thread.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-151.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
+    "FL-155": {
+      "label": "An append-only spend ledger with fine-grain cost history, its smallest grain a spend unit with its own immutable id (a ULID, ADR-024 / A-027), and the spend views derived from it.",
+      "walk": "Send one message, then open the spend ledger; new rows with their own spend unit ids (ULIDs) appear beneath the unchanged older rows, and the spend module's totals add up from them.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-155.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
+    "FL-159": {
+      "label": "The spend module: a row per thread expanding to models, columns input / KV cache / reasoning / output / total / spend per hour, other costs as their own rows, scopable to a thread or stack.",
+      "walk": "Press the plus on one thread row in the spend module; it opens to that thread's models with the columns input, KV cache, reasoning, output, total and spend per hour, with an everything-else row beneath.",
+      "protected": true,
+      "verdict": "FAIL",
+      "screenshot": "FL-159.png",
       "flag": "F086",
       "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
     },
@@ -333,6 +398,33 @@
       "protected": false,
       "verdict": "FAIL",
       "screenshot": "FL-133.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
+    "FL-156": {
+      "label": "Constitution: daily reconciliation of the spend ledger against the cloud invoice with drift alerts, and a memory id on the ledger for cost-versus-earned (cost-attribution packet).",
+      "walk": "Open the spend module's reconciliation row after a day's run; it shows the ledger total beside the invoice total and the drift between them.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-156.png",
+      "flag": "F086",
+      "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
+    },
+    "FL-160": {
+      "label": "Ableton-style line graphs at the bottom showing spend per unit of time for agents, sub-agents, model, memory curation and total.",
+      "walk": "Open the bottom strip; line graphs show spend per unit of time with one line each for agents, sub-agents, model, memory curation and total.",
+      "protected": false,
+      "verdict": "PASS",
+      "screenshot": "FL-160.png",
+      "flag": "",
+      "observed": "Opened the installed bottom strip. Its expanded one-hour view labeled and drew the agent, sub-agent, model, memory curation and total lanes."
+    },
+    "FL-161": {
+      "label": "Constitution: a cache-efficiency view showing that cache-sticky routing pays off (gate-day).",
+      "walk": "Open the cache-efficiency view for a thread; it shows cached tokens against fresh tokens across the thread's messages.",
+      "protected": false,
+      "verdict": "FAIL",
+      "screenshot": "FL-161.png",
       "flag": "F086",
       "observed": "The M8QI walk measured idle traffic and visible feed freshness. This screenshot gives installed Stage context. The full walk specified for this row was outside the packet proof. Its standing verdict is untouched."
     },
@@ -483,12 +575,9 @@
     "FL-101": "unverified",
     "FL-102": "outside diff",
     "FL-103": "outside diff",
-    "FL-104": "outside diff",
     "FL-106": "outside diff",
     "FL-109": "outside diff",
     "FL-114": "outside diff",
-    "FL-117": "outside diff",
-    "FL-120": "outside diff",
     "FL-121": "outside diff",
     "FL-122": "outside diff",
     "FL-125": "outside diff",
@@ -511,17 +600,11 @@
     "FL-148": "outside diff",
     "FL-149": "outside diff",
     "FL-150": "unverified",
-    "FL-151": "outside diff",
     "FL-152": "outside diff",
     "FL-153": "outside diff",
     "FL-154": "outside diff",
-    "FL-155": "outside diff",
-    "FL-156": "outside diff",
     "FL-157": "outside diff",
     "FL-158": "outside diff",
-    "FL-159": "outside diff",
-    "FL-160": "outside diff",
-    "FL-161": "outside diff",
     "FL-162": "outside diff",
     "FL-163": "outside diff",
     "FL-164": "outside diff",
