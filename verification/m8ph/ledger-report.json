@@ -7,14 +7,14 @@
     {
       "repo": "harness",
       "base": "8cce28747a682b34b97b780d26c2df93180745d0",
-      "head": "a1d88cd8908103a8a97eed4d567a4a7ce509241c"
+      "head": "7e3dc67c687e9a4b56933bc5598e82626a9e4831"
     }
   ],
   "unmapped": {
     "harness/.github/workflows/release.yml": "Selects the walked distribution for publication. No installed application surface changes.",
     "harness/tests/test_release_train.py": "Exercises the two starts and rejection of an unapproved archive.",
-    "harness/verification/m8ph/ledger-report.json": "Coverage declaration for this release workflow change.",
     "harness/verification/m8ph/SHA256SUMS": "Digest of the Harness coverage declaration.",
+    "harness/verification/m8ph/ledger-report.json": "Coverage declaration for this release workflow change.",
     "harness/verification/m8ph/impacted.json": "Local generated impact output for this packet."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
