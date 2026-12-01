@@ -434,7 +434,7 @@ def test_a_held_tree_is_not_sent_again(tmp_path):
 
 
 def test_stage_demand_controls_palace_reads_and_advances_the_progress_cursor(tmp_path, monkeypatch):
-    """SD-157: the recorder must stay quiet between page requests, and a mounted view
+    """A-068 / SD-157: the recorder must stay quiet between page requests, and a mounted view
     must see new Palace work after its polling interval without replaying progress."""
     from queue import Queue
     from types import SimpleNamespace
