@@ -62,6 +62,16 @@ try {
   await conversation.getByTestId('active-model').click()
   const device = frame('model_device')
   await waitUntil(async () => (await device.locator('[data-testid="model-browser-list"] li').count()) > 50)
+  // M8LW / SD-137: independent country settings expose readable on/off state.
+  const countries = device.locator('details').filter({ has: device.locator('summary').filter({ hasText: 'Country filters' }) })
+  await countries.locator('summary').click()
+  const switches = countries.getByRole('switch')
+  expect(await switches.count() === 2, 'each unknown-country setting is a switch')
+  expect(await countries.locator('input[type=checkbox]').count() === 0, 'country filters use no native checkbox')
+  for (const control of await switches.all()) {
+    expect(['true', 'false'].includes(await control.getAttribute('aria-checked')), 'country switch exposes its state')
+  }
+  await countries.locator('summary').click()
   const scores = await device.locator('[data-testid="model-browser-list"] li .model-row__pick > span:nth-child(2)').allTextContents()
   const ranked = scores.filter((value) => value !== '—').map(Number)
   expect(ranked.slice(0, 20).every((value, index, all) => index === 0 || all[index - 1] >= value), `rank order broken: ${scores.slice(0, 20)}`)
