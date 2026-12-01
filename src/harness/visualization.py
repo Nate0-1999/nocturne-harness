@@ -17,6 +17,9 @@ from stat import S_ISDIR, S_ISLNK
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from harness import swarm_trace
 
 # M3HW: re-walking project trees may use at most this share of one core.
 _WALK_SHARE = 0.02
@@ -338,6 +341,15 @@ def _profile_row(fold: dict, row: dict) -> None:
     """SD-098: fold one journal row into the thread's runs. Every record carries its time."""
     at = _seconds(row["captured_at"])
     record = row.get("record_type")
+    if record == "swarm_action":
+        edge = row["edge"]
+        fold.setdefault("swarm", []).append(edge)
+        detail = row["details"]
+        if edge["kind"] == "cut":
+            detail = {"pieces": [p["id"] for p in detail.get("pieces", [])]}
+        if detail:
+            fold.setdefault("swarm_details", {})[edge["action_id"]] = detail
+        return
     if record == "message":
         message = row.get("message") or {}
         if message.get("role") == "user" and message.get("run_id"):
@@ -569,6 +581,17 @@ def agent_profile(
     runs, tasks = fold["runs"], fold["tasks"]
     chosen = run_id if run_id in runs else next(reversed(runs), None)
     return {
+        **(
+            {
+                "swarm": {
+                    **swarm_trace.display(fold["swarm"], fold["offset"]),
+                    "details": fold.get("swarm_details", {}),
+                }
+            }
+            if fold.get("swarm")
+            and (not run_id or any(edge["loop_run_id"] == run_id for edge in fold["swarm"]))
+            else {}
+        ),
         "now": now,
         "runs": [
             {
@@ -856,6 +879,11 @@ def _fold_trails(trails: dict, ts: str, points: list) -> None:
             trail.append(point)
 
 
+class DrawnRequest(BaseModel):
+    position: int
+    marks: list[dict[str, str | int | None]]
+
+
 def mount_visualization_routes(
     app: FastAPI,
     *,
@@ -865,6 +893,7 @@ def mount_visualization_routes(
     graph_reader,
     curator_reader,
     spend_reader,
+    jobs_reader=None,
     progress_reader,
     retention: timedelta | None = None,
 ) -> None:
@@ -975,6 +1004,27 @@ def mount_visualization_routes(
                 return agent_profile(journal, home, profiles, thread_id, run_id)
 
         return JSONResponse(await asyncio.to_thread(read))
+
+    @app.post("/v1/profile/{thread_id}/proof")
+    async def check_marks(thread_id: str, body: DrawnRequest):
+        jobs = await jobs_reader()
+        run = next(
+            (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")), None
+        )
+        if not run:
+            raise HTTPException(404, "Request unavailable.")
+        try:
+            return await asyncio.to_thread(
+                swarm_trace.compare,
+                history._connect,
+                journal,
+                thread_id,
+                run,
+                body.position,
+                body.marks,
+            )
+        except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+            raise HTTPException(409, "Journal unavailable or changed.") from exc
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)

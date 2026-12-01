@@ -7,10 +7,11 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from spine.jobs import WorkflowDefinition
 
 from harness.bundle import SealedTools, bundle_definition, bundle_record
@@ -19,6 +20,7 @@ from harness.model_policy import ModelPolicyResolver, parse_model_policy
 from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_home
 from harness.spend_walls import workflow_budget
 from harness.spine_client import MemoryGraphQuery, SpineClientError
+from harness.swarm import SwarmRequest, current
 
 
 class WorkflowTurnRunner:
@@ -30,7 +32,9 @@ class WorkflowTurnRunner:
         if definition is None:
             return await self.delegate.run(**kwargs)
         with workflow_budget(definition.budget_usd):
-            return await self.delegate.run_workflow(memory_scope=definition.memory_scope, **kwargs)
+            return await self.delegate.run_workflow(
+                memory_scope="none" if current.get() else definition.memory_scope, **kwargs
+            )
 
 
 class WorkflowModelResolver:
@@ -67,9 +71,15 @@ class WorkflowSave(BaseModel):
     grants_confirmed: bool = False
 
 
+class RequestInput(BaseModel):
+    key: UUID
+    text: str = Field(min_length=1)
+
+
 class JobScheduler:
-    def __init__(self, *, spine, settings, loop, definitions, toolset_for):
+    def __init__(self, *, spine, settings, loop, definitions, toolset_for, journal=None):
         self.spine, self.settings, self.loop = spine, settings, loop
+        self.journal = journal
         self.definitions, self.toolset_for = definitions, toolset_for
         self.tasks: dict[str, asyncio.Task] = {}
         self.active: dict[str, dict] = {}
@@ -207,6 +217,14 @@ class JobScheduler:
         if definition.bundle is not None and definition.bundle != kept:
             raise ValueError("A recipe never carries `bundle`; save its folder to record it.")
         added = [wall for wall in definition.allow if not replaced or wall not in replaced.allow]
+        if (
+            definition.request_timeout_seconds
+            and not body.grants_confirmed
+            and definition != replaced
+        ):
+            raise ValueError(
+                "Confirm the planning skill, text-only workers, budget and deadline at save."
+            )
         if added and not body.grants_confirmed:
             # ADR-015 / A-084: a declared grant escalates only once the owner confirms it.
             raise ValueError(
@@ -234,9 +252,13 @@ class JobScheduler:
             },
         )
 
-    async def launch(self, job, *, manual=False, cursor=None):
-        if manual and any(
-            r and r["job_id"] == job["job_id"] for r in self._results("json").values()
+    async def launch(self, job, *, manual=False, cursor=None, request=None):
+        if request and urlsplit(self.settings.spine_url).hostname not in {"localhost", "127.0.0.1"}:
+            raise SpineClientError("Submit Swarm requests to a local Palace.")
+        if (
+            not request
+            and manual
+            and any(r and r["job_id"] == job["job_id"] for r in self._results("json").values())
         ):
             raise SpineClientError("The last run finished. Waiting for the Palace to confirm.")
         definition = WorkflowDefinition.model_validate(job["definition"])
@@ -252,12 +274,15 @@ class JobScheduler:
                 "machine_id": self.settings.machine_id,
                 "run_id": run_id,
                 "thread_id": thread_id,
-                "trigger_key": key,
+                "trigger_key": str(request.key) if request else key,
+                **({"request_text": request.text} if request else {}),
                 "expected_revision": job["revision"],
                 "trigger_cursor": cursor,
                 "manual": manual,
             },
         )
+        if run["run_id"] != run_id:
+            return run
         self.definitions[thread_id] = definition
         task = asyncio.create_task(self._execute(run, definition), name=f"job-{run_id}")
         self.tasks[run_id] = task
@@ -291,6 +316,8 @@ class JobScheduler:
                             _atomic_write_config(
                                 self.results / f"{run_id}.settled", json.dumps(result)
                             )
+                        elif result.get("swarm_thread"):
+                            self._settle_request(run_id, result)
                         (self.results / f"{run_id}.json").unlink(missing_ok=True)
                 if not recovered:
                     # Another job can finish while the Palace snapshot or a retry is in flight.
@@ -351,7 +378,14 @@ class JobScheduler:
             await self._finish(run_id, result["state"], result["verdict"])
         except SpineClientError:
             return
+        if result.get("swarm_thread"):
+            self._settle_request(run_id, result)
         (self.results / f"{run_id}.json").unlink(missing_ok=True)
+
+    def _settle_request(self, run_id, result):
+        from harness.swarm_trace import settle
+
+        settle(self.journal, result["swarm_thread"], run_id, result["state"])
 
     async def _finish(self, run_id, state, verdict):
         await self.spine.job_write(
@@ -380,13 +414,20 @@ class JobScheduler:
 
         state, verdict = "failed", "Workflow did not complete."
         crossings = sealed = None
+        swarm = SwarmRequest(run, self.journal) if run.get("request") else None
+        token = current.set(swarm)
         try:
-            if definition.bundle:
+            if swarm:
+                swarm.edge(run_id, "request", "start")
+            if definition.bundle and not swarm:
                 sealed = SealedTools.seal(
                     Path(definition.folder), definition.bundle, definition.name
                 )
-            await self.loop.request_snapshot(thread_id, observe, workspace_root=definition.folder)
-            if definition.allow or sealed:
+            if not swarm:
+                await self.loop.request_snapshot(
+                    thread_id, observe, workspace_root=definition.folder
+                )
+            if not swarm and (definition.allow or sealed):
                 # A-084: the walls the owner declared at save, and the bundle's tools, for this run.
                 crossings = self.toolset_for(thread_id).crossings
                 crossings.thread.update(definition.allow)
@@ -396,11 +437,28 @@ class JobScheduler:
                 + "\n\nComplete the work so this exit check succeeds:\n"
                 + definition.exit_condition
             )
-            loop_run_id = await self.loop.submit(
-                thread_id=thread_id, prompt_id=generate_ulid(), prompt=prompt, sink=observe
-            )
-            result = await done
-            if result["stop_reason"] == "end_turn":
+            timeout = None
+            if swarm:
+                prompt = (
+                    f"Saved workflow instructions:\n{definition.prompt}\n\n"
+                    f"Request:\n{run['request']['input']}"
+                )
+                deadline = datetime.fromisoformat(run["request"]["deadline"])
+                timeout = (deadline - datetime.now(UTC)).total_seconds()
+                if timeout <= 0:
+                    raise TimeoutError
+            async with asyncio.timeout(timeout):
+                if swarm:
+                    await self.loop.request_snapshot(
+                        thread_id, observe, workspace_root=definition.folder
+                    )
+                loop_run_id = await self.loop.submit(
+                    thread_id=thread_id, prompt_id=generate_ulid(), prompt=prompt, sink=observe
+                )
+                result = await asyncio.shield(done)
+            if swarm and result["stop_reason"] == "end_turn" and swarm.answer:
+                state, verdict = "completed", swarm.answer
+            elif not swarm and result["stop_reason"] == "end_turn":
                 marker = f"NOCTURNE_JOB_CHECK_{run_id}"
                 await self.toolset_for(thread_id).move(Path(definition.folder))
                 checked = await self.toolset_for(thread_id).execute(
@@ -418,18 +476,27 @@ class JobScheduler:
                 state = "cancelled" if result["stop_reason"] == "cancelled" else "failed"
                 reason = result.get("error_message")
                 verdict = f"Run ended: {result['stop_reason']}." + (f" {reason}" if reason else "")
+        except TimeoutError:
+            if loop_run_id is not None:
+                await self.loop.cancel(thread_id=thread_id, run_id=loop_run_id)
+                await done
+            verdict = "The request reached its deadline."
         except asyncio.CancelledError:
             if loop_run_id is not None:
                 await self.loop.cancel(thread_id=thread_id, run_id=loop_run_id)
+                if swarm:
+                    await done
             state, verdict = "cancelled", "Stopped explicitly or during daemon shutdown."
         except Exception as exc:
             verdict = f"Workflow failed: {exc}"
         finally:
+            current.reset(token)
             result = {
                 "job_id": run["job_id"],
                 "name": definition.name,
                 "state": state,
                 "verdict": verdict,
+                **({"swarm_thread": thread_id} if swarm else {}),
             }
             if crossings is not None:
                 crossings.thread.difference_update(definition.allow)
@@ -467,13 +534,13 @@ class JobScheduler:
             return await save_job(generate_ulid(), body)
 
         @app.post("/v1/jobs/{job_id}/run")
-        async def run_job(job_id: str):
+        async def run_job(job_id: str, body: RequestInput | None = None):
             try:
                 snapshot = await self.snapshot()
                 job = next((job for job in snapshot["jobs"] if job["job_id"] == job_id), None)
                 if job is None:
                     raise HTTPException(404, "Workflow not found.")
-                return await self.launch(job, manual=True)
+                return await self.launch(job, manual=True, request=body)
             except SpineClientError as exc:
                 raise HTTPException(409, str(exc)) from exc
 

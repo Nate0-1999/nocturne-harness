@@ -104,12 +104,18 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
         job_id = args.job_id or generate_ulid()
         method, path = "PUT", f"/v1/jobs/{job_id}"
         body = {"definition": definition.model_dump(mode="json")}
-        if definition.allow:
+        if definition.allow or definition.request_timeout_seconds:
             # ADR-015 / A-084: the owner sees the declared grants and confirms them once, here.
             question = (
                 f"{definition.name} may cross these walls unattended: "
                 f"{', '.join(definition.allow)}. Allow? [y/N] "
             )
+            if definition.request_timeout_seconds:
+                question = (
+                    f"Approve {definition.name} with enhanced planning, text-only workers, "
+                    f"{definition.model_policy}, ${definition.budget_usd} and "
+                    f"{definition.request_timeout_seconds}s per request? [y/N] "
+                )
             if not args.yes and prompt(question).strip().lower() not in {"y", "yes"}:
                 raise OnboardingError("Not saved: the declared grants were not confirmed.")
             body["grants_confirmed"] = True

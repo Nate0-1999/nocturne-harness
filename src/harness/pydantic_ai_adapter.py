@@ -537,6 +537,14 @@ class WorkspaceCapability(Capability[MemoryToolContext]):
         )
 
 
+def swarm_delegate(dispatch):
+    async def delegate_task(ctx: RunContext, piece_id: str) -> str:
+        """Run one saved public brief. Send both piece IDs in the same model response."""
+        return await dispatch(ctx.run_step, piece_id)
+
+    return delegate_task
+
+
 class DelegateCapability(Capability[MemoryToolContext]):
     """One bounded worker return through the ordinary Pydantic AI tool seam."""
 

@@ -99,6 +99,7 @@ from harness.spend import (
     SpendPurpose,
     model_response_receipts,
 )
+from harness.swarm import current as swarm_request
 from harness.tools_memory import MemoryToolContext
 from harness.toolset import PermissionJudge
 from harness.toolset_runtime import LazyStandardToolset
@@ -424,8 +425,12 @@ class PydanticAITurnRunner:
 
             context = replace(context, return_share=share, record_cut=record_cut)
 
-            async def delegate(task: str, share_percent: float | None = None) -> str:
-                worker_id = generate_ulid()
+            swarm = swarm_request.get()
+
+            async def delegate(
+                task: str, share_percent: float | None = None, *, worker_id=None
+            ) -> str:
+                worker_id = worker_id or generate_ulid()
                 steps = WorkerStepsCapability(emit.event, worker_id, task)  # A-093
                 worker_share = bounds.share(limit_tokens, share_percent)
                 location = context.toolset.location() if context.toolset is not None else None
@@ -434,7 +439,7 @@ class PydanticAITurnRunner:
                 try:
                     toolset = (
                         None
-                        if location is None
+                        if location is None or swarm is not None
                         else LazyStandardToolset(
                             cwd=location.cwd,
                             workspace_root=location.workspace_root,
@@ -462,7 +467,14 @@ class PydanticAITurnRunner:
                     # Over the share: sent back to shorten by exactly D, twice; then cut.
                     for attempt in range(1, 4):
                         with capture_run_messages() as worker_messages:
-                            result = await self._agent.worker_agent.run(
+                            worker_agent = self._agent.worker_agent
+                            if swarm is not None:
+                                from pydantic_ai import Agent
+
+                                worker_agent = Agent(
+                                    instructions="Complete the supplied brief using its text only."
+                                )
+                            result = await worker_agent.run(
                                 prompt,
                                 # M3W6B-18: a sent-back worker wrote a new file though told not
                                 # to; it only shortens its return, with its tools off.
@@ -580,6 +592,27 @@ class PydanticAITurnRunner:
                 finally:
                     if toolset is not None:
                         await toolset.close()
+
+            if swarm is not None:
+                swarm.loop_run_id = emit.run_id
+                with capture_run_messages() as captured:
+                    result = await swarm.manage(
+                        prompt,
+                        delegate,
+                        model=selected_model,
+                        model_settings=model_settings,
+                        usage=run_usage,
+                        usage_limits=self._agent.usage_limits,
+                    )
+                await emit.text(result.output)
+                usage = _usage_snapshot(run_usage)
+                await bridge.publish_usage(usage)
+                return TurnOutcome(
+                    StopReason("end_turn"),
+                    tuple(result.all_messages()),
+                    usage,
+                    assistant_text=result.output,
+                )
 
             if self._extraction is not None:
                 context = replace(context, delegate=delegate)

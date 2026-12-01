@@ -827,6 +827,13 @@ class TranscriptJournal:
                 },
             )
 
+    def append_swarm(self, thread_id: str, edge: dict, details: dict) -> None:
+        with self._lock:
+            self._append(
+                thread_id,
+                {"version": 1, "record_type": "swarm_action", "edge": edge, "details": details},
+            )
+
     def append_worker_return(
         self,
         thread_id: str,

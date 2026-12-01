@@ -1476,6 +1476,7 @@ def create_dev_app(
     )
 
     job_scheduler = JobScheduler(
+        journal=journal,
         spine=owned_spine,
         settings=configured,
         loop=loop,
@@ -2114,6 +2115,7 @@ def create_dev_app(
         configure_extraction_routes(app)
         mount_visualization_routes(
             app,
+            jobs_reader=lambda: owned_spine.jobs(configured.machine_id),
             home=home,
             journal=journal,
             root=discovery_root,

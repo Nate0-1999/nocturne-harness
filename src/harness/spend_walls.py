@@ -18,6 +18,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from harness.run_protocol import RunEmitter
 from harness.spend import SpendGateway, _native_cost, _provider_details
 from harness.spine_client import SpendEventsRequest, SpendEventsResponse, SpendTableSnapshot
+from harness.swarm import model_interval
 
 
 class SpendLimits(BaseModel):
@@ -182,7 +183,8 @@ class SpendWallModel(WrapperModel):
         run = _current.get()
         if run is not None:
             await run.walls.check(run)
-        response = await super().request(*args, **kwargs)
+        with model_interval():
+            response = await super().request(*args, **kwargs)
         if run is not None:
             await run.walls.observe(run, response)
         return response
