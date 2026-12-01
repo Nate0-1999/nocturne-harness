@@ -418,7 +418,8 @@ class JobScheduler:
         token = current.set(swarm)
         try:
             if swarm:
-                swarm.edge(run_id, "request", "start")
+                received = datetime.fromisoformat(run["request"]["received"])
+                swarm.edge(run_id, "request", "start", at_us=round(received.timestamp() * 1e6))
             if definition.bundle and not swarm:
                 sealed = SealedTools.seal(
                     Path(definition.folder), definition.bundle, definition.name

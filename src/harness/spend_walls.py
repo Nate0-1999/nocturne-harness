@@ -18,6 +18,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from harness.run_protocol import RunEmitter
 from harness.spend import SpendGateway, _native_cost, _provider_details
 from harness.spine_client import SpendEventsRequest, SpendEventsResponse, SpendTableSnapshot
+from harness.swarm import current as swarm_request
 from harness.swarm import model_interval
 
 
@@ -161,6 +162,8 @@ class SpendWalls:
 
     @staticmethod
     async def _card(run: _RunSpend, decision: str, reason: str) -> None:
+        if (request := swarm_request.get()) is not None:
+            request.point("spend_wall", decision, evidence=reason)
         await run.emitter.event(
             {
                 "event_kind": "boundary_card",
