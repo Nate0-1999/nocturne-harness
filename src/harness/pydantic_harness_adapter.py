@@ -251,6 +251,19 @@ _SHELL_WRITE_REMEDY = (
     "The shell writes only inside {location}. Move to the folder you need to change and "
     "run the command there; git commands on this repository work from any folder inside it."
 )
+# The forms a tool uses to name a path the fence refused (cat, git, mv, python, zsh).
+_REFUSED_PATHS = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"([^\s:'\"()]+)['\"]?\)?: (?:operation not permitted|permission denied)",
+        r"(?:operation not permitted|permission denied): '?([^\s:']+)",
+        r"rename (\S+) to \S+: operation not permitted",
+    )
+)
+_SHELL_KEYS_REMEDY = (
+    "Nocturne's shell never reads, moves or renames the owner's keys and sign-ins, and {path} "
+    "holds them. Work without its contents, or ask the owner for what this command needs."
+)
 _NO_NETWORK = re.compile(
     r"nodename nor servname|could not resolve host|getaddrinfo|name resolution|"
     r"network is unreachable",
@@ -416,6 +429,27 @@ def _credential_path(target: Path) -> bool:
     )
 
 
+def _denied_reads(workspace_root: Path) -> set[Path]:
+    """ADR-015 / M8FC: the one list of key and sign-in paths no shell command reads, on
+    either platform: a secret the agent may use is not a secret it may read."""
+    home = nocturne_home().resolve()
+    denied = {home / "vault", home / "env", *(home / "symphonies").glob("*/env")}
+    denied.update(
+        Path.home() / name
+        for name in (*_CREDENTIAL_SEGMENTS, ".config/gcloud", ".codex", ".claude", ".claude.json")
+    )
+    # F217: a command assembled at runtime cannot bypass the credential-path wall.
+    for root, dirs, files in os.walk(workspace_root):
+        here = Path(root)
+        denied.update(here / name for name in files if _credential_path(here / name))
+        # M8FC: a folder is hidden for its own name (.ssh); a file's name on a folder, such as
+        # the model libraries' `credentials` packages, hid code that `import harness` loads.
+        folders = [name for name in dirs if _credential_path(here / name / "any")]
+        denied.update(here / name for name in folders)
+        dirs[:] = [name for name in dirs if name not in folders]
+    return {path.resolve() for path in denied}
+
+
 def _clean_path(raw_path: object, *, default: str | None = None) -> str:
     if raw_path is None and default is not None:
         return default
@@ -550,6 +584,7 @@ class PydanticHarnessToolset:
         self._closed = False
         self._background_shells: dict[str, tuple[ShellToolset, RunContext[Any]]] = {}
         self._scratch: Path | None = None
+        self._denied: list[Path] = []
         self._emit("spawn", location.cwd)
 
     @classmethod
@@ -1000,7 +1035,29 @@ class PydanticHarnessToolset:
         finally:
             await shell.__aexit__()
         self._emit("write", self._location.cwd)
-        if "operation not permitted" in result.lower() or "read-only file system" in result.lower():
+        root = self._location.workspace_root
+        refused = [
+            (self._location.cwd / found.group(1)).resolve()
+            for pattern in _REFUSED_PATHS
+            for found in pattern.finditer(result)
+        ]
+        if key := next(
+            (
+                path
+                for path in self._denied
+                for hit in refused
+                # The path itself, a path inside it, or a workspace folder holding it.
+                if hit == path
+                or path in hit.parents
+                or (hit in path.parents and root in hit.parents)
+            ),
+            None,
+        ):
+            # M8FC: the kernel's refusal names no reason; say it is a key, not a write wall.
+            result += "\n" + _SHELL_KEYS_REMEDY.format(path=key)
+        elif (
+            "operation not permitted" in result.lower() or "read-only file system" in result.lower()
+        ):
             # F134 (M3EX-02): the sandbox's refusal names the movement remedy.
             result += "\n" + _SHELL_WRITE_REMEDY.format(location=self._location.cwd)
         if _NO_NETWORK.search(result):
@@ -1008,7 +1065,6 @@ class PydanticHarnessToolset:
             result += "\n" + _SHELL_NETWORK_REMEDY.format(
                 location=self._location.cwd, command=arguments.get("command")
             )
-        root = self._location.workspace_root
         for missing in (
             found.group(1) for pattern in _MISSING_PATHS for found in pattern.finditer(result)
         ):
@@ -1157,6 +1213,18 @@ class PydanticHarnessToolset:
         crossed_writes = "".join(
             f"(subpath {json.dumps(str(folder))}) " for folder in self.crossings.folders()
         )
+        self._denied = denied = sorted(_denied_reads(self._location.workspace_root))
+        # M8FC: Seatbelt follows names, so the list also refuses renaming or linking a listed
+        # path, or renaming a folder above it, into a name the list does not hold. Size and
+        # dates stay readable: git must see a tracked .env.example is unchanged.
+        denied_reads = "".join(
+            f"(literal {json.dumps(str(path))}) (subpath {json.dumps(str(path))}) "
+            for path in denied
+        )
+        denied_moves = "".join(
+            f"(literal {json.dumps(str(path))}) "
+            for path in sorted({above for path in denied for above in path.parents})
+        )
         profile = (
             "(version 1) (deny default) (allow process*) (allow file-read*) "
             "(allow sysctl-read) (allow mach-lookup) "
@@ -1164,6 +1232,8 @@ class PydanticHarnessToolset:
             f"{git_writes}{environment_writes}{crossed_writes}"
             '(literal "/dev/null"))'
             f" (allow file-write* (subpath {json.dumps(str(self._scratch))}))"
+            f" (deny file-read-data file-write* {denied_reads})"
+            f" (deny file-write-unlink {denied_moves})"
             # WALL credentials / A-084: workflow key values are read by bundle tools only.
             f" (deny file-read* (subpath {json.dumps(str((nocturne_home() / 'vault').resolve()))}))"
             # F198: the owner allowed this thread's remote crossing on its card.
@@ -1188,18 +1258,7 @@ class PydanticHarnessToolset:
             if environment_target is not None:
                 writable.append(environment_target)
             arguments = linux_fence(writable=writable, remote=remote)
-            home = nocturne_home().resolve()
-            credentials = {home / "vault", home / "env"}
-            credentials.update(Path.home() / name for name in _CREDENTIAL_SEGMENTS)
-            credentials.add(Path.home() / ".config/gcloud")
-            # F217: a command assembled at runtime cannot bypass the credential-path wall.
-            for root, dirs, files in os.walk(self._location.workspace_root):
-                for name in [*dirs, *files]:
-                    target = Path(root) / name
-                    if _credential_path(target):
-                        credentials.add(target)
-                dirs[:] = [name for name in dirs if not _credential_path(Path(root) / name)]
-            deny_paths(arguments, credentials, scratch=self._scratch)
+            deny_paths(arguments, set(denied), scratch=self._scratch)
             redirect = ""
             policy = self._scratch / "network.bpf"
             if not policy.exists():
