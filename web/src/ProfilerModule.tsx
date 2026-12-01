@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRackPlugin, useRackSnapshot } from './rack'
 import { Button, Chip, EmptyState, ModuleHeader } from './kit'
 import { MemoryCard } from './MemoryCard'
+import { RequestMarks, type RequestTrace } from './SwarmRequest'
 import './assets/profiler.css'
 
 /** SD-098: the owner's profiler. One row for the kickoff agent, its sub-agents (and a Symphony's
@@ -24,7 +25,7 @@ interface Agent {
   children: Agent[]
 }
 interface RunEntry { id: string; start: number; end: number | null; task: string }
-interface Profile { now: number; runs: RunEntry[]; run: Agent | null }
+interface Profile { now: number; runs: RunEntry[]; run: Agent | null; swarm?: RequestTrace }
 
 const KIND_WORDS: Record<StepKind, string> = { model: 'Model wait', tool: 'Tool', skill: 'Skill', memory: 'Memory check' }
 const LABEL_CHARACTER_PX = 6.6
@@ -96,11 +97,12 @@ function Profiler({ threadId }: { threadId: string | null }) {
 
   const run = profile?.run ?? null
   const live = run !== null && running(run)
+  const watchingRequest = !!profile?.swarm && opened !== null
   useEffect(() => {
-    if (!live) return
+    if (!live && !watchingRequest) return
     const timer = globalThis.setTimeout(() => setRefresh((value) => value + 1), 1000)
     return () => globalThis.clearTimeout(timer)
-  }, [live, refresh])
+  }, [live, watchingRequest, refresh])
 
   const shown = run !== null && (live || opened !== null) ? run : null
   const charted = shown !== null
@@ -169,8 +171,8 @@ function Profiler({ threadId }: { threadId: string | null }) {
         onClick={() => { setOpened(null); setChosen(null) }} />}
     </ModuleHeader>
     {failed && <p role="alert">The profile could not be loaded. Reload to try again.</p>}
-    {shown && <div className="profiler-chart" ref={chart} data-testid="profiler-chart" data-live={live || undefined}>
-      <ol>{row(shown, 0)}</ol>
+    {shown && !(profile?.swarm && failed) && <div className="profiler-chart" ref={chart} data-testid="profiler-chart" data-live={live || undefined}>
+      {profile?.swarm && threadId ? <RequestMarks thread={threadId} trace={profile.swarm} now={now} /> : <ol>{row(shown, 0)}</ol>}
     </div>}
     {picked?.given && <GoingIn agent={picked} onClose={() => setChosen(null)} />}
     {!shown && profile && <>

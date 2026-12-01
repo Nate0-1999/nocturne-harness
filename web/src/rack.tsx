@@ -97,8 +97,8 @@ export interface RackSnapshot {
 }
 
 export type RackAction =
-  | { type: 'jobs.save'; job_id?: string; definition: JsonValue; expected_revision: number; enabled: boolean }
-  | { type: 'jobs.run'; job_id: string }
+  | { type: 'jobs.save'; job_id?: string; definition: JsonValue; expected_revision: number; enabled: boolean; grants_confirmed?: boolean }
+  | { type: 'jobs.run'; job_id: string; request?: { key: string; text: string } }
   | { type: 'jobs.stop'; run_id: string }
   | { type: 'jobs.deliver'; workflow: string; target: string; action: 'push' | 'promote' }
   | { type: 'policies.load' }
@@ -199,6 +199,7 @@ export interface RackQueryRequest {
   as_of?: string | null
   thread_id?: string
   thread_ids?: string[]
+  proof?: { position: number; marks: Record<string, string | number | null>[] }
   /** profile: the run to open; the thread's newest run when absent. */
   run_id?: string
   /** visualization: digests of the directory trees the module already holds; those arrive without their nodes. */
@@ -581,7 +582,7 @@ function dispatchRackAction<Action extends RackAction>(
       case 'jobs.save':
         return fetchJson(action.job_id ? `/v1/jobs/${encodeURIComponent(action.job_id)}` : '/v1/jobs', {
           method: action.job_id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ definition: action.definition, expected_revision: action.expected_revision, enabled: action.enabled }),
+          body: JSON.stringify({ definition: action.definition, expected_revision: action.expected_revision, enabled: action.enabled, grants_confirmed: action.grants_confirmed }),
         }) as Promise<RackActionResult<Action>>
       case 'jobs.deliver':
         return fetchJson('/v1/targets', {
@@ -589,7 +590,9 @@ function dispatchRackAction<Action extends RackAction>(
           body: JSON.stringify({ workflow: action.workflow, target: action.target, action: action.action }),
         }) as Promise<RackActionResult<Action>>
       case 'jobs.run':
-        return fetchJson(`/v1/jobs/${encodeURIComponent(action.job_id)}/run`, { method: 'POST' }) as Promise<RackActionResult<Action>>
+        return fetchJson(`/v1/jobs/${encodeURIComponent(action.job_id)}/run`, {
+          method: 'POST', ...(action.request && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(action.request) }),
+        }) as Promise<RackActionResult<Action>>
       case 'jobs.stop':
         return fetchJson(`/v1/job-runs/${encodeURIComponent(action.run_id)}/stop`, { method: 'POST' }) as Promise<RackActionResult<Action>>
       case 'draft.update':
@@ -937,6 +940,12 @@ export const rackQuerySurface: RackQuerySurface = {
       return parseRackQueryResult(await fetchJson('/v1/rack/query?resource=palace'))
     }
     if (request.resource === 'profile') {
+      if (request.proof && request.thread_id) {
+        const data = await fetchJson(`/v1/profile/${encodeURIComponent(request.thread_id)}/proof`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request.proof),
+        })
+        return { status: 'live', as_of: null, data }
+      }
       const url = new URL('/v1/profile', globalThis.location.origin)
       url.searchParams.set('thread_id', request.thread_id ?? '')
       if (request.run_id) url.searchParams.set('run_id', request.run_id)
