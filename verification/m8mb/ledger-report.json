@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "8cce28747a682b34b97b780d26c2df93180745d0",
-      "head": "ddc5c3962bab18584dad07e4e68dba02bcd6136e"
+      "head": "6728e4cfb866a10c4204e66ddf43ea3048b15ce8"
     }
   ],
   "unmapped": {
@@ -15,7 +15,10 @@
     "harness/verification/m8mb/build-decision.png": "Packet verification evidence, coverage declaration or checksum.",
     "harness/verification/m8mb/database-results.txt": "Packet verification evidence, coverage declaration or checksum.",
     "harness/verification/m8mb/install-hashes.json": "Packet verification evidence, coverage declaration or checksum.",
-    "harness/verification/m8mb/ledger-report.json": "Packet verification evidence, coverage declaration or checksum."
+    "harness/verification/m8mb/ledger-report.json": "Packet verification evidence, coverage declaration or checksum.",
+    "harness/verification/m8mb/r1-decision.png": "Packet verification evidence, coverage declaration or checksum.",
+    "harness/verification/m8mb/return-1-checks.txt": "Packet verification evidence, coverage declaration or checksum.",
+    "harness/verification/m8mb/return-1-install-hashes.json": "Packet verification evidence, coverage declaration or checksum."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {},
