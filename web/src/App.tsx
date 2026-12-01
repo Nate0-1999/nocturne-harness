@@ -2083,7 +2083,7 @@ function ThreadsModule() {
     }).catch(() => undefined)
   }, [query, snapshot.catalog.length])
   const sortedCatalog = useMemo(
-    () => snapshot.catalog.filter((entry) => !entry.archived && !jobThreadIds.has(entry.thread_id))
+    () => snapshot.catalog.filter((entry) => !entry.archived && (entry.damage || !jobThreadIds.has(entry.thread_id)))
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at)),
     [snapshot.catalog, jobThreadIds],
   )
@@ -2265,6 +2265,14 @@ function ThreadsModule() {
           const runtime = snapshot.threads[entry.thread_id]
           const isSelected = entry.thread_id === snapshot.selectedThreadId
           const title = titles.get(entry.thread_id) ?? visibleThreadTitle(entry.title)
+          if (entry.damage) return (
+            <div key={entry.thread_id} className="thread-item" data-thread-id={entry.thread_id}>
+              <div className="thread-item__select" aria-disabled="true">
+                <span className="thread-item__title">{title}</span>
+                <span className="thread-item__recovery">{entry.damage}</span>
+              </div>
+            </div>
+          )
           const liveState = runtime?.activeRun?.state
           const queueCount = runtime?.queuedPrompts.length ?? 0
           const outboundCount = runtime?.outboundPrompts.length ?? 0
