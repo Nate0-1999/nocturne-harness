@@ -3141,7 +3141,7 @@ function ThreadEndModule({ inline = false }: { inline?: boolean }) {
     <div className="thread-end-module">
       {cards.length === 0 ? (inline ? null : (
         <section aria-label="Thread memory review" className="thread-end-card thread-end-card--empty">
-          <EmptyLine title="Duplicate lessons are folded out; only durable candidates need review.">Suggested memories from archived threads appear here.</EmptyLine>
+          <EmptyLine title="Duplicate lessons are folded out; only durable candidates need review.">No suggestions from archived threads.</EmptyLine>
         </section>
       )) : (
         <ThreadEndCard
