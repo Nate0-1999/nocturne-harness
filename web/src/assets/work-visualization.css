@@ -9,6 +9,10 @@
 .work-viz button:focus-visible,.work-viz select:focus-visible{outline:2px solid #89dbef;outline-offset:2px}
 .work-viz__toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 20px;color:#bcc2cd;font-size:var(--text-md);background:#05080e}
 .work-viz__toolbar label{display:flex;gap:7px;align-items:center;color:var(--dim);font:var(--text-xs) var(--data-font);letter-spacing:.08em;text-transform:uppercase}
+.work-viz__toolbar .kit-switch, .work-viz__toolbar .kit-select, .work-viz .kit-segmented > button { box-sizing: border-box; min-height: var(--control-height); }
+@media (pointer: coarse) {
+  .work-viz__toolbar .kit-switch, .work-viz__toolbar .kit-select, .work-viz .kit-segmented > button { min-height: 2.75rem; }
+}
 .work-viz__scrub{flex:1;min-width:150px;white-space:nowrap}.work-viz__scrub input{flex:1;min-width:0}
 .work-viz__project{display:flex;align-items:center;gap:8px;padding:4px 20px;font-size:var(--text-md);color:#98a1b5}.work-viz__project .kit-select-wrap{max-width:85%;min-width:0}
 /* M4VW: the readout sits under the drawing, never over it. */

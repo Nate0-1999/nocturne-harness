@@ -10,7 +10,7 @@ import type {
   SymphonyRecipeStep,
 } from './protocol'
 import { useRackPlugin } from './rack'
-import { Button, TextArea, TextField, Toggle } from './kit'
+import { Button, Switch, TextArea, TextField, Toggle } from './kit'
 import { ExactValue, Money } from './ExactValue'
 import type { DeckStack } from './SymphonyDeck'
 
@@ -261,7 +261,7 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
         {recipe.map((step, index) => <div className="symphony-step" key={step.step_id}>
           <label>Step {index + 1}<TextField value={step.title} onChange={(event) => updateStep(index, { title: event.target.value })} placeholder="What should happen?" /></label>
           <label>Done when<TextField value={step.done_when} onChange={(event) => updateStep(index, { done_when: event.target.value })} placeholder="Observable acceptance evidence" /></label>
-          <label className="symphony-check"><Toggle checked={step.search} onChange={(event) => updateStep(index, { search: event.target.checked })} /> Search node — spend may occur here</label>
+          <Switch className="symphony-check" checked={step.search} onChange={search => updateStep(index, { search })}>Search node — spend may occur here</Switch>
           {step.search && <label>Stratagems · one named approach per line<TextArea
             value={(step.stratagems ?? []).join('\n')}
             placeholder={'Direct: simplest implementation\nTest first: acceptance tests before code'}

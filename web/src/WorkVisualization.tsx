@@ -7,7 +7,7 @@ import { VisualizationScene } from './VisualizationScene'
 import { agentColor, agentFolder, fillKnownTrees, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
 import { useFarmLayout } from './useFarmLayout'
 import './assets/work-visualization.css'
-import { Button, Segmented, Select } from './kit'
+import { Button, Segmented, Select, Switch } from './kit'
 import { Count, ExactValue, LocalTime, Money } from './ExactValue'
 
 /* eslint-disable react-refresh/only-export-components -- the three modules share this feed hook and its toolbar */
@@ -80,14 +80,15 @@ export function VisualizationToolbar({ data, loading, moduleId, tier, setTier }:
     <label>Detail<Select aria-label="Visualization detail" data-tooltip-detail="Full draws everything; Efficient is lighter on the machine." value={tier} onChange={(event) => setTier(event.target.value as DetailTier)}>
       <option value="full">Full</option><option value="efficient">Efficient</option>
     </Select></label>
-    <Button type="button" data-tooltip-detail="Order the scene by time so the newest work stands out." aria-pressed={timeOrdered} onClick={() => selection.select({ ...(selected ?? { kind: 'module', id: moduleId }), time_order: !timeOrdered })}>Time order</Button>
+    <Switch data-tooltip-detail="Order the scene by time so the newest work stands out." checked={timeOrdered} onChange={time_order => selection.select({ ...(selected ?? { kind: 'module', id: moduleId }), time_order })}>Time order</Switch>
     <label className="work-viz__scrub">History<input aria-label="Visualization history" data-tooltip-detail="Scrub the scene back to an earlier moment." type="range" min="0" max={Math.max(0, timeline.length - 1)}
       value={held ?? index} disabled={!timeline.length}
       onPointerDown={(event) => { grip.current = index; setHeld(index); event.currentTarget.setPointerCapture(event.pointerId) }}
       onChange={(event) => grip.current === null ? scrub(timeline[Number(event.target.value)]) : setHeld(Number(event.target.value))}
       onPointerUp={(event) => letGo(Number(event.currentTarget.value))}
       onLostPointerCapture={(event) => letGo(Number(event.currentTarget.value))} /></label>
-    <Button type="button" data-tooltip-detail="Return to the present." aria-pressed={!selected?.as_of} onClick={() => scrub(null)}>Live</Button>
+    <Switch data-tooltip-detail="Follow the present or hold this moment in history." checked={!selected?.as_of}
+      disabled={!timeline.length && !selected?.as_of} onChange={live => scrub(live ? null : timeline[index])}>Live</Switch>
     {data ? <LocalTime value={data.as_of} /> : 'Waiting for first observation'}
     {loading && data && <span role="status">Loading {selected?.as_of ? <LocalTime value={selected.as_of} /> : 'the present'}…</span>}
   </div>

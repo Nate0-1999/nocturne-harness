@@ -1,5 +1,6 @@
 .jobs-instrument { box-sizing: border-box; min-height: 100%; padding: 1.2rem; background: var(--surface-deep); color: var(--ink); }
 .jobs-instrument header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.jobs-instrument > header { justify-content: flex-end; }
 .jobs-instrument h1 { font: 500 var(--text-xl) var(--display-font); margin: .2rem 0 1rem; }
 .jobs-instrument h2 { font: 500 var(--text-xl) var(--display-font); }
 .jobs-instrument small, .jobs-instrument dt { display: block; color: var(--muted); font: var(--text-md) var(--data-font); }

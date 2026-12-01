@@ -67,14 +67,14 @@ export function RecipeModule() {
 
   return (
     <section className="recipe-instrument" data-testid="recipe-module" data-grammar="annotated-sheet">
-      <header className="recipe-instrument__header">
-        {snapshot !== null && completion !== null && (
+      {snapshot !== null && completion !== null && (
+        <header className="recipe-instrument__header">
           <div className="recipe-instrument__counts" aria-label="Recipe counts">
             <strong><Count value={snapshot.nodes.filter((node) => node.state === 'passed').length} /></strong>
             <span>complete · <Count value={snapshot.ready_node_ids.length} /> ready</span>
           </div>
-        )}
-      </header>
+        </header>
+      )}
       <details><summary>Legend</summary><aside className="recipe-sheet-key" aria-label="Annotated sheet data bindings">
         {/* TASTE-05: the legend law keeps every binding labeled, in plain words. */}
         <span><b>Row</b> one packet</span>

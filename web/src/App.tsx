@@ -170,7 +170,7 @@ import {
   type AttunementTarget,
   type StickyAttunementPick,
 } from './attunement'
-import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, EmptyLine, Segmented, Select, TextField, Toggle } from './kit'
+import { ActionIcon, Button, type ButtonAction, Confirm, ConfirmButton, EmptyLine, Segmented, Select, Switch, TextField } from './kit'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 /** SD-129: the modules the Off-screen bar draws as their emblem; any other keeps its name (T3). */
@@ -975,17 +975,14 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           </section>
           <section>
             <h2>Conversation backup</h2>
-            <label className="transcript-backup-control">
-              <Toggle
+              <Switch className="transcript-backup-control"
                 data-testid="transcript-backup-toggle"
                 data-tooltip="Transcript backup"
                 data-tooltip-detail="Copy conversation transcripts to your Palace as well as this machine."
                 checked={transcriptBackup?.enabled ?? false}
                 disabled={transcriptBackup === null || transcriptBackupBusy}
-                onChange={(event) => void changeTranscriptBackup(event.currentTarget.checked)}
-              />
-              <span>Back up conversation transcripts to cloud?</span>
-            </label>
+                onChange={enabled => void changeTranscriptBackup(enabled)}
+              >Back up conversation transcripts to cloud?</Switch>
             <p data-testid="transcript-backup-status">
               {transcriptBackup === null
                 ? 'Checking Palace backup…'
@@ -1814,7 +1811,7 @@ function RackSettingsControl({
                 />
               </header>
               <p>Choose what this module {spatial ? 'watches' : 'follows'}.</p>
-              <div className="rack-module__scope" aria-label={`${manifest.name} view`}>
+              <Segmented className="rack-module__scope" aria-label={`${manifest.name} view`}>
                 {(['GLOBAL', 'ATTUNED'] as const).map((value) => (
                   <Button
                     key={value}
@@ -1825,7 +1822,7 @@ function RackSettingsControl({
                     {value === 'GLOBAL' ? 'Everything' : spatial ? 'Nearest frame' : 'Nearest source'}
                   </Button>
                 ))}
-              </div>
+              </Segmented>
               {attunementControl}
             </>
           ) : (
@@ -1878,6 +1875,8 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       data-phone-stage={phoneStage || undefined}
       data-drawer-open={drawerOpen || undefined}
     >
+      {window.parent === window && RACK_MANIFESTS[moduleId].slot === 'panel' &&
+        <h2 className="rack-standalone-title">{RACK_MANIFESTS[moduleId].name}</h2>}
       {moduleId === 'header' ? (
         <HeaderModule />
       ) : moduleId === 'spend_strip' ? (
@@ -3141,9 +3140,8 @@ function ThreadEndModule({ inline = false }: { inline?: boolean }) {
   return (
     <div className="thread-end-module">
       {cards.length === 0 ? (inline ? null : (
-        <section className="thread-end-card thread-end-card--empty">
-          <h2>Thread memory review</h2>
-          <EmptyLine title="Duplicate lessons are folded out; only durable candidates need review.">No suggested memories to review.</EmptyLine>
+        <section aria-label="Thread memory review" className="thread-end-card thread-end-card--empty">
+          <EmptyLine title="Duplicate lessons are folded out; only durable candidates need review.">Suggested memories from archived threads appear here.</EmptyLine>
         </section>
       )) : (
         <ThreadEndCard
@@ -3657,9 +3655,7 @@ function PalaceQueueModule() {
         </label>
         <p className="seed-status" aria-live="polite">{statusText}</p>
         {batches.length === 0 ? (
-          <div className="palace-queue-empty">
-            <p>Upload a document to review its suggested memories.</p>
-          </div>
+          <EmptyLine>Upload a document to review its suggested memories.</EmptyLine>
         ) : (
           <div className="seed-batch-list">
             {batches.map(([batchUid, batchCards]) => (

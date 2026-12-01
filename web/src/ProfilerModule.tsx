@@ -180,11 +180,11 @@ function Profiler({ threadId, liveId, overlay }: { threadId: string | null; live
 
   const finished = profile?.runs.filter((entry) => entry.end !== null).slice().reverse() ?? []
   return <>
-    <ModuleHeader title={overlay ? 'Profiler' : undefined} detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
+    {(overlay || shown) && <ModuleHeader title={overlay ? 'Profiler' : undefined} detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
       {shown && (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>)}
       {shown && !live && <Button action="close" iconOnly type="button" data-tooltip="Close" data-tooltip-detail="Close this run and list the finished runs."
         onClick={() => { setOpened(null); setChosen(null) }} />}
-    </ModuleHeader>
+    </ModuleHeader>}
     {failed && <p role="alert">The profile could not be loaded. Reload to try again.</p>}
     {shown && <div className="profiler-chart" ref={chart} data-testid="profiler-chart" data-live={live || undefined}>
       <ol>{row(shown, 0)}</ol>

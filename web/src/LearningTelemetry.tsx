@@ -17,7 +17,7 @@ import {
 import { Count, ExactValue, LocalTime, Percent, Score } from './ExactValue'
 import { Canvas } from '@react-three/fiber'
 import { useMemo, useState } from 'react'
-import { Button, TextField } from './kit'
+import { Button, Switch, TextField } from './kit'
 
 export type TerrainPoint = { tau: number; share: number; x?: number; y?: number; agreement: number }
 export type FitPoint = { phase: string; iteration: number; objective?: number; projects?: number; tau?: number; share?: number; observed_at: string }
@@ -87,7 +87,7 @@ export function CreationScoreboard({ data, onBacktest }: {
       onChange={(event) => setSize(Number(event.target.value))} /></label>
     <Button disabled={!onBacktest || busy || !Number.isInteger(size) || size < 1 || size > 128}
       onClick={() => void backtest()}>{busy ? 'Back-testing…' : 'Back-test size'}</Button></div>
-    <label><input type="checkbox" checked={verification} onChange={(event) => setVerification(event.target.checked)} />Include verification history in this preview</label>
+    <Switch checked={verification} onChange={setVerification}>Include verification history in this preview</Switch>
     <p title="Back-tests save a receipt and leave active values unchanged. Size tuning needs 100 graded signals.">Choose a size to preview its effect.</p>
     {failure && <p role="status">{failure}</p>}
     {result && <div role="status">

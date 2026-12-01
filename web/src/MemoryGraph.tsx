@@ -9,7 +9,7 @@ import {
 } from './memoryGraphSelection'
 import { declutterGraphLabels } from './memoryGraphLabels'
 import { SelectedMemoryPanel } from './MemoryPanel'
-import { Button } from './kit'
+import { Button, TextField } from './kit'
 import './assets/honest-display.css'
 
 type Node = { memory: { memory_id: string; label: string; body: string; kind: string; status: string; pin: boolean; revision: number; project_key: string | null; stats: { injections?: number } }; in_current_context: boolean; revisions: unknown[] }
@@ -125,9 +125,8 @@ export function MemoryGraph() {
     }
   }), phoneFont === undefined ? undefined : { fontSize: phoneFont, width: viewWidth, height: viewHeight }).map((label) => [label.id, label]))
   return <section className="instrument instrument--graph">
-    <header><h1>Memory Graph</h1></header>
     <label className="graph-search">Find a memory by name
-      <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Memory name" />
+      <TextField type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Memory name" />
     </label>
     {search.trim() && <ul className="graph-search-results" aria-label="Matching memories">
       {matches.length === 0 ? <li>Try another name to find a memory.</li> : matches.map((node) => <li key={node.memory.memory_id}>

@@ -594,18 +594,16 @@ export function ModelDevice() {
           })}
           </Segmented>
           {browser.local !== undefined && (
-            <Button
-              variant="bare"
-              type="button"
+            <Switch
               className="model-config"
-              aria-pressed={!subscription && browser.local.when_offline}
+              checked={browser.local.when_offline}
               data-testid="model-config-local_when_offline"
               data-tooltip="Local when offline"
               data-tooltip-detail="Switch on or off. Only while OpenRouter cannot be reached; a reachable refusal never switches."
-              onClick={() => {
+              onChange={when_offline => {
                 const local = { url: browser.local?.url ?? null,
                   model: resolved?.startsWith('local:') ? resolved : browser.local?.model ?? null,
-                  when_offline: !browser.local?.when_offline }
+                  when_offline }
                 setBrowser((current) => current === null ? current : { ...current, local })
                 void events.dispatch({ type: 'models.local', ...local }).then(() => loadBrowser()).catch((error) => {
                   setBrowserError(failureMessage(error, 'The configuration was not deleted. Try again.')); void loadBrowser()
@@ -616,7 +614,7 @@ export function ModelDevice() {
               <span className="model-config__meaning">{strategyMeaning('local_when_offline')}</span>
               <span className="model-config__model">{localPick?.name ?? 'No local model running'}</span>
               <span className="model-config__price">{localPick === undefined ? '—' : formatPrice(localPick)}</span>
-            </Button>
+            </Switch>
           )}
         </StrategyRail>
       )}

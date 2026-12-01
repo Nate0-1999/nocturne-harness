@@ -142,11 +142,11 @@ label:has(> .kit-select-wrap, > .kit-field),
    for the same reason. --kit-edge and --kit-fill carry the state. */
 .kit-button,
 .kit-select,
-.instrument--console input[type="number"],
+.kit-field,
 .rack-stage-back,
-.rack-plugin-upload input::file-selector-button,
-.kit-switch::before,
-.kit-segmented > button,
+.kit-file-wrap input::file-selector-button,
+.kit-switch__track,
+.kit-segmented:not(.model-configs__choices) > button,
 .stop-button,
 .memory-gate__stop,
 .composer__attach,
@@ -326,16 +326,28 @@ label:has(> .kit-select-wrap, > .kit-field),
   font: inherit;
 }
 
-.kit-switch::before {
-  content: '';
-  width: var(--icon-size);
-  height: var(--icon-size);
-  --chamfer: 0.2rem;
+.kit-switch__track {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  flex: none;
+  width: 1.65rem;
+  height: .9rem;
+  padding: 2px;
+  --chamfer: .18rem;
+  clip-path: polygon(var(--chamfer) 0, 100% 0, 100% calc(100% - var(--chamfer)), calc(100% - var(--chamfer)) 100%, 0 100%, 0 var(--chamfer));
 }
-
-.kit-switch[aria-checked="true"]::before {
+.kit-switch__track::after {
+  content: '';
+  height: 100%;
+  aspect-ratio: 1;
+  background: var(--ink);
+}
+[aria-checked="true"] > .kit-switch__track,
+.kit-toggle:checked + .kit-switch__track {
+  justify-content: flex-end;
   --kit-edge: var(--accent);
-  --kit-fill: var(--accent);
+  --kit-fill: var(--accent-soft);
 }
 
 .kit-switch:focus-visible {
@@ -351,17 +363,17 @@ label:has(> .kit-select-wrap, > .kit-field),
   .kit-button--compact { min-height: 1.75rem; }
 }
 
-:is(.work-viz__scrub, .model-device__history) input[type="range"] {
+input[type="range"] {
   appearance: none;
   background: transparent;
 }
 
-:is(.work-viz__scrub, .model-device__history) input[type="range"]::-webkit-slider-runnable-track {
+input[type="range"]::-webkit-slider-runnable-track {
   height: var(--space-2);
   background: var(--line-strong);
 }
 
-:is(.work-viz__scrub, .model-device__history) input[type="range"]::-webkit-slider-thumb {
+input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: var(--icon-size);
   height: var(--icon-size);
@@ -371,14 +383,26 @@ label:has(> .kit-select-wrap, > .kit-field),
   background: var(--accent);
 }
 
-.kit-empty-line {
+.kit-empty-line, .kit-empty {
   margin: var(--space-3) 0;
   color: var(--muted);
   font: var(--text-md)/1.45 var(--body-font);
   text-transform: none;
 }
 
-.kit-segmented > .kit-button + .kit-button {
+input[type="range"]::-moz-range-track {
+  height: var(--space-2);
+  background: var(--line-strong);
+}
+input[type="range"]::-moz-range-thumb {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--control-outline);
+  background: var(--accent);
+}
+.kit-segmented:not(.model-configs__choices) > .kit-button + .kit-button {
   margin-left: -1px;
 }
 
@@ -397,12 +421,6 @@ label:has(> .kit-select-wrap, > .kit-field),
   font-size: var(--text-md);
   letter-spacing: normal;
   text-transform: none;
-}
-
-.kit-field {
-  border: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: var(--surface-deep);
 }
 
 textarea.kit-field {
@@ -556,28 +574,14 @@ header.recipe-instrument__header h1,
   margin-left: auto;
 }
 
-.kit-empty {
-  display: grid;
-  align-content: center;
-  gap: var(--space-2);
-  min-height: 100%;
-  padding: var(--space-6) var(--space-4);
-  color: var(--muted);
-  font-size: var(--text-md);
-}
-
 .kit-empty__label {
   color: var(--accent);
   font-size: var(--text-xs);
 }
 
 .kit-empty strong {
-  color: var(--ink);
-  font-family: var(--display-font);
-  font-size: var(--text-lg);
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font: inherit;
+  color: inherit;
 }
 
 .kit-empty p {

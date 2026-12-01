@@ -244,7 +244,7 @@ try {
   await sleep(5000); log.checks.slow_read_after = await scene()
   await main.unroute(/\/v1\/visualization\?as_of=(?!now)/)
   note('scrub.slow', log.checks.slow_read)
-  await farm.getByRole('button', { name: 'Live', exact: true }).click(); await sleep(3000)
+  await farm.getByRole('switch', { name: 'Live', exact: true }).click(); await sleep(3000)
 
   // FL-130 — pick an ant in the Farm (a file selected first, so only an ant click selects an agent), switch to Roots.
   const selected = async () => (await farm.locator('tr[data-selected]').allInnerTexts()).map((row) => row.split('\t')[0])
@@ -303,7 +303,7 @@ try {
   note('time_order.start', { start: start.slice(0, 50), expected: expected?.label.slice(0, 50) })
   log.checks.t2_pick_attempts = await pickRow(start)
   const beforeOrder = { rows: await selected(), conversation: (await text(frame(page, 'conversation').locator('body'))).slice(0, 400) }
-  await farm.getByRole('button', { name: 'Time order' }).click()
+  await farm.getByRole('switch', { name: 'Time order' }).click()
   const trace = []
   for (let i = 0; i < 16; i++) { await sleep(250); trace.push({ t: now(), rows: await selected() }) }
   const conversation = await text(frame(page, 'conversation').locator('body'))
@@ -311,7 +311,7 @@ try {
     before: beforeOrder, trace: trace.filter((item, index) => index === 0 || JSON.stringify(item.rows) !== JSON.stringify(trace[index - 1].rows)),
     conversationShowsExpected: expected ? conversation.includes(expected.label.slice(0, 40)) : false }
   await shot(`FL-132-run${run}.png`)
-  await farm.getByRole('button', { name: 'Time order' }).click(); await sleep(1000)
+  await farm.getByRole('switch', { name: 'Time order' }).click(); await sleep(1000)
   note('time_order', { expected: expected?.label.slice(0, 50), after: trace.at(-1).rows, conversation: log.checks.time_order.conversationShowsExpected })
 } finally {
   log.finished = now()

@@ -896,8 +896,8 @@ button.rack-module__resize-handle--nw {
   gap: .45rem;
   margin-left: .75rem;
   padding: .35rem .7rem;
-  border: 1px solid var(--line-strong);
-  background: transparent;
+  box-sizing: border-box;
+  box-shadow: inset 0 -1px var(--line-strong);
   color: var(--ink);
   font-family: var(--data-font);
   font-size: var(--text-sm);
@@ -1154,7 +1154,12 @@ button.rack-module__resize-handle--nw {
   margin: 0;
 }
 
-.model-configs__choices { display: grid; }
+.kit-segmented.model-configs__choices { display: grid; }
+.model-configs__choices .model-config { grid-template-columns: minmax(0, 1fr); }
+.model-configs__choices .model-config > span { grid-column: 1; }
+.model-configs__choices .model-config[aria-pressed="true"] { box-shadow: inset 2px 0 var(--accent); padding-inline-start: var(--space-2); }
+.model-config.kit-switch { display: grid; }
+.model-config.kit-switch > .kit-switch__track { grid-column: 1; grid-row: 1 / span 4; }
 
 .model-configs > .model-row--head {
   grid-template-columns: 1fr auto;

@@ -132,11 +132,11 @@ export function Segmented({ className, ...rest }: HTMLAttributes<HTMLDivElement>
   return <div role="group" className={join('kit-segmented', className)} {...rest} />
 }
 
-export function Switch({ checked, onChange, children }: {
+export function Switch({ checked, onChange, children, className, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange'> & {
   checked: boolean; onChange: (next: boolean) => void; children: ReactNode
 }) {
-  return <Button variant="bare" className="kit-switch" type="button" role="switch"
-    aria-checked={checked} onClick={() => onChange(!checked)}>{children}</Button>
+  return <Button {...rest} variant="bare" className={join('kit-switch', className)} type="button" role="switch"
+    aria-checked={checked} onClick={() => onChange(!checked)}><span aria-hidden="true" className="kit-switch__track" />{children}</Button>
 }
 
 export function EmptyLine({ children, ...rest }: HTMLAttributes<HTMLParagraphElement>) {

@@ -3,7 +3,11 @@
 .symphony-deck__header p, .symphony-deck__header h1, .deck-stack h2, .deck-stack p { margin: 0; }
 .symphony-deck__header p, .deck-stack header span, .deck-lineage dt { color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-size: var(--text-md); }
 .symphony-deck__header h1 { font: 600 var(--text-xl)/1.05 var(--display-font); }
-.symphony-deck__header { flex-wrap: wrap; overflow-wrap: normal; }
+.symphony-deck__header { overflow-wrap: normal; }
+.symphony-deck__header > div { flex: 0 0 min-content; }
+.symphony-deck__header h1 { white-space: nowrap; }
+.symphony-deck .symphony-deck__header p { overflow-wrap: normal; word-break: normal; }
+.symphony-deck__header > span { min-width: 0; }
 .symphony-deck .symphony-deck__header > span { --kit-fill: transparent; padding: .35rem .65rem; }
 .symphony-deck__rule { color: var(--muted); max-width: 52rem; }
 .symphony-deck .symphony-deck__empty { --kit-edge: var(--line); --kit-fill: transparent; padding: 2rem; color: var(--muted); }
@@ -57,3 +61,9 @@
 /* F198: a boundary card's answers sit on one line under its reason. */
 .deck-proposal-card > footer { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .5rem; }
 .deck-proposal-card > footer small { margin-right: auto; color: var(--dim); }
+.rack-remote[data-phone-stage] .symphony-deck__header { gap: var(--space-2); }
+.rack-remote[data-phone-stage] .symphony-deck__header > div { flex-basis: 7rem; }
+.rack-remote[data-phone-stage] .deck-proposal-queue { margin-top: var(--space-1); }
+.rack-remote[data-phone-stage] .deck-proposal__answer { margin-block: var(--space-2); }
+.rack-remote[data-phone-stage] .deck-proposal > footer { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
+.rack-remote[data-phone-stage] .deck-proposal > footer > small { flex: 1; }

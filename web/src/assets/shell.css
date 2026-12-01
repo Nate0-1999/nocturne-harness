@@ -2007,8 +2007,6 @@
 }
 
 .memory-card__never {
-  min-width: 5rem;
-  padding: 0.5rem 0.7rem;
   color: var(--seam-8ecfaf5b5293);
   font-family: var(--display-font);
   font-size: var(--text-sm);

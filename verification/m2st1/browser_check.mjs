@@ -44,6 +44,11 @@ try {
   assertJsonEqual(await modes.getByRole('button').allTextContents(), ['Focused', 'Deck'])
   assertJsonEqual(await modes.getByRole('button', { pressed: true }).count(), 1)
   assertJsonEqual(await modes.locator('svg.lucide-square:visible, svg.lucide-square-check:visible').count(), 0)
+  await page.getByTestId('app-settings-toggle').click()
+  const backup = page.getByRole('switch', { name: 'Back up conversation transcripts to cloud?' })
+  await backup.waitFor()
+  assertJsonEqual(['true', 'false'].includes(await backup.getAttribute('aria-checked')), true)
+  await page.getByRole('button', { name: 'Close app settings' }).click()
 
   const factoryModules = await mountedModules(page)
   assertJsonEqual(factoryModules, [
@@ -98,7 +103,8 @@ try {
 
   await page.getByRole('tab', { name: 'Graph' }).click()
   await page.getByTestId('rack-module-memory_graph').waitFor()
-  await frame(page, 'memory_graph').getByRole('heading', { name: 'Memory Graph' }).waitFor()
+  await page.getByTestId('rack-module-memory_graph').getByRole('heading', { name: 'Memory Graph' }).waitFor()
+  await frame(page, 'memory_graph').getByRole('searchbox').waitFor()
   assertJsonEqual(await mountedModules(page), ['memory_graph'])
   if (await page.locator('.rack-overlay-module--instrument').count() !== 0) {
     throw new Error('Graph still mounted as a fixed overlay')
