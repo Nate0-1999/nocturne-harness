@@ -19,7 +19,7 @@ from harness.spine_client import (
     TranscriptRecordInput,
     TranscriptStatus,
 )
-from harness.transcript import JournalCloudRecord, TranscriptJournal
+from harness.transcript import DamagedConversation, JournalCloudRecord, TranscriptJournal
 
 
 class _BackupProgress(BaseModel):
@@ -199,7 +199,11 @@ class TranscriptSyncEngine:
                 self._progress = _BackupProgress()
             self._next_status_check = 0.0
             self._progress.stamps = None
-            self._error = "Transcript backup is waiting for the Palace; it will retry."
+            self._error = (
+                str(exc)
+                if isinstance(exc, DamagedConversation)
+                else "Transcript backup is waiting for the Palace; it will retry."
+            )
         finally:
             self._syncing = False
 
