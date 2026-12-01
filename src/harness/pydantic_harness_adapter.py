@@ -260,9 +260,9 @@ _REFUSED_PATHS = tuple(
         r"rename (\S+) to \S+: operation not permitted",
     )
 )
-_SHELL_KEYS_REMEDY = (
-    "Nocturne's shell never reads, moves or renames the owner's keys and sign-ins, and {path} "
-    "holds them. Work without its contents, or ask the owner for what this command needs."
+_KEYS_REMEDY = (
+    "Nocturne never reads, moves or changes the owner's keys and sign-ins, and {path} holds "
+    "them. Work without its contents, or ask the owner for what this needs."
 )
 _NO_NETWORK = re.compile(
     r"nodename nor servname|could not resolve host|getaddrinfo|name resolution|"
@@ -429,15 +429,32 @@ def _credential_path(target: Path) -> bool:
     )
 
 
-def _denied_reads(workspace_root: Path) -> set[Path]:
-    """ADR-015 / M8FC: the one list of key and sign-in paths no shell command reads, on
-    either platform: a secret the agent may use is not a secret it may read."""
+def _owner_keys() -> set[Path]:
+    """ADR-015 / M8FC: the owner's own keys and sign-ins. No tool reads or changes them and no
+    card opens them: a secret the agent may use is not a secret it may read."""
     home = nocturne_home().resolve()
-    denied = {home / "vault", home / "env", *(home / "symphonies").glob("*/env")}
-    denied.update(
+    keys = {home / "vault", home / "env", *(home / "symphonies").glob("*/env")}
+    keys.update(
         Path.home() / name
         for name in (*_CREDENTIAL_SEGMENTS, ".config/gcloud", ".codex", ".claude", ".claude.json")
     )
+    return {path.resolve() for path in keys}
+
+
+def _held(target: Path, keys: set[Path]) -> Path | None:
+    return next((key for key in keys if target == key or key in target.parents), None)
+
+
+def key_refusal(target: Path) -> str | None:
+    """M8FC: why a tool with no card to ask for refuses this resolved path, or None."""
+    held = _held(target, _owner_keys()) or (target if _credential_path(target) else None)
+    return None if held is None else _KEYS_REMEDY.format(path=held)
+
+
+def _denied_reads(workspace_root: Path) -> set[Path]:
+    """ADR-015 / M8FC: the one list of key and sign-in paths no shell command reads, on
+    either platform: the owner's, and the workspace files the read tools refuse by name."""
+    denied = _owner_keys()
     # F217: a command assembled at runtime cannot bypass the credential-path wall.
     for root, dirs, files in os.walk(workspace_root):
         here = Path(root)
@@ -733,10 +750,14 @@ class PydanticHarnessToolset:
         if tool_name in _READ_TOOLS and _vault(target):
             # WALL credentials / A-084: no card opens the vault; only a bundle's tools read it.
             raise ToolsetError("The vault holds workflow keys; only a bundle's own tools read it.")
+        if key := _held(target, _owner_keys()):
+            # WALL credentials / M8FC: the shell's list binds every file tool, by resolved path.
+            raise ToolsetError(_KEYS_REMEDY.format(path=key))
         if (
-            tool_name in _READ_TOOLS
-            and _credential_path(target)
+            _credential_path(target)
             and not self.crossings.allowed("credentials")
+            # M8FC: edit and write read what they change; a missed anchor quoted a key file's line.
+            and (tool_name in _READ_TOOLS or target.exists())
         ):
             # WALL credentials / ADR015: do not expose credential files through reads.
             raise WorkspaceBoundaryError(
@@ -917,6 +938,8 @@ class PydanticHarnessToolset:
             raise ValueError(f"Invalid regex pattern: {exc}") from exc
         results = []
         truncated = False
+        keys = _owner_keys()
+        named = not self.crossings.allowed("credentials")
         for path in [target] if target.is_file() else sorted(target.rglob("*")):
             relative = path.relative_to(target)
             if any(part.startswith(".") for part in relative.parts):
@@ -926,6 +949,8 @@ class PydanticHarnessToolset:
             resolved = path.resolve()
             if not _inside(target, resolved) or not resolved.is_file():
                 continue
+            if _held(resolved, keys) or (named and _credential_path(resolved)):
+                continue  # M8FC: a search of a folder read the key files inside it.
             try:
                 raw = resolved.read_bytes()
             except OSError:
@@ -1054,7 +1079,7 @@ class PydanticHarnessToolset:
             None,
         ):
             # M8FC: the kernel's refusal names no reason; say it is a key, not a write wall.
-            result += "\n" + _SHELL_KEYS_REMEDY.format(path=key)
+            result += "\n" + _KEYS_REMEDY.format(path=key)
         elif (
             "operation not permitted" in result.lower() or "read-only file system" in result.lower()
         ):

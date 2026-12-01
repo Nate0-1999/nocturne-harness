@@ -4683,12 +4683,15 @@ until the ban is lifted. Established conversations retain their model. The setti
 when the pick changed separately from the catalog date used for a saved pick. In the six
 retained observations the elbow picked six different models. Report 336 records the walk.
 
-## M8FC — The shell reads no key or sign-in file on either host [P4.2]
+## M8FC — No tool reads the owner's keys or sign-ins, on either host [P4.2]
 
 SD-157, ADR-015, F217, Decisions 078 and 079. One list feeds Seatbelt and bubblewrap: the
 home's env and vault, each Symphony's settings file, ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube,
 ~/.config/gcloud, ~/.codex, ~/.claude, ~/.claude.json, and the workspace files the read tools
-refuse by name. No card lifts it. Seatbelt follows names, so it also refuses renaming or
+refuse by name. No card lifts it. The owner's part of it also binds read, grep, find, ls, edit
+and write, by resolved path and with no card; edit and write need the credentials card for an
+existing workspace key file as read does, a folder search skips key files, and a browser page
+address never opens one. Seatbelt follows names, so it also refuses renaming or
 linking a listed path or a folder above it. It denies contents, not size and dates: git must
 see a tracked .env.example as unchanged. A folder is hidden for its own name only; hiding one
 for a file's name masked the model libraries' `credentials` packages and broke `import
