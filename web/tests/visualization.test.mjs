@@ -375,3 +375,25 @@ test('digest-only projects fill from the trees on screen', () => {
   assert.equal(again.snapshot.projects[0].nodes, tree)
   assert.equal(fillKnownTrees(wire(null), new Map()), null)
 })
+
+/** A-068: the mounted module and selected memory must reach the recorder through the rack. */
+test('visualization reads carry the mounted module, selection and historical time to the recorder', async () => {
+  const { visualizationRequest, visualizationUrl } = await import('../src/visualization.ts')
+  for (const module of ['farm', 'roots', 'palace_nebula']) {
+    for (const selected of [true, false]) {
+      for (const instant of [null, '2026-11-30T12:00:00Z']) {
+        const request = visualizationRequest(module, selected, instant, ['a', 'b'])
+        assert.equal(request.resource, 'visualization')
+        const url = visualizationUrl('http://127.0.0.1', request)
+        assert.equal(url.pathname, '/v1/visualization')
+        assert.deepEqual(Object.fromEntries(url.searchParams), {
+          module, ...(selected ? { selected_memory: 'true' } : {}), as_of: instant ?? 'now', known: 'a,b',
+        })
+      }
+    }
+  }
+  const { readFileSync } = await import('node:fs')
+  const source = (file) => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
+  assert.match(source('WorkVisualization.tsx'), /query\.query\(visualizationRequest\(manifest\.id, selectedMemory, asOf, known\)\)/)
+  assert.match(source('rack.tsx'), /visualizationUrl\(globalThis\.location\.origin, request\)/)
+})

@@ -25,7 +25,7 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
@@ -1180,7 +1180,18 @@ def create_dev_app(
     memory_contexts = ThreadMemoryContextRegistry()
     context_windows = ContextWindowTracker()
     overwhelm = OverwhelmTracker(owned_agent.return_share_bounds, home / "overwhelm-cuts.jsonl")
-    receipt_queue = SpendReceiptQueue(home / "receipt-queue")
+    receipt_change = asyncio.Event()
+    receipt_revision = 0
+
+    def receipt_changed() -> None:
+        nonlocal receipt_change, receipt_revision
+        receipt_revision += 1
+        receipt_change.set()
+        receipt_change = asyncio.Event()
+
+    if hasattr(owned_spine, "on_spend_receipt"):
+        owned_spine.on_spend_receipt = receipt_changed
+    receipt_queue = SpendReceiptQueue(home / "receipt-queue", on_enqueue=receipt_changed)
     local_copy = PalaceMirror(home / "local-copy.sqlite3")
     outbox = MemoryOutbox(home / "memory-outbox", ids=factory)
     spend_walls = SpendWalls(
@@ -1570,6 +1581,16 @@ def create_dev_app(
         @app.get("/v1/spend-walls", response_model=SpendLimits)
         async def read_spend_walls():
             return spend_walls.limits
+
+        @app.get("/v1/spend/changes")
+        async def spend_changes():
+            async def revisions():
+                while True:
+                    changed = receipt_change
+                    yield f"data: {receipt_revision}\n\n"
+                    await changed.wait()
+
+            return StreamingResponse(revisions(), media_type="text/event-stream")
 
         @app.post("/v1/spend/invoices")
         async def record_invoice(invoice: InfrastructureInvoice):
@@ -2151,8 +2172,9 @@ def create_dev_app(
             root=discovery_root,
             graph_reader=lambda: read_memory_graph(None),
             curator_reader=lambda: owned_spine.curator_activity(principal_id),
-            progress_reader=lambda: owned_spine.curator_progress(principal_id),
+            progress_reader=lambda after: owned_spine.curator_progress(principal_id, after),
             spend_reader=lambda: read_spend_table_snapshot(None),
+            spend_revision=lambda: receipt_revision,
             retention=timedelta(hours=configured.visualization_retention_hours),
         )
 

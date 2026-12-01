@@ -63,8 +63,14 @@ async def test_failed_batch_is_mode_0600_and_replays_the_original_receipt(
 ) -> None:
     """A-038: the durable spool preserves identity and deletes only after acceptance."""
 
-    queue = SpendReceiptQueue(tmp_path / "receipt-queue", clock=lambda: NOW)
+    notified = []
+    queue = SpendReceiptQueue(
+        tmp_path / "receipt-queue",
+        clock=lambda: NOW,
+        on_enqueue=lambda: notified.append(queue.snapshot().pending_lines),
+    )
     assert await queue.enqueue(request()) is True
+    assert notified == [1]  # M8QI: a mounted Spend view can read the queued state immediately.
     files = list(queue.root.glob("*.json"))
     assert len(files) == 1
     assert stat.S_IMODE(files[0].stat().st_mode) == 0o600

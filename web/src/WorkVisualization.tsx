@@ -4,7 +4,7 @@ import { FarmExplorer } from './FarmExplorer'
 import { Roots } from './Roots'
 import { useRackPlugin, useRackSelection, useRackSnapshot, type RackModuleId } from './rack'
 import { VisualizationScene } from './VisualizationScene'
-import { agentColor, fillKnownTrees, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
+import { agentColor, fillKnownTrees, visualizationRequest, longestWaiting, parentPath, LEAF, WIDTH, type DetailTier, type DirectoryEntry, type VisualizationSnapshot, type WireSnapshot, type WorkAgent } from './visualization'
 import { useFarmLayout } from './useFarmLayout'
 import './assets/work-visualization.css'
 import { Button, Select } from './kit'
@@ -12,9 +12,10 @@ import { Button, Select } from './kit'
 /* eslint-disable react-refresh/only-export-components -- the three modules share this feed hook and its toolbar */
 
 export function useVisualization() {
-  const { query } = useRackPlugin()
+  const { query, manifest } = useRackPlugin()
   const selected = useRackSelection()
   const asOf = selected?.as_of ?? null
+  const selectedMemory = selected?.kind === 'memory'
   const [response, setResponse] = useState<{ data: VisualizationSnapshot; asOf: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The directory trees on screen, by digest: the feed sends a tree only when its digest is new (M3HW).
@@ -22,7 +23,7 @@ export function useVisualization() {
   useEffect(() => {
     let active = true, pending = false
     const read = async (known: string[]) =>
-      (await query.query({ resource: 'visualization', as_of: asOf ?? 'now', known })).data as unknown as WireSnapshot
+      (await query.query(visualizationRequest(manifest.id, selectedMemory, asOf, known))).data as unknown as WireSnapshot
     const refresh = async () => {
       if (pending) return
       pending = true
@@ -31,6 +32,7 @@ export function useVisualization() {
         trees.current = filled.trees
         // A poll whose recorded state and feed errors are unchanged re-renders nothing.
         if (active) setResponse((current) => current?.asOf === asOf && current.data.as_of === filled.snapshot.as_of
+          && current.data.feed_revision === filled.snapshot.feed_revision
           && JSON.stringify(current.data.errors) === JSON.stringify(filled.snapshot.errors) ? current : { data: filled.snapshot, asOf })
         if (active) setError(null)
       } catch { if (active) setError('The recorded view could not be loaded. Return to Live or reload to try again.') }
@@ -40,7 +42,7 @@ export function useVisualization() {
     // A recorded moment never changes, so it is read once; only the present is polled.
     const timer = asOf === null ? globalThis.setInterval(() => { void refresh() }, 2500) : undefined
     return () => { active = false; globalThis.clearInterval(timer) }
-  }, [query, asOf])
+  }, [query, asOf, manifest.id, selectedMemory])
   // The last state read stays drawn while the next one loads (F155: a scrub never blanks the scene).
   return { data: response?.data ?? null, loading: response?.asOf !== asOf, error }
 }
