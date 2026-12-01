@@ -8,6 +8,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from harness.envelope import StopReason
 from harness.project_path import repository_root
 from harness.t3_client import TERMINAL, T3Error
+from harness.transcript import DamagedConversation
 
 MODELS = {
     "models": {
@@ -80,7 +81,7 @@ class FrontSession:
                             "updatedAt": row.updated_at,
                         }
                         for row in self.front.journal.catalog()
-                        if not row.archived
+                        if not row.archived and not row.damage
                         and (not cwd or (row.workspace_root or str(self.front.default_root)) == cwd)
                     ]
                     start = int(params.get("cursor") or 0)
@@ -88,17 +89,29 @@ class FrontSession:
                     if start + 256 < len(sessions):
                         result["nextCursor"] = str(start + 256)
                 elif method in {"session/new", "session/load"}:
-                    self.cwd = Path(params["cwd"]).resolve(strict=True)
-                    self.workspace_root = str(self.cwd)
-                    if method == "session/new":
+                    # Native and imported windows can name the same journal two ways.
+                    imported = None
+                    try:
                         if self.native:
+                            self.front.journal.require_available(self.native)
                             client = await self.front.client()
-                            self.session = str(
+                            imported = str(
                                 uuid5(
                                     NAMESPACE_URL,
                                     f"nocturne:t3:{client.environment_id}/{self.native}",
                                 )
                             )
+                            self.front.journal.require_available(imported)
+                        if method == "session/load":
+                            self.front.journal.require_available(params["sessionId"])
+                    except DamagedConversation as exc:
+                        await self.send(id=rid, error={"code": -32602, "message": str(exc)})
+                        continue
+                    self.cwd = Path(params["cwd"]).resolve(strict=True)
+                    self.workspace_root = str(self.cwd)
+                    if method == "session/new":
+                        if self.native:
+                            self.session = imported
                             existing = self.front.journal.current_thread(self.native)
                             if (
                                 existing
@@ -119,14 +132,7 @@ class FrontSession:
                             and self.native
                             and params["sessionId"] == self.native
                         ):
-                            client = await self.front.client()
-                            key = str(
-                                uuid5(
-                                    NAMESPACE_URL,
-                                    f"nocturne:t3:{client.environment_id}/{self.native}",
-                                )
-                            )
-                            transcript = self.front.journal.current_thread(key)
+                            transcript = self.front.journal.current_thread(imported)
                         if transcript is not None and (
                             not transcript.workspace_root
                             or Path(transcript.workspace_root)
@@ -155,7 +161,7 @@ class FrontSession:
                                 },
                             )
                             continue
-                elif params.get("sessionId") != self.session:
+                elif self.session is None or params.get("sessionId") != self.session:
                     if rid is not None:
                         await self.send(
                             id=rid, error={"code": -32602, "message": "Unknown conversation."}
