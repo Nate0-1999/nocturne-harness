@@ -61,6 +61,8 @@ def test_build_cannot_reach_a_publisher():
         ("no digest", "Artifact has no valid SHA-256 digest"),
         ("malformed id", "Invalid candidate ID"),
         ("later release", "Version 1.2.3 must be newer than v1.3.0"),
+        ("older notes tag", "Candidate release baseline changed"),
+        ("different notes commit", "Candidate release baseline changed"),
         ("new tag", "memory tag v1.2.3 already exists"),
         ("unfinished pair", "Latest releases differ: v1.2.0 and v1.1.0"),
         ("build occupied memory", "Index returned 200 for memory 1.2.3"),
@@ -77,11 +79,14 @@ def test_build_cannot_reach_a_publisher():
 def test_only_the_walked_archive_reaches_upload(tmp_path, case, refusal):
     """A-122 and A-124 bind the reviewed bytes and audited source to the second start."""
     repo = "Nate0-1999/nocturne-harness"
-    baseline = "v1.2.0 " + " ".join(["c" * 40] * 2)
+    notes_tag = "v1.1.0" if case == "older notes tag" else "v1.2.0"
+    notes_memory = "d" * 40 if case == "different notes commit" else "c" * 40
     memory_urls = []
     sums = []
     with ZipFile(tmp_path / "walked.zip", "w") as archive:
-        archive.writestr("notes.md", f"Previous paired release: {baseline}\n")
+        archive.writestr(
+            "notes.md", f"Previous paired release: {notes_tag} {'c' * 40} {notes_memory}\n"
+        )
         for folder, product in (("spine", "memory"), ("harness", "harness")):
             for suffix in ("whl", "tar.gz"):
                 name = f"nocturne_{product}-1.2.3.{suffix}"
@@ -182,11 +187,12 @@ urllib.request.urlopen = index
     for step in jobs["publish"]["steps"]:
         if "uses" in step:
             break
+        if step.get("env", {}).get("BASELINE") == "${{ steps.cut.outputs.baseline }}":
+            scripts.append('export BASELINE=$(sed -n "s/^baseline=//p" "$GITHUB_OUTPUT" | tail -1)')
         scripts.append(step["run"])
     env = dict(
         PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
         PYTHONPATH=str(tmp_path),
-        BASELINE=baseline,
         GITHUB_REPOSITORY=repo,
         CANDIDATE_ID="19x" if case == "malformed id" else "19",
         COMPARISON=json.dumps({"status": case if case in {"behind", "diverged"} else "ahead"}),
@@ -226,7 +232,10 @@ urllib.request.urlopen = index
         assert initial.returncode == 0, initial.stderr
     result = execute("\n".join(scripts), env)
     assert (result.returncode == 0) == (not refusal), result.stderr
-    assert (tmp_path / "notes.md").exists() == (case == "walked" or case in index_cases)
+    unpacked = (
+        case in {"walked", "older notes tag", "different notes commit"} or case in index_cases
+    )
+    assert (tmp_path / "notes.md").exists() == unpacked
     if case in index_cases:
         assert (tmp_path / "nocturne-memory.requested").exists()
     if case == "partial upload":
