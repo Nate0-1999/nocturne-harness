@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import shutil
 import stat
@@ -33,6 +34,8 @@ from pydantic_ai.messages import (
 from harness.commands import model_command_text, remember_command_text
 from harness.envelope import Envelope, ImageInput, ImageView, StopReason, generate_ulid
 from harness.project_path import validate_artificial_project_path
+
+logger = logging.getLogger(__name__)
 
 
 class TranscriptJournalUnavailable(RuntimeError):
@@ -256,8 +259,9 @@ class TranscriptJournal:
         else:
             try:
                 transcript, entry = self._project_rows(filename, rows)
-            except _ROW_ERRORS:
-                pass
+            except _ROW_ERRORS as exc:
+                if not isinstance(exc, TranscriptJournalUnavailable):
+                    logger.warning("Cannot interpret %s (%s)", filename, type(exc).__name__)
             else:
                 if transcript is not None and self._damaged.pop(filename, None) is not None:
                     self._restored.add(transcript.thread_id)
@@ -1633,13 +1637,6 @@ class TranscriptJournal:
             )
         except OSError as exc:
             os.close(root_descriptor)
-            if isinstance(exc, PermissionError):
-                # WALL files / A-121: access to this file alone failed.
-                raise _FilePermissionDenied(
-                    f"Conversation journal cannot read {filename}. "
-                    "Fix that file, then run `nocturne up` again.",
-                    [],
-                ) from exc
             if exc.errno == ELOOP:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
