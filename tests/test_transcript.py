@@ -948,7 +948,7 @@ def test_startup_refuses_unrecoverable_parent_history(tmp_path: Path) -> None:
     assert journal.catalog()[0].damage
 
 
-@pytest.mark.parametrize("damage", ["torn-tail", "cut-middle", "non-text"])
+@pytest.mark.parametrize("damage", ["torn-tail", "binary-tail", "cut-middle", "non-text", "array"])
 def test_startup_catalog_survives_an_unreadable_journal_row(tmp_path, damage):
     """A-121: one interrupted save must leave other conversations available at startup."""
     journal = TranscriptJournal(tmp_path / "journals")
@@ -961,14 +961,14 @@ def test_startup_catalog_survives_an_unreadable_journal_row(tmp_path, damage):
     )
     path = journal.path_for_thread("orchard")
     root, reply = path.read_bytes().splitlines(keepends=True)
-    if damage == "torn-tail":
-        raw = root + reply[: len(reply) // 2]
+    if damage in ("torn-tail", "binary-tail"):
+        raw = root + (reply[: len(reply) // 2] if damage == "torn-tail" else b"\xff\x00")
     elif damage == "cut-middle":
         journal.append_archive("orchard")
         archive = path.read_bytes().splitlines(keepends=True)[-1]
         raw = root + reply[: len(reply) // 2] + b"\n" + archive
     else:
-        raw = root + b"\xff\xfe\x80\n" + reply
+        raw = root + (b"[]\n" if damage == "array" else b"\xff\xfe\x80\n") + reply
     path.write_bytes(raw)
 
     restarted = TranscriptJournal(journal.root)
@@ -977,10 +977,94 @@ def test_startup_catalog_survives_an_unreadable_journal_row(tmp_path, damage):
     assert entries["garden"].title == "garden"
     assert not entries["garden"].damage
     assert entries["orchard"].title == "orchard"
-    if damage == "torn-tail":
+    if damage in ("torn-tail", "binary-tail"):
         assert not entries["orchard"].damage
+        assert entries["orchard"].recovered_save
         assert [m["message_id"] for m in restarted.current_thread("orchard").messages] == ["root"]
+        (fragment,) = path.parent.glob(f"{path.name}.incomplete-*")
+        assert path.read_bytes() == root
+        assert fragment.read_bytes() == raw[len(root) :]
+        exported = restarted.cloud_records()
+        restored = TranscriptJournal(tmp_path / "restore")
+        restored.restore_cloud_records(exported)
+        assert restored.path_for_thread("orchard").read_bytes() == root
+        assert restored.cloud_records() == exported
+        assert not list(restored.root.glob("*.incomplete-*"))
+    else:
+        assert entries["orchard"].damage
+        with pytest.raises(
+            TranscriptJournalUnavailable, match="Conversation journal contains an unreadable row."
+        ):
+            restarted.hydrate_threads()
+        with pytest.raises(DamagedConversation):
+            restarted.append_archive("orchard")
+        assert path.read_bytes() == raw
+
+
+@pytest.mark.parametrize("ending", ["valid-no-newline", "unfinished"])
+def test_verified_rows_reach_every_reader_after_the_next_save_and_restart(tmp_path, ending):
+    """A-121: recovery must retain the saved bindings and history used outside the chat."""
+    from harness.visualization import agent_profile, work_observation
+
+    journal = TranscriptJournal(tmp_path / "journals")
+    tid = "orchard"
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    journal.append_thread_context(
+        tid, str(workspace), workspace_root=str(workspace), current_location=str(workspace)
+    )
+    journal.append_message(
+        tid,
+        {"message_id": "root", "role": "user", "content": "Orchard", "run_id": "run"},
+        parent_id=None,
+    )
+    prompt = journal.bind_front_prompt(tid, "local", "window", "native")
+    journal.bind_subscription(tid, {"provider": "test"})
+    journal.append_compaction_policy(tid, {"strategy": "drop"})
+    journal.append_compaction_record(tid, {"facts": []})
+    journal.append_plan_compaction(tid, plan="saved")
+    path = journal.path_for_thread(tid)
+    valid = path.read_bytes()
+    path.write_bytes(valid[:-1] if ending == "valid-no-newline" else valid + b'{"text":"\xe2\x82')
+
+    restarted = TranscriptJournal(journal.root)
+    restarted.hydrate_threads(isolate_damage=True)
+    assert path.read_bytes() == valid
+    incident = restarted.catalog()[0].recovered_save
+    assert bool(incident) == (ending == "unfinished")
+    restarted.append_message(
+        tid, {"message_id": "next", "role": "user", "content": "Pear"}, parent_id="root"
+    )
+    journal = TranscriptJournal(journal.root)
+    assert journal.catalog()[0].recovered_save == incident
+    assert journal.front_prompts(tid) == {"native": prompt}
+    assert journal.front_thread(tid, "local") == "window"
+    assert journal.subscription_binding(tid)["provider"] == "test"
+    assert journal.compaction_records(tid)[0]["facts"] == []
+    assert journal.compaction_policy(tid) == {"strategy": "drop"}
+    assert journal.plan_compaction(tid)["plan"] == "saved"
+    assert [m["message_id"] for m in journal.read_messages(tid)] == ["root", "next"]
+    assert journal.next_parent_id(tid) == "next"
+    assert work_observation(journal, tmp_path, workspace)["agents"][0]["thread_id"] == tid
+    folds = {}
+    agent_profile(journal, tmp_path, folds, tid)
+    assert folds[tid]["tasks"]["run"] == "Orchard"
+
+
+def test_recovery_refuses_to_write_a_different_file(tmp_path, monkeypatch):
+    """D.2 082: do not separate a fragment if the write descriptor names a different inode."""
+    journal = TranscriptJournal(tmp_path / "journals")
+    journal.append_message("orchard", {"message_id": "root"}, parent_id=None)
+    path = journal.path_for_thread("orchard")
+    raw = path.read_bytes() + b"{"
+    path.write_bytes(raw)
+    monkeypatch.setattr(os.path, "samestat", lambda *_: False)
+    with pytest.raises(
+        TranscriptJournalUnavailable, match="Conversation journal changed during recovery."
+    ):
+        journal.catalog()
     assert path.read_bytes() == raw
+    assert list(path.parent.iterdir()) == [path]
 
 
 def test_damage_cannot_be_appended_backed_up_as_complete_or_replaced(tmp_path):
@@ -2040,7 +2124,7 @@ def test_attachment_identity_is_required_before_write(
 
 
 def test_cloud_export_does_not_claim_corrupt_utf8_is_restorable(tmp_path: Path) -> None:
-    """SPEC D.2 082: 'is not UTF-8' blocks publishing an unrestorable cloud journal. M3GD / SPEC
+    """A-121: an undecodable completed row blocks publishing an unrestorable journal. M3GD / SPEC
     B.6 r14: exercised refusal: "Conversation journal for thread {transcript.thread_id} is not
     UTF-8.".
     """
@@ -2048,7 +2132,7 @@ def test_cloud_export_does_not_claim_corrupt_utf8_is_restorable(tmp_path: Path) 
     journal.append_message("thread-1", {"message_id": "first"}, parent_id=None)
     with journal.path_for_thread("thread-1").open("ab") as stream:
         stream.write(b"\xff\n")
-    with pytest.raises(TranscriptJournalUnavailable, match="is not UTF-8"):
+    with pytest.raises(DamagedConversation, match="Backup is incomplete"):
         journal.cloud_records()
 
 
