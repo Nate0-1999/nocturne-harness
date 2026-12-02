@@ -948,6 +948,41 @@ def test_startup_refuses_unrecoverable_parent_history(tmp_path: Path) -> None:
     assert journal.catalog()[0].damage
 
 
+@pytest.mark.parametrize("damage", ["torn-tail", "cut-middle", "non-text"])
+def test_startup_catalog_survives_an_unreadable_journal_row(tmp_path, damage):
+    """A-121: one interrupted save must leave other conversations available at startup."""
+    journal = TranscriptJournal(tmp_path / "journals")
+    for thread in ("orchard", "garden"):
+        journal.append_message(
+            thread, {"message_id": "root", "role": "user", "content": thread}, parent_id=None
+        )
+    journal.append_message(
+        "orchard", {"message_id": "reply", "role": "assistant", "content": "Pear"}, parent_id="root"
+    )
+    path = journal.path_for_thread("orchard")
+    root, reply = path.read_bytes().splitlines(keepends=True)
+    if damage == "torn-tail":
+        raw = root + reply[: len(reply) // 2]
+    elif damage == "cut-middle":
+        journal.append_archive("orchard")
+        archive = path.read_bytes().splitlines(keepends=True)[-1]
+        raw = root + reply[: len(reply) // 2] + b"\n" + archive
+    else:
+        raw = root + b"\xff\xfe\x80\n" + reply
+    path.write_bytes(raw)
+
+    restarted = TranscriptJournal(journal.root)
+    restarted.hydrate_threads(isolate_damage=True)
+    entries = {entry.thread_id: entry for entry in restarted.catalog()}
+    assert entries["garden"].title == "garden"
+    assert not entries["garden"].damage
+    assert entries["orchard"].title == "orchard"
+    if damage == "torn-tail":
+        assert not entries["orchard"].damage
+        assert [m["message_id"] for m in restarted.current_thread("orchard").messages] == ["root"]
+    assert path.read_bytes() == raw
+
+
 def test_damage_cannot_be_appended_backed_up_as_complete_or_replaced(tmp_path):
     """A-121: preserve original bytes and check restore input strictly before publication."""
     journal = TranscriptJournal(tmp_path / "journals")
