@@ -1,5 +1,6 @@
 """M8WA: a settled trace can earn verification only for the marks actually rendered."""
 
+import json
 import sqlite3
 from copy import deepcopy
 
@@ -213,8 +214,10 @@ def test_profiler_reports_unavailable_request_trace(tmp_path, damage):
         assert client.post(proof, json={"position": 0, "marks": []}).status_code == 409
     profile = client.get("/v1/profile", params={"thread_id": "notes"}).json()
     if damage in ("torn", "interrupted"):
-        assert profile["run"]["end"] is not None
-        assert profile["runs"][0]["end"] == profile["run"]["end"]
+        last_edge = json.loads(prefix.splitlines()[-1])["edge"]["at_us"] / 1e6
+        again = client.get("/v1/profile", params={"thread_id": "notes"}).json()
+        for observed in (profile, again):
+            assert observed["run"]["end"] == observed["runs"][0]["end"] == last_edge
         assert profile["swarm"]["incomplete_state"] == run["state"]
         assert path.read_bytes() == prefix
         # The catalog repaired the tail. No settlement edge can be invented after delivery.

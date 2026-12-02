@@ -12,14 +12,14 @@ from pydantic import ValidationError
 from spine.jobs import WorkflowDefinition
 from test_run_loop import RecordingResolver
 
-from harness.envelope import EnvelopeFactory, StopReason, generate_ulid
+from harness.envelope import EnvelopeFactory, MessageType, StopReason, generate_ulid
 from harness.jobs import JobScheduler, RequestInput, WorkflowSave, WorkflowTurnRunner
 from harness.model_policy import ThreadModelResolution
 from harness.run_loop import RunLoop
 from harness.run_protocol import TurnOutcome
 from harness.spend_walls import SpendLimits, SpendWalls
 from harness.swarm import SwarmRequest, current, model_interval
-from harness.transcript import DamagedConversation, TranscriptJournal
+from harness.transcript import DamagedConversation, TranscriptJournal, TranscriptJournalUnavailable
 from harness.visualization import agent_profile
 from tests.test_agent_runtime import settings
 
@@ -343,7 +343,7 @@ async def test_outbox_closes_root_with_the_palace_verdict(tmp_path):
 @pytest.mark.parametrize(
     "damage", ["torn", "invalid", "absent", "catalog_damage", "append_refusal"]
 )
-async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage):
+async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage, monkeypatch):
     """A-121: damage in one request cannot strand its verdict or another due workflow."""
     job = scheduler(tmp_path)
     run = record()
@@ -360,6 +360,17 @@ async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage)
         if damage == "catalog_damage":
             with pytest.raises(DamagedConversation):
                 job.journal.require_available(run["thread_id"])
+        refused = []
+        append = job.journal.append_swarm
+
+        def observe_refusal(*args):
+            try:
+                return append(*args)
+            except (DamagedConversation, TranscriptJournalUnavailable) as exc:
+                refused.append(type(exc))
+                raise
+
+        monkeypatch.setattr(job.journal, "append_swarm", observe_refusal)
     else:
         damaged = path.read_bytes() + (b'{"torn"' if damage == "torn" else b"invalid\n")
         path.write_bytes(damaged)
@@ -407,6 +418,11 @@ async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage)
         assert job.launch.await_count == 1, job.error
         assert not pending.exists()
         assert job.spine.job_write.await_count == (state == "running")
+        if damage in ("catalog_damage", "append_refusal"):
+            expected = (
+                DamagedConversation if damage == "catalog_damage" else TranscriptJournalUnavailable
+            )
+            assert refused == [expected]
         assert not path.exists() if damage == "absent" else path.read_bytes() == damaged
     finally:
         await job.stop()
@@ -488,3 +504,93 @@ async def test_request_deadline_counts_palace_duration_from_local_claim(tmp_path
         )
     finally:
         await job.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "delivery", ["settled", "executing", "pending", "other_selection", "new_turn", "missing"]
+)
+async def test_profiler_observes_delivery_after_the_palace_answers(tmp_path, delivery):
+    """A-093: a terminal Palace receipt cannot freeze a healthy or unselected turn."""
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from harness.visualization import mount_visualization_routes
+
+    job = scheduler(tmp_path)
+    run = record()
+    request = SwarmRequest(run, job.journal)
+    request.edge(request.root, "request", "start")
+    reached = asyncio.Event()
+    release = asyncio.Event()
+
+    async def jobs():
+        reached.set()
+        await release.wait()
+        return {"runs": [{**run, "state": "completed"}]}
+
+    app = FastAPI()
+    mount_visualization_routes(
+        app,
+        home=tmp_path,
+        journal=job.journal,
+        root=tmp_path,
+        graph_reader=None,
+        curator_reader=None,
+        spend_reader=None,
+        progress_reader=None,
+        jobs_reader=jobs,
+        request_in_flight=job.holds_run,
+    )
+    thread = run["thread_id"]
+    params = {"thread_id": thread}
+    result = dict(
+        job_id="job", name="Notes", state="completed", verdict="answer", swarm_thread=thread
+    )
+    if delivery == "other_selection":
+        params["run_id"] = "another-turn"
+        release.set()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        reading = asyncio.create_task(client.get("/v1/profile", params=params))
+        if delivery != "other_selection":
+            await asyncio.wait_for(reached.wait(), 5)
+            if delivery == "settled":
+                await job._deliver(request.root, result)
+                job.spine.job_write.assert_awaited_once()
+            elif delivery == "executing":
+                job.tasks[request.root] = asyncio.current_task()
+            elif delivery == "missing":
+                job.journal.path_for_thread(thread).unlink()
+            elif delivery == "new_turn":
+                other = generate_ulid()
+                job.journal.append_event(
+                    thread,
+                    EnvelopeFactory(machine_id="test").create(
+                        MessageType.RUN_STARTED,
+                        {"run_id": other, "prompt_id": generate_ulid()},
+                        thread_id=thread,
+                    ),
+                )
+            else:
+                job.results.mkdir(parents=True)
+                (job.results / f"{request.root}.json").write_text(json.dumps(result))
+            release.set()
+        profile = (await reading).json()
+        if delivery == "missing":
+            assert profile["run"] is None and not profile["runs"] and "swarm" not in profile
+            return
+        if delivery == "new_turn":
+            assert profile["run"]["id"] == other and "swarm" not in profile
+            assert all(entry["end"] is None for entry in profile["runs"])
+            return
+        trace = profile["swarm"]
+        assert "incomplete_state" not in trace
+        if delivery == "settled":
+            assert profile["run"]["end"] == trace["marks"][0]["end_us"] / 1e6
+            proof = await client.post(
+                f"/v1/profile/{thread}/proof",
+                json={"position": trace["position"], "marks": trace["marks"]},
+            )
+            assert proof.json()["verified"] and proof.json()["differences"] == 0
+        else:
+            assert profile["run"]["end"] is None and profile["runs"][0]["end"] is None

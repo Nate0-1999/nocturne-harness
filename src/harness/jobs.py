@@ -98,6 +98,9 @@ class JobScheduler:
     def start(self):
         self._task = asyncio.create_task(self._watch(), name="workflow-scheduler")
 
+    def holds_run(self, run_id: str) -> bool:
+        return run_id in self.tasks or (self.results / f"{run_id}.json").is_file()
+
     async def stop(self):
         if self._task:
             self._task.cancel()

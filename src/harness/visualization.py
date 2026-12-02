@@ -929,6 +929,7 @@ def mount_visualization_routes(
     curator_reader,
     spend_reader,
     jobs_reader=None,
+    request_in_flight=lambda run_id: False,
     progress_reader,
     spend_revision=lambda: 0,
     retention: timedelta | None = None,
@@ -1107,15 +1108,36 @@ def mount_visualization_routes(
 
     @app.get("/v1/profile")
     async def profile_snapshot(thread_id: str, run_id: str | None = None):
-        def read():
+        def open_request(profile):
+            shown = profile["run"]
+            if shown is None or (run_id is not None and shown["id"] != run_id):
+                return None
+            marks = profile.get("swarm", {}).get("marks", ())
+            return next(
+                (m["request_id"] for m in marks if m["kind"] == "request" and m["end_us"] is None),
+                None,
+            )
+
+        def read(ended=None):
             with profile_lock:
-                return agent_profile(journal, home, profiles, thread_id, run_id)
+                profile = agent_profile(journal, home, profiles, thread_id, run_id)
+                if ended and open_request(profile) == ended["run_id"]:
+                    trace = profile["swarm"]
+                    trace["incomplete_state"] = ended["state"]
+                    last = max(
+                        max(m["start_us"], m["end_us"] or m["start_us"]) for m in trace["marks"]
+                    )
+                    shown = profile["run"]
+                    shown["end"] = max(shown["start"], last / 1e6)
+                    for entry in profile["runs"]:
+                        if entry["id"] == shown["id"]:
+                            entry["end"] = shown["end"]
+                return profile
 
         profile = await asyncio.to_thread(read)
-        trace = profile.get("swarm")
-        root = next((m for m in trace["marks"] if m["kind"] == "request"), None) if trace else None
+        request_id = open_request(profile)
         missing = not profile["runs"] and not journal.path_for_thread(thread_id).exists()
-        if jobs_reader and (missing or (root and root["end_us"] is None)):
+        if jobs_reader and (missing or request_id is not None):
             try:
                 jobs = await jobs_reader()
             except SpineClientError:
@@ -1129,20 +1151,12 @@ def mount_visualization_routes(
                     profile["unavailable"] = run is not None
                 elif (
                     run
-                    and run["run_id"] == root["request_id"]
+                    and run["run_id"] == request_id
                     and run["state"] in ("interrupted", "completed", "cancelled", "failed")
                 ):
-                    # The Palace owns the verdict. The display stops at the last observed
-                    # local edge; the journal and the SQLite proof retain the open intervals.
-                    trace["incomplete_state"] = run["state"]
-                    last = max(
-                        max(m["start_us"], m["end_us"] or m["start_us"]) for m in trace["marks"]
-                    )
-                    shown = profile["run"]
-                    shown["end"] = max(shown["start"], last / 1e6)
-                    for entry in profile["runs"]:
-                        if entry["id"] == shown["id"]:
-                            entry["end"] = shown["end"]
+                    # Jobs may have settled the journal while the Palace call was in flight.
+                    ended = None if request_in_flight(request_id) else run
+                    profile = await asyncio.to_thread(read, ended)
         return JSONResponse(profile)
 
     @app.post("/v1/profile/{thread_id}/proof")

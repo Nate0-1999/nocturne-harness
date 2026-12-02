@@ -2169,6 +2169,7 @@ def create_dev_app(
         mount_visualization_routes(
             app,
             jobs_reader=lambda: owned_spine.jobs(configured.machine_id),
+            request_in_flight=job_scheduler.holds_run,
             home=home,
             journal=journal,
             root=discovery_root,
