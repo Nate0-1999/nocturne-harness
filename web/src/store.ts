@@ -685,6 +685,7 @@ function restoredState(value: unknown): PersistedHarnessState {
         thread_id: entry.thread_id,
         title: entry.title,
         ...(typeof entry.damage === 'string' ? { damage: entry.damage } : {}),
+        ...(typeof entry.recovered_save === 'string' ? { recovered_save: entry.recovered_save } : {}),
         created_at: entry.created_at,
         updated_at: entry.updated_at,
         project_key: projectKey,
