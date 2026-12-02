@@ -21,7 +21,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from harness import swarm_trace
-
 from harness.transcript import DamagedConversation
 
 # M3HW: re-walking project trees may use at most this share of one core.

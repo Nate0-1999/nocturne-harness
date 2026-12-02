@@ -122,3 +122,31 @@ def test_proof_without_a_palace_reader_is_unavailable(tmp_path):
     )
     response = TestClient(app).post("/v1/profile/thread/proof", json={"position": 0, "marks": []})
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize("damage", ["torn_tail", "unreadable_middle"])
+def test_raw_request_readers_refuse_damage_before_catalog_recovery(tmp_path, damage):
+    """A-121: settlement and proof cannot silently skip unreadable request journal bytes."""
+    from harness.visualization import agent_profile
+
+    journal = TranscriptJournal(tmp_path / "journal")
+    run = {"thread_id": "t", "run_id": "r", "request": {"sender": "owner"}, "state": "failed"}
+    request = SwarmRequest(run, journal)
+    request.edge(request.root, "request", "start")
+    path = journal.path_for_thread("t")
+    prefix = path.read_bytes()
+    damaged = prefix + b'{"partial"'
+    if damage == "unreadable_middle":
+        damaged += b"\n" + prefix
+    path.write_bytes(damaged)
+    with pytest.raises(ValueError):
+        settle(journal, "t", "r", "failed")
+    with pytest.raises(ValueError):
+        compare(lambda: sqlite3.connect(":memory:"), journal, "t", run, len(prefix), [])
+    assert path.read_bytes() == damaged
+
+    profile = agent_profile(journal, tmp_path, {}, "t")
+    if damage == "torn_tail":
+        assert path.read_bytes() == prefix and profile["swarm"]["marks"][0]["action_id"] == "r"
+    else:
+        assert path.read_bytes() == damaged and profile["run"] is None and "swarm" not in profile
