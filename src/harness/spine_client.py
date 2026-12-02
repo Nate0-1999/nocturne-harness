@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
@@ -1208,9 +1209,13 @@ class SpineClient:
         self.base_url = str(normalized_url)
         self._principal_id = principal_id
         self._metrics_scope: str | None = None
+        self._projections: dict = {}
+        self._graph_lock = asyncio.Lock()
+        self._spend_lock = asyncio.Lock()
         self._owned_queue_items: set[str] = set()
         self._owned_queue_batches: set[UUID] = set()
         self.on_busy: Callable[[str], Awaitable[None]] | None = None
+        self.on_spend_receipt: Callable[[], None] | None = None
         self._busy_requests = 0
         self._client = httpx.AsyncClient(
             base_url=normalized_url,
@@ -1232,6 +1237,9 @@ class SpineClient:
     async def aclose(self) -> None:
         """Close the owned HTTP client and any caller-supplied transport."""
 
+        for _, _, expiry in self._projections.values():
+            expiry.cancel()
+        self._projections.clear()
         await self._client.aclose()
 
     async def prepare_injection(self, request: InjectPrepareRequest) -> InjectPrepareResponse:
@@ -1421,7 +1429,10 @@ class SpineClient:
             "v1/spend/events",
             json_body=_request_body(request),
         )
-        return _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        result = _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        if result.accepted and self.on_spend_receipt:
+            self.on_spend_receipt()
+        return result
 
     async def vitals_snapshot(self) -> VitalsSnapshot:
         """Read A-028's live trailing-hour Palace Vitals snapshot."""
@@ -1445,10 +1456,10 @@ class SpineClient:
                     as_of=datetime.now(UTC), window_minutes=60, threads=[], purposes=[]
                 )
             params["thread_id"] = [str(thread_id) for thread_id in thread_ids]
-        response = await self._request("GET", "v1/spend/table", params=params)
-        if response.status_code == 404:
-            return None
-        return _expect_metrics_success(response, adapter=_SPEND_TABLE_SNAPSHOT)
+        async with self._spend_lock:
+            return await self._read_projection(
+                "GET", "v1/spend/table", _SPEND_TABLE_SNAPSHOT, params=params
+            )
 
     async def _metrics_params(self) -> JsonObject:
         principal_id = self._principal_id or "local"
@@ -1486,15 +1497,67 @@ class SpineClient:
         # WALL owner authority / A-066: an invoice refusal must reach the owner form.
         if response.status_code == 403:
             raise SpineOwnershipError(response.json().get("detail", "Invoice was refused."))
-        return _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        result = _expect_success(response, status=200, adapter=_SPEND_EVENTS_RESPONSE)
+        if result.accepted and self.on_spend_receipt:
+            self.on_spend_receipt()
+        return result
 
     async def memory_graph(self, request: MemoryGraphQuery) -> MemoryGraphSnapshot:
+        async with self._graph_lock:
+            return await self._read_projection(
+                "POST",
+                "v1/memory-graph/query",
+                _MEMORY_GRAPH_SNAPSHOT,
+                json_body=request.model_dump(mode="json"),
+            )
+
+    async def _read_projection(self, method, path, adapter, *, params=None, json_body=None):
+        # A scoped snapshot belongs to this client and exact query. An older Palace
+        # ignores the opt-in header and keeps returning the full response.
+        key = (path, json.dumps([params, json_body], sort_keys=True))
+        cached = self._projections.get(key)
         response = await self._request(
-            "POST",
-            "v1/memory-graph/query",
-            json_body=request.model_dump(mode="json"),
+            method,
+            path,
+            params=params,
+            json_body=json_body,
+            headers={"X-Nocturne-Revision": cached[0] if cached else ""},
         )
-        return _expect_success(response, status=200, adapter=_MEMORY_GRAPH_SNAPSHOT)
+        if response.status_code == 204:
+            # A-035: an empty response can only renew a scoped body already in hand.
+            if cached is None:
+                raise SpineClientError(
+                    "Palace returned an unchanged projection without a cached body"
+                )
+            try:
+                instant = datetime.fromisoformat(response.headers["X-Nocturne-As-Of"])
+                # A-035: a naive time cannot date a snapshot.
+                if instant.utcoffset() is None:
+                    raise ValueError
+            except (KeyError, ValueError) as exc:
+                # A-035: an unchanged reply must date the cached body unambiguously.
+                raise SpineClientError("Palace returned an invalid projection timestamp") from exc
+            revision, body, _ = cached
+            result = body.model_copy(update={"as_of": instant})
+        else:
+            if method == "GET" and response.status_code == 404:
+                return None
+            result = (
+                _expect_metrics_success(response, adapter=adapter)
+                if method == "GET"
+                else _expect_success(response, status=200, adapter=adapter)
+            )
+            revision = response.headers.get("X-Nocturne-Revision")
+        if cached is not None:
+            cached[2].cancel()
+        if revision is None:
+            self._projections.pop(key, None)
+        else:
+            # Keep every actively polled scope, including a 60 s Spend view. An idle
+            # scope releases its body even if nobody ever opens another page.
+            expiry = asyncio.get_running_loop().call_later(120, self._projections.pop, key, None)
+            self._projections[key] = (revision, result, expiry)
+        return result
 
     async def memory_scores(
         self, request: InjectPrepareRequest, memory_ids: list[UUID]
@@ -1775,6 +1838,7 @@ class SpineClient:
         *,
         json_body: JsonObject | None = None,
         params: JsonObject | None = None,
+        headers: dict[str, str] | None = None,
         timeout: float | None = None,
     ) -> httpx.Response:
         retryable = method == "GET" or (
@@ -1791,6 +1855,7 @@ class SpineClient:
                         path,
                         json=json_body,
                         params=params,
+                        headers=headers,
                         timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT,
                     )
                     if response.status_code not in {429, 503}:

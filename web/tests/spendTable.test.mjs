@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { parseSpendTableSnapshot, partialSpendCopy, spendPolylines, spendSeries } from '../src/spendTable.ts'
+import { parseSpendTableSnapshot, partialSpendCopy, spendPolylines, spendSeries, spendToday } from '../src/spendTable.ts'
+
+/** ADR-024: the owner can see the cost of a completed turn immediately in Today. */
+test('Today includes the new receipt before the minute view refreshes and excludes yesterday', () => {
+  const as_of = new Date(2026, 10, 30, 12).toISOString()
+  const yesterday = new Date(2026, 10, 29, 23, 59).toISOString()
+  assert.equal(spendToday({ as_of, rates: [], receipts: [
+    { ts: yesterday, cost_usd: '9' }, { ts: as_of, cost_usd: '0.25' }, { ts: as_of, cost_usd: null },
+  ] }), 0.25)
+})
 
 const metrics = (overrides = {}) => ({
   input_tokens: '1200.5',

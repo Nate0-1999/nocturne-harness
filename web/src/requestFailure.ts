@@ -11,6 +11,7 @@ export class RequestFailure extends Error {
 // copy belongs here too until the protocol distinguishes public copy from diagnostics.
 const PUBLIC_MESSAGES = new Set([
   'A curator pass is already running for this Palace.',
+  'Backup is incomplete while a conversation is damaged.',
   'Checking the bill needs a newer Palace.',
   'Choose a recorded time with a timezone.',
   'Choose a thread to see its tools.',
@@ -18,6 +19,7 @@ const PUBLIC_MESSAGES = new Set([
   'Commit or save this folder\'s changes before signing a Symphony.',
   'Context shares are unavailable.',
   'Context usage is unavailable.',
+  'Damaged conversation. Restore its journal from a verified backup.',
   'Detailed spend is unavailable. Try again.',
   'Detailed spend needs a newer Palace.',
   'History compacted; the Palace could not start optimization.',

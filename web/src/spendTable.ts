@@ -91,6 +91,16 @@ export interface MinuteValue { minute: number; cost: number | null; lines: numbe
 export interface SpendLine { key: string; label: string; values: MinuteValue[] }
 export interface SpendSeries { dimension: SpendRateLane['dimension']; label: string; lines: SpendLine[]; sum: number; unpriced: number }
 
+/** A written receipt is visible before the Palace refreshes its minute-rate lanes. */
+export function spendToday(snapshot: SpendTableSnapshot): number {
+  if (!snapshot.receipts.length) {
+    return spendSeries(snapshot, 'today').series.find((lane) => lane.dimension === 'total')?.sum ?? 0
+  }
+  const midnight = new Date(snapshot.as_of).setHours(0, 0, 0, 0)
+  return snapshot.receipts.reduce((sum, row) =>
+    Date.parse(row.ts) >= midnight ? sum + Number(row.cost_usd ?? 0) : sum, 0)
+}
+
 /** Minutes of the chosen window; "today" starts at local midnight (the Palace keeps a day of minutes). */
 export function spendWindowMinutes(asOf: string, window: SpendWindow): number[] {
   const end = Math.floor(Date.parse(asOf) / 60_000) * 60_000

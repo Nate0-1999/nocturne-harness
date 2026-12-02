@@ -16,6 +16,7 @@ from uuid import UUID
 
 import uvicorn
 from fastapi import (
+    Depends,
     FastAPI,
     HTTPException,
     Request,
@@ -24,9 +25,10 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.requests import HTTPConnection
 
 from harness import __version__
 from harness.agent import HarnessAgent
@@ -133,7 +135,7 @@ from harness.tool_inventory import ToolInventory, ToolsetSelection, inventory
 from harness.tools_memory import MemoryToolContext
 from harness.toolset import Crossings
 from harness.toolset_runtime import LazyStandardToolset
-from harness.transcript import TranscriptJournal, TranscriptJournalUnavailable
+from harness.transcript import DamagedConversation, TranscriptJournal, TranscriptJournalUnavailable
 from harness.transcript_sync import TranscriptSyncEngine
 
 DEFAULT_WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -399,6 +401,24 @@ def create_app(
 
     factory = envelope_factory or EnvelopeFactory(machine_id="harness-daemon")
     loop = run_loop or RunLoop(_UnavailableTurnRunner(), factory)
+
+    async def require_selected_thread(connection: HTTPConnection) -> None:
+        if connection.scope["type"] != "http":
+            return
+        thread_id = connection.path_params.get("thread_id")
+        if not thread_id and "thread_id" in connection.query_params:
+            fields = connection.scope["route"].dependant.query_params
+            if any(field.alias == "thread_id" for field in fields):
+                thread_id = connection.query_params["thread_id"]
+        if thread_id:
+            loop.require_available(thread_id)
+
+    app.router.dependencies.append(Depends(require_selected_thread))
+
+    @app.exception_handler(DamagedConversation)
+    async def damaged_conversation(_request: Request, exc: DamagedConversation) -> JSONResponse:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
     app.router.add_event_handler("shutdown", loop.close)
     route_table: dict[MessageType, EnvelopeHandler] = {}
     if routes is not None:
@@ -791,6 +811,18 @@ def create_app(
                         await forward_unknown(message)
                     continue
 
+                if message.thread_id:
+                    try:
+                        loop.require_available(message.thread_id)
+                    except DamagedConversation as exc:
+                        await send(
+                            factory.create(
+                                MessageType.ERROR,
+                                {"code": "damaged_conversation", "message": str(exc)},
+                                thread_id=message.thread_id,
+                            )
+                        )
+                        continue
                 custom_route = route_table.get(message.type)
                 if custom_route is not None:
                     routed.put_nowait((custom_route, message))
@@ -1148,7 +1180,18 @@ def create_dev_app(
     memory_contexts = ThreadMemoryContextRegistry()
     context_windows = ContextWindowTracker()
     overwhelm = OverwhelmTracker(owned_agent.return_share_bounds, home / "overwhelm-cuts.jsonl")
-    receipt_queue = SpendReceiptQueue(home / "receipt-queue")
+    receipt_change = asyncio.Event()
+    receipt_revision = 0
+
+    def receipt_changed() -> None:
+        nonlocal receipt_change, receipt_revision
+        receipt_revision += 1
+        receipt_change.set()
+        receipt_change = asyncio.Event()
+
+    if hasattr(owned_spine, "on_spend_receipt"):
+        owned_spine.on_spend_receipt = receipt_changed
+    receipt_queue = SpendReceiptQueue(home / "receipt-queue", on_enqueue=receipt_changed)
     local_copy = PalaceMirror(home / "local-copy.sqlite3")
     outbox = MemoryOutbox(home / "memory-outbox", ids=factory)
     spend_walls = SpendWalls(
@@ -1539,6 +1582,16 @@ def create_dev_app(
         @app.get("/v1/spend-walls", response_model=SpendLimits)
         async def read_spend_walls():
             return spend_walls.limits
+
+        @app.get("/v1/spend/changes")
+        async def spend_changes():
+            async def revisions():
+                while True:
+                    changed = receipt_change
+                    yield f"data: {receipt_revision}\n\n"
+                    await changed.wait()
+
+            return StreamingResponse(revisions(), media_type="text/event-stream")
 
         @app.post("/v1/spend/invoices")
         async def record_invoice(invoice: InfrastructureInvoice):
@@ -2121,8 +2174,9 @@ def create_dev_app(
             root=discovery_root,
             graph_reader=lambda: read_memory_graph(None),
             curator_reader=lambda: owned_spine.curator_activity(principal_id),
-            progress_reader=lambda: owned_spine.curator_progress(principal_id),
+            progress_reader=lambda after: owned_spine.curator_progress(principal_id, after),
             spend_reader=lambda: read_spend_table_snapshot(None),
+            spend_revision=lambda: receipt_revision,
             retention=timedelta(hours=configured.visualization_retention_hours),
         )
 

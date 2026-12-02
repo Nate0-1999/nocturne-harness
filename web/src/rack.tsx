@@ -33,6 +33,7 @@ import {
   type RackScope,
 } from './rackLayout'
 import { assertRackModuleTemplate, stageGridBounds } from './rackModuleTemplate'
+import { visualizationUrl } from './visualization'
 import { runRackAction } from './rackAction'
 import { RequestFailure, responseFailure } from './requestFailure'
 import {
@@ -84,6 +85,7 @@ export function isRackModuleId(value: unknown): value is RackModuleId {
 }
 
 export interface RackSnapshot {
+  receiptRevision?: number
   preferenceScope?: string
   drafts: Record<string, string>
   catalog: ThreadCatalogEntry[]
@@ -195,6 +197,8 @@ export interface RackModuleManifest {
 }
 
 export interface RackQueryRequest {
+  visualization_module?: RackModuleId
+  selected_memory?: boolean
   resource: 'catalog' | 'selected_thread' | 'memory_panel' | 'vitals' | 'spend_table' | 'context_window' | 'parameters' | 'memory_graph' | 'scorer_console' | 'recipe_graph' | 'tools' | 'visualization' | 'jobs' | 'targets' | 'overwhelm' | 'palace' | 'profile'
   as_of?: string | null
   thread_id?: string
@@ -959,9 +963,7 @@ export const rackQuerySurface: RackQuerySurface = {
       return { status: 'live', as_of: null, data: await fetchJson('/v1/jobs', { cache: 'no-store' }) }
     }
     if (request.resource === 'visualization') {
-      const url = new URL('/v1/visualization', globalThis.location.origin)
-      if (asOf !== null) url.searchParams.set('as_of', asOf)
-      if (request.known?.length) url.searchParams.set('known', request.known.join(','))
+      const url = visualizationUrl(globalThis.location.origin, request)
       const response = await fetchRackResponse(url, { cache: 'no-store' })
       if (!response.ok) throw await responseFailure(response)
       return { status: 'live', as_of: asOf, data: await response.json() as JsonValue }

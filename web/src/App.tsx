@@ -2083,7 +2083,7 @@ function ThreadsModule() {
     }).catch(() => undefined)
   }, [query, snapshot.catalog.length])
   const sortedCatalog = useMemo(
-    () => snapshot.catalog.filter((entry) => !entry.archived && !jobThreadIds.has(entry.thread_id))
+    () => snapshot.catalog.filter((entry) => !entry.archived && (entry.damage || !jobThreadIds.has(entry.thread_id)))
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at)),
     [snapshot.catalog, jobThreadIds],
   )
@@ -2265,6 +2265,14 @@ function ThreadsModule() {
           const runtime = snapshot.threads[entry.thread_id]
           const isSelected = entry.thread_id === snapshot.selectedThreadId
           const title = titles.get(entry.thread_id) ?? visibleThreadTitle(entry.title)
+          if (entry.damage) return (
+            <div key={entry.thread_id} className="thread-item" data-thread-id={entry.thread_id}>
+              <div className="thread-item__select" aria-disabled="true">
+                <span className="thread-item__title">{title}</span>
+                <span className="thread-item__recovery">{entry.damage}</span>
+              </div>
+            </div>
+          )
           const liveState = runtime?.activeRun?.state
           const queueCount = runtime?.queuedPrompts.length ?? 0
           const outboundCount = runtime?.outboundPrompts.length ?? 0
@@ -2398,6 +2406,29 @@ function ThreadWorkspaceContext({
       </span>
       <span className="project-selector__status" aria-live="polite">{status}</span>
     </form>
+  )
+}
+
+function IncompleteSaveNotice({ incident, ready }: { incident: string; ready: boolean }) {
+  const key = `nocturne.seen-incomplete-save.${incident}`
+  const [seen] = useState(() => {
+    try { return localStorage.getItem(key) !== null } catch { return false }
+  })
+  const line = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!line.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting || entry.intersectionRatio < 0.5 || entry.intersectionRect.height === 0) return
+      try { localStorage.setItem(key, '1') } catch { /* Still show it with storage disabled. */ }
+      observer.disconnect()
+    }, { threshold: 0.5 })
+    observer.observe(line.current)
+    return () => observer.disconnect()
+  }, [key, ready])
+  return seen || !ready ? null : (
+    <div ref={line} className="error-line" role="status">
+      <span className="error-line__message">The last save was incomplete. This conversation continues from the last saved message.</span>
+    </div>
   )
 }
 
@@ -2786,7 +2817,7 @@ function ChatModule() {
         </div>
       </header>
 
-      {(snapshot.globalError !== null || selectedThread?.lastError !== null) && (
+      {(snapshot.globalError !== null || selectedThread?.lastError !== null) ? (
         <div className="error-line" role="status" data-testid="error-line">
           <span className="error-line__message">
             {(() => {
@@ -2795,7 +2826,9 @@ function ChatModule() {
             })()}
           </span>
         </div>
-      )}
+      ) : selectedMeta?.recovered_save ? (
+        <IncompleteSaveNotice key={selectedMeta.recovered_save} incident={selectedMeta.recovered_save} ready={!awaitingSnapshot} />
+      ) : null}
 
       <div
         className="transcript"

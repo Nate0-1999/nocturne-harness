@@ -45,9 +45,11 @@ class SpendReceiptQueue:
         root: Path,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        on_enqueue: Callable[[], None] | None = None,
     ) -> None:
         self.root = root
         self._clock = clock
+        self._on_enqueue = on_enqueue
         self._memory: list[_MemoryBatch] = []
         self._lock = asyncio.Lock()
 
@@ -60,8 +62,12 @@ class SpendReceiptQueue:
                 self._write(_QueuedRequest(events=request.events, queued_at=queued_at))
             except (OSError, ValueError, TypeError):
                 self._memory.append(_MemoryBatch(request, queued_at))
-                return False
-            return True
+                durable = False
+            else:
+                durable = True
+            if self._on_enqueue:
+                self._on_enqueue()
+            return durable
 
     async def flush(self, gateway: SpendGateway) -> bool:
         """Keep unacknowledged batches. An individual refusal cannot starve later turns."""

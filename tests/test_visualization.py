@@ -414,7 +414,7 @@ def test_a_held_tree_is_not_sent_again(tmp_path):
         graph_reader=nothing,
         curator_reader=nothing,
         spend_reader=nothing,
-        progress_reader=nothing,
+        progress_reader=lambda after: nothing(),
     )
     with TestClient(app) as client:
         deadline = time.monotonic() + 10
@@ -431,6 +431,189 @@ def test_a_held_tree_is_not_sent_again(tmp_path):
         "projects": None,
         "observed_at": None,
     }
+
+
+@pytest.fixture
+def stage(tmp_path, monkeypatch):
+    """A-068 / SD-157: explicit recorder ticks bracket demand, Palace reset and idle history."""
+    import asyncio
+    from queue import Queue
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from harness import visualization
+
+    state = SimpleNamespace(clock=0, receipt_revision=0)
+    calls = []
+    ticks = Queue()
+    events = [{"event_id": i, "run_uid": "first"} for i in range(1, 201)]
+
+    async def sleep(_):
+        gate = asyncio.Event()
+        ticks.put(gate)
+        await gate.wait()
+
+    async def read(feed, after=None):
+        calls.append((feed, after))
+        if feed == "progress":
+            rows = [row for row in events if row["event_id"] > after]
+            data = {"events": rows, "cursor": rows[-1]["event_id"] if rows else after}
+        else:
+            data = {"threads": []} if feed == "spend" else {"nodes": [feed]}
+        return SimpleNamespace(model_dump=lambda mode: data)
+
+    monkeypatch.setattr(
+        visualization, "asyncio", SimpleNamespace(**{**vars(asyncio), "sleep": sleep})
+    )
+    monkeypatch.setattr(visualization, "time", SimpleNamespace(monotonic=lambda: state.clock))
+    app = FastAPI()
+    visualization.mount_visualization_routes(
+        app,
+        home=tmp_path,
+        journal=SimpleNamespace(catalog=lambda: []),
+        root=tmp_path,
+        graph_reader=lambda: read("graph"),
+        curator_reader=lambda: read("activity"),
+        progress_reader=lambda after: read("progress", after),
+        spend_reader=lambda: read("spend"),
+        spend_revision=lambda: state.receipt_revision,
+    )
+    with TestClient(app) as client:
+        gate = ticks.get(timeout=5)
+
+        def tick():
+            nonlocal gate
+            client.portal.call(gate.set)
+            gate = ticks.get(timeout=5)  # the requested observation has finished appending
+
+        def view(module=None, **params):
+            if module is not None:
+                params["module"] = module
+            return client.get("/v1/visualization", params=params)
+
+        state.tick, state.view, state.calls, state.events = tick, view, calls, events
+        yield state
+
+
+def test_unknown_module_cannot_start_palace_reads(stage):
+    """A-068: misspelled Stage modules cannot wake all Palace feeds."""
+    assert stage.view("typo").status_code == 422
+    stage.tick()
+    assert not stage.calls
+    assert stage.view().is_success  # existing unqualified callers retain the full view
+    stage.tick()
+    assert {field for field, _ in stage.calls} == {"spend", "graph", "activity", "progress"}
+
+
+def test_stage_demand_controls_palace_reads_and_advances_the_progress_cursor(stage):
+    """A-068: live module, clock and local receipt determine which feeds may be read."""
+    for module in ["farm", "roots"]:
+        assert stage.view(module).is_success
+    stage.tick()
+    assert stage.calls == [("spend", None)]
+    stage.view("palace_nebula")
+    stage.tick()
+    before = stage.view("palace_nebula").json()
+    assert before["palace"] == {"nodes": ["graph"]} and before["curation"] == {
+        "nodes": ["activity"]
+    }
+    assert stage.calls[1:] == [("graph", None), ("activity", None), ("progress", 0)]
+    stage.clock = 5
+    stage.events.append({"event_id": 201, "run_uid": "first"})
+    stage.view("palace_nebula")
+    stage.tick()
+    assert stage.view("palace_nebula").json()["progress"]["events"] == stage.events[-64:]
+    assert stage.calls[-1] == ("progress", 199)
+    assert stage.view(as_of=before["as_of"]).json()["progress"] == before["progress"]
+    stage.clock = 15
+    stage.view("roots", selected_memory=True)
+    stage.tick()
+    assert stage.calls[-2:] == [("graph", None), ("spend", None)]
+    stage.receipt_revision += 1
+    stage.view("farm")
+    stage.tick()
+    assert stage.calls[-1] == ("spend", None)
+
+
+@pytest.mark.parametrize("replacement_id", [5, 200, 230])
+def test_restored_palace_replaces_held_progress(stage, replacement_id):
+    """A-068: lower, reused and higher restored IDs must replace the previous Palace's trail."""
+    stage.view("palace_nebula")
+    stage.tick()
+    stage.events[:] = [{"event_id": replacement_id, "run_uid": "restored"}]
+    stage.clock = 5
+    stage.view("palace_nebula")
+    stage.tick()
+    assert stage.view("palace_nebula").json()["progress"] == {
+        "events": stage.events,
+        "cursor": replacement_id,
+    }
+
+
+def test_empty_restored_palace_restarts_at_zero(stage):
+    """A-068: clearing a Palace clears its cursor and lets the first new transition through."""
+    stage.view("palace_nebula")
+    assert stage.view("palace_nebula").json()["progress"]["cursor"] == 200
+    stage.events.clear()
+    stage.clock = 5
+    stage.view("palace_nebula")
+    assert stage.view("palace_nebula").json()["progress"] == {"cursor": 0, "events": []}
+    stage.events.append({"event_id": 1, "run_uid": "new"})
+    stage.clock = 10
+    stage.view("palace_nebula")
+    assert stage.view("palace_nebula").json()["progress"] == {"cursor": 1, "events": stage.events}
+
+
+def test_stage_bounds_its_progress_window(stage):
+    """A-068: a long-running Palace cannot grow every later history observation."""
+    stage.view("palace_nebula")
+    stage.tick()
+    assert stage.view("palace_nebula").json()["progress"]["events"] == stage.events[-64:]
+
+
+def test_unmounted_feeds_expire_from_live_and_recorded_history(stage):
+    """A-068: an idle recorder must not date a previous Palace observation as current."""
+    stage.view("palace_nebula")
+    stage.tick()
+    before = stage.view("palace_nebula").json()
+    stage.clock = 7200
+    count = len(stage.calls)
+    stage.tick()
+    idle = stage.view("farm").json()
+    historic = stage.view(as_of=idle["as_of"]).json()
+    for field in ["palace", "curation", "progress"]:
+        assert historic.get(field) is None and idle.get(field) is None
+    assert stage.calls[count:] == [("spend", None)]
+    assert stage.view(as_of=before["as_of"]).json()["progress"] == before["progress"]
+    stage.view("palace_nebula")
+    stage.tick()
+    assert stage.calls[-1] == ("progress", 0)
+
+
+def test_live_progress_arrives_without_a_recorder_tick(stage):
+    """A-068: a committed transition reaches live readers while the history sampler is paused."""
+    before = stage.view("palace_nebula").json()
+    stage.clock = 5
+    stage.events.append({"event_id": 201, "run_uid": "first"})
+    stage.view("palace_nebula")
+    current = stage.view("palace_nebula").json()
+    assert current["as_of"] == before["as_of"]
+    assert current["feed_revision"] > before["feed_revision"]
+    assert current["progress"]["events"][-1] == stage.events[-1]
+
+
+def test_history_expires_at_each_feed_deadline(stage):
+    """A-068: closed-page history drops progress at ten seconds and other feeds at twenty."""
+    stage.view("palace_nebula")
+    for clock, progress, graph in [(9, True, True), (10, False, True), (20, False, False)]:
+        stage.clock = clock
+        stage.tick()
+        current = stage.view("farm").json()
+        historic = stage.view(as_of=current["as_of"]).json()
+        assert bool(historic["progress"]) == progress
+        assert bool(historic["palace"]) == bool(historic["curation"]) == graph
 
 
 def test_a_slow_palace_read_never_holds_the_local_observation(tmp_path):
@@ -472,11 +655,14 @@ def test_a_slow_palace_read_never_holds_the_local_observation(tmp_path):
         graph_reader=slow_graph,
         curator_reader=curation,
         spend_reader=nothing,
-        progress_reader=nothing,
+        progress_reader=lambda after: nothing(),
     )
     with TestClient(app) as client:
         started = time.monotonic()
-        while (response := client.get("/v1/visualization")).status_code == 404:
+        while (response := client.get("/v1/visualization")).status_code == 404 or response.json()[
+            "curation"
+        ] is None:
+            assert time.monotonic() - started < 5
             time.sleep(0.05)
         first = response.json()
         assert time.monotonic() - started < 4
@@ -547,7 +733,9 @@ def test_a_run_profiles_as_its_agents_with_timed_steps(tmp_path):
     ]
     transcript = tmp_path / "thread.jsonl"
     transcript.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    journal = SimpleNamespace(path_for_thread=lambda _id: transcript)
+    journal = SimpleNamespace(
+        path_for_thread=lambda _id: transcript, require_available=lambda _id: None
+    )
     folds: dict = {}
 
     def spans(agent, start):
@@ -634,7 +822,9 @@ def test_a_failed_sub_agent_ends_its_bar(tmp_path):
     ]
     transcript = tmp_path / "thread.jsonl"
     transcript.write_text("".join(json.dumps(item) + "\n" for item in rows))
-    journal = SimpleNamespace(path_for_thread=lambda _id: transcript)
+    journal = SimpleNamespace(
+        path_for_thread=lambda _id: transcript, require_available=lambda _id: None
+    )
 
     run = agent_profile(journal, tmp_path, {}, "thread")["run"]
     (worker,) = run["children"]

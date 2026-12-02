@@ -1,15 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { formatHumanPercent } from './humanNumbers'
 import { useRackPlugin } from './rack'
 import { SpendLines } from './SpendHistory'
-import { parseSpendTableSnapshot, spendSeries, type SpendTableSnapshot, type SpendWindow } from './spendTable'
+import { parseSpendTableSnapshot, spendSeries, spendToday, type SpendTableSnapshot, type SpendWindow } from './spendTable'
 import { dayDrift, formatDayUsd, parseVitalsSnapshot, type ReconciliationSnapshot } from './vitals'
 import './assets/spend-history.css'
 
 /** FL-160: the bottom strip — spend per minute for agents, sub-agents, models, memory curation and total. */
 export function SpendStrip() {
-  const { query } = useRackPlugin()
+  const { events, query } = useRackPlugin()
+  const receiptRevision = useSyncExternalStore(events.subscribeState, () => events.getSnapshot().receiptRevision)
   const [snapshot, setSnapshot] = useState<SpendTableSnapshot | null>(null)
   const [reconciliation, setReconciliation] = useState<ReconciliationSnapshot | null>(null)
   const [failed, setFailed] = useState(false)
@@ -36,17 +37,16 @@ export function SpendStrip() {
     read()
     const timer = globalThis.setInterval(read, 30_000)
     return () => { active = false; globalThis.clearInterval(timer) }
-  }, [query])
+  }, [query, receiptRevision])
 
   const day = dayDrift(reconciliation)
-  const today = snapshot === null ? null : spendSeries(snapshot, 'today').series.find((entry) => entry.dimension === 'total')
   const latest = snapshot === null ? null : spendSeries(snapshot, '10m').series.find((entry) => entry.dimension === 'total')?.lines[0].values.at(-2)
   const summary = <>
     <strong>Spend</strong>
     {snapshot === null
       ? <span>{failed ? 'Spend could not be loaded. Reload to try again.' : 'Reading spend…'}</span>
       : <>
-        <span title="Recorded spend since local midnight.">Today {formatDayUsd(today?.sum ?? 0)}</span>
+        <span title="Recorded spend since local midnight.">Today {formatDayUsd(spendToday(snapshot))}</span>
         <span title="The last full minute's recorded spend.">Last minute {latest?.cost == null ? '—' : formatDayUsd(latest.cost)}</span>
       </>}
     {day?.drifting && <span className="spend-strip__drift" role="status" data-testid="spend-drift-banner"
