@@ -19,6 +19,8 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
+from harness.transcript import DamagedConversation
+
 # M3HW: re-walking project trees may use at most this share of one core.
 _WALK_SHARE = 0.02
 # M3HW: a stored tree is a delta on its root's previous one, with a whole tree after this many.
@@ -556,6 +558,11 @@ def agent_profile(
     reads it: each append-only file from where the last read stopped."""
     path = journal.path_for_thread(thread_id)
     fold = folds.get(thread_id)
+    try:
+        journal.require_available(thread_id)
+    except DamagedConversation:
+        folds.pop(thread_id, None)
+        return {"now": time.time(), "runs": [], "run": None}
     size = path.stat().st_size if path.exists() else 0
     if fold is None or fold["offset"] > size:
         fold = folds[thread_id] = {"offset": 0, "open": None, "runs": {}, "tasks": {}}

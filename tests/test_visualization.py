@@ -733,7 +733,9 @@ def test_a_run_profiles_as_its_agents_with_timed_steps(tmp_path):
     ]
     transcript = tmp_path / "thread.jsonl"
     transcript.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    journal = SimpleNamespace(path_for_thread=lambda _id: transcript)
+    journal = SimpleNamespace(
+        path_for_thread=lambda _id: transcript, require_available=lambda _id: None
+    )
     folds: dict = {}
 
     def spans(agent, start):
@@ -820,7 +822,9 @@ def test_a_failed_sub_agent_ends_its_bar(tmp_path):
     ]
     transcript = tmp_path / "thread.jsonl"
     transcript.write_text("".join(json.dumps(item) + "\n" for item in rows))
-    journal = SimpleNamespace(path_for_thread=lambda _id: transcript)
+    journal = SimpleNamespace(
+        path_for_thread=lambda _id: transcript, require_available=lambda _id: None
+    )
 
     run = agent_profile(journal, tmp_path, {}, "thread")["run"]
     (worker,) = run["children"]

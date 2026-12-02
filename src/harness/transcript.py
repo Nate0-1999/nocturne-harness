@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import shutil
 import stat
@@ -13,7 +14,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from errno import ELOOP, ENOENT, ENOTDIR
 from itertools import pairwise
@@ -34,9 +35,36 @@ from harness.commands import model_command_text, remember_command_text
 from harness.envelope import Envelope, ImageInput, ImageView, StopReason, generate_ulid
 from harness.project_path import validate_artificial_project_path
 
+logger = logging.getLogger(__name__)
+
 
 class TranscriptJournalUnavailable(RuntimeError):
     """The mandatory conversation journal cannot safely accept history."""
+
+
+class _FilePermissionDenied(TranscriptJournalUnavailable):
+    def __init__(self, message: str, rows: list[bytes]) -> None:
+        super().__init__(message)
+        self.rows = rows
+
+
+class _ConflictingIdentity(TranscriptJournalUnavailable):
+    def __init__(self) -> None:
+        super().__init__(
+            "Conversation journal identity cannot be isolated. Restore from a verified backup."
+        )
+
+
+# Only while interpreting one file's bytes, outside directory and lock operations.
+_ROW_ERRORS = (
+    TranscriptJournalUnavailable,
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    OverflowError,
+    RecursionError,
+)
 
 
 class DamagedConversation(RuntimeError):
@@ -164,6 +192,7 @@ class TranscriptCatalogEntry:
     effort: str | None = None
     policy: str | None = None
     damage: str | None = None
+    recovered_save: str | None = None
 
 
 class TranscriptJournal:
@@ -210,7 +239,7 @@ class TranscriptJournal:
             except FileNotFoundError:
                 stamp = None
             if stamp is not None and stamp != self._checked.get(filename):
-                self._inspect(filename, self._read_file_rows(filename))
+                self._inspect(filename)
                 self._checked[filename] = stamp
             if entry := self._damaged.get(filename):
                 # WALL files / A-121: keep work away from an identified damaged journal.
@@ -220,21 +249,31 @@ class TranscriptJournal:
     def _stamp(status: os.stat_result) -> tuple[int, int, int]:
         return status.st_ino, status.st_size, status.st_ctime_ns
 
-    def _inspect(self, filename: str, rows: list[bytes]) -> HydratedTranscript | None:
+    def _inspect(
+        self, filename: str
+    ) -> tuple[HydratedTranscript | None, TranscriptCatalogEntry | None]:
         try:
-            transcript = self._hydrate_rows(filename, rows)
-        except (TranscriptJournalUnavailable, ValueError, KeyError, TypeError):
-            entry = self._damaged_entry(filename, rows)
-            if entry is None:
-                raise
+            rows = self._read_file_rows(filename)
+        except _FilePermissionDenied as exc:
+            rows = exc.rows
+        else:
+            try:
+                transcript, entry = self._project_rows(filename, rows)
+            except _ROW_ERRORS as exc:
+                if not isinstance(exc, TranscriptJournalUnavailable):
+                    logger.warning("Cannot interpret %s (%s)", filename, type(exc).__name__)
+            else:
+                if transcript is not None and self._damaged.pop(filename, None) is not None:
+                    self._restored.add(transcript.thread_id)
+                    self._next_parent_ids.pop(transcript.thread_id, None)
+                    self._catalog_cache.pop(filename, None)
+                return transcript, entry
+        # Check all surviving identity evidence before quarantining the file.
+        entry = self._damaged_entry(filename, rows)
+        if entry is not None:
             self._damaged[filename] = entry
-            self._catalog_cache.pop(filename, None)
-            return None
-        if transcript is not None and self._damaged.pop(filename, None) is not None:
-            self._restored.add(transcript.thread_id)
-            self._next_parent_ids.pop(transcript.thread_id, None)
-            self._catalog_cache.pop(filename, None)
-        return transcript
+        self._catalog_cache.pop(filename, None)
+        return None, entry
 
     def take_restored_thread(self, thread_id: str) -> HydratedTranscript | None:
         """Reload a restored identity into the running daemon before it handles new work."""
@@ -298,7 +337,7 @@ class TranscriptJournal:
                 locked = True
                 transcript = self._hydrate_rows(
                     self._filename_for_thread(thread_id),
-                    self._read_descriptor_rows(descriptor),
+                    self._read_descriptor_rows(descriptor, self._filename_for_thread(thread_id)),
                 )
                 existing = None if transcript is None else transcript.attachments.get(prompt_id)
                 if existing is not None:
@@ -506,9 +545,8 @@ class TranscriptJournal:
             for filename in filenames:
                 if not self._is_transcript_filename(filename):
                     continue
-                rows = self._read_file_rows(filename)
-                transcript = (self._inspect if isolate_damage else self._hydrate_rows)(
-                    filename, rows
+                transcript = (
+                    self._inspect(filename)[0] if isolate_damage else self._hydrate_file(filename)
                 )
                 if transcript is not None:
                     hydrated.append(transcript)
@@ -519,16 +557,21 @@ class TranscriptJournal:
         messages = []
         for raw in rows:
             try:
-                row = json.loads(raw)
-            except (UnicodeDecodeError, json.JSONDecodeError):
+                row = json.loads(raw.decode("utf-8"))
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(row, dict) or ("thread_id" not in row and "record_type" not in row):
                 continue
             candidate = row.get("thread_id")
             if not isinstance(candidate, str) or not candidate.strip():
-                return None
-            if self._filename_for_thread(candidate) != filename:
-                return None
+                continue
+            try:
+                claimed = self._filename_for_thread(candidate)
+            except UnicodeEncodeError:
+                continue
+            if claimed != filename:
+                # WALL files / A-121: conflicting identity is a whole-journal refusal.
+                raise _ConflictingIdentity()
             thread_id = candidate
             message = row.get("message")
             if row.get("record_type") == "message" and isinstance(message, dict):
@@ -704,16 +747,26 @@ class TranscriptJournal:
             for filename, stamp in sorted(stamps.items()):
                 cached = self._catalog_cache.get(filename)
                 if cached is None or cached[0] != stamp:
-                    self._catalog_cache[filename] = (stamp, self._catalog_entry(filename))
+                    self._catalog_cache[filename] = (stamp, self._inspect(filename)[1])
                     self._checked[filename] = stamp
-        entries = [entry for _, entry in self._catalog_cache.values() if entry is not None]
+            # Recovery can happen in the catalog read itself, or before a cold restart.
+            recoveries = {}
+            for fragment in self._root.glob("*.jsonl.incomplete-*"):
+                filename, _, incident = fragment.name.partition(".incomplete-")
+                recoveries[filename] = max(incident, recoveries.get(filename, ""))
+            entries = [
+                replace(entry, recovered_save=recoveries[name]) if name in recoveries else entry
+                for name, (_, entry) in self._catalog_cache.items()
+                if entry is not None
+            ]
         return tuple(sorted(entries, key=lambda item: item.updated_at, reverse=True))
 
-    def _catalog_entry(self, filename: str) -> TranscriptCatalogEntry | None:
-        raw_rows = self._read_file_rows(filename)
-        transcript = self._inspect(filename, raw_rows)
+    def _project_rows(
+        self, filename: str, raw_rows: list[bytes]
+    ) -> tuple[HydratedTranscript | None, TranscriptCatalogEntry | None]:
+        transcript = self._hydrate_rows(filename, raw_rows)
         if transcript is None:
-            return self._damaged.get(filename)
+            return None, None
         rows = [json.loads(raw) for raw in raw_rows]
         archived = False
         for row in rows:
@@ -724,7 +777,7 @@ class TranscriptJournal:
             ):
                 archived = False
         times = [row.get("captured_at") for row in rows if isinstance(row.get("captured_at"), str)]
-        return TranscriptCatalogEntry(
+        return transcript, TranscriptCatalogEntry(
             thread_id=transcript.thread_id,
             title=transcript.conversation_title(),
             created_at=self._browser_timestamp(times[0]),
@@ -1056,7 +1109,7 @@ class TranscriptJournal:
             for raw in rows:
                 try:
                     row = json.loads(raw)
-                except (UnicodeDecodeError, json.JSONDecodeError):
+                except (ValueError, RecursionError):
                     continue
                 if not isinstance(row, dict) or row.get("record_type") != "message":
                     continue
@@ -1096,9 +1149,7 @@ class TranscriptJournal:
             if self._stamp(status) != self._checked.get(filename):
                 # Direct writers can open a journal without the daemon's startup pass.
                 if status.st_size:
-                    self._hydrate_rows(
-                        self._filename_for_thread(thread_id), self._read_descriptor_rows(descriptor)
-                    )
+                    self._hydrate_rows(filename, self._read_descriptor_rows(descriptor, filename))
             self._append_encoded_locked(descriptor, encoded)
             self._checked[filename] = self._stamp(os.fstat(descriptor))
         finally:
@@ -1224,42 +1275,48 @@ class TranscriptJournal:
         repository: str | None = None
         compaction_histories: dict[str, list[Any]] = {}
 
+        unreadable = False
         for raw in rows:
             try:
-                row = json.loads(raw)
-            except (UnicodeDecodeError, json.JSONDecodeError):
+                row = json.loads(raw.decode("utf-8"))
+            except (ValueError, RecursionError):
+                unreadable = True
                 continue
             if not isinstance(row, dict):
+                unreadable = True
                 continue
             candidate = row.get("thread_id")
-            if (
-                not isinstance(candidate, str)
-                or not candidate.strip()
-                or self._filename_for_thread(candidate) != filename
-            ):
-                if "thread_id" in row or row.get("record_type") is not None:
-                    # WALL files / A-121: an ambiguous journal identity stops startup.
-                    raise TranscriptJournalUnavailable(
-                        "Conversation journal identity cannot be isolated. "
-                        "Restore from a verified backup."
-                    )
+            if not isinstance(candidate, str) or not candidate.strip():
+                unreadable = True
                 continue
+            if self._filename_for_thread(candidate) != filename:
+                # WALL files / A-121: an ambiguous journal identity stops startup.
+                raise _ConflictingIdentity()
             if thread_id is None:
                 thread_id = candidate
             elif candidate != thread_id:
+                continue
+            if not isinstance(row.get("record_type"), str) or not row["record_type"]:
+                unreadable = True
                 continue
 
             if row.get("record_type") == "message":
                 saw_message_row = True
                 message = row.get("message")
                 if not isinstance(message, dict):
-                    continue
+                    # WALL files / A-121: a malformed saved message invalidates this history.
+                    raise TranscriptJournalUnavailable(
+                        "Conversation journal contains an unreadable transcript. "
+                        "Restore the journal from a verified backup before starting Nocturne."
+                    )
                 try:
                     message_id = self._message_id(message)
                 except ValueError:
+                    unreadable = True
                     continue
                 parent_id = message.get("parentId")
                 if parent_id is not None and (not isinstance(parent_id, str) or not parent_id):
+                    unreadable = True
                     continue
                 if parent_id == message_id:
                     previous = latest_messages.get(message_id)
@@ -1398,6 +1455,10 @@ class TranscriptJournal:
                         "Conversation journal moves outside thread workspace"
                     )
                 current_location = raw_location
+
+        if unreadable and thread_id is not None:
+            # WALL files / A-121: a missing completed record can hide an entire message.
+            raise TranscriptJournalUnavailable("Conversation journal contains an unreadable row.")
 
         # Validate every immutable message revision, not only the latest one.
         # A later compact snapshot cannot repair an earlier attachment conflict.
@@ -1596,9 +1657,9 @@ class TranscriptJournal:
                     "Conversation journal contains a non-file transcript. "
                     "Replace it with a verified journal file, then run `nocturne up` again."
                 )
-            fcntl.flock(descriptor, fcntl.LOCK_SH)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
             locked = True
-            return self._read_descriptor_rows(descriptor)
+            return self._read_descriptor_rows(descriptor, filename)
         finally:
             if locked:
                 fcntl.flock(descriptor, fcntl.LOCK_UN)
@@ -1640,14 +1701,63 @@ class TranscriptJournal:
             raise
         return descriptor
 
-    @staticmethod
-    def _read_descriptor_rows(descriptor: int) -> list[bytes]:
+    def _read_descriptor_rows(self, descriptor: int, filename: str) -> list[bytes]:
+        """Read under the writers' exclusive flock. Only an interrupted writer leaves a tail."""
         chunks: list[bytes] = []
         offset = 0
         while chunk := os.pread(descriptor, 64 * 1024, offset):
             chunks.append(chunk)
             offset += len(chunk)
-        return b"".join(chunks).splitlines()
+        lines = b"".join(chunks).split(b"\n")
+        tail = lines.pop()
+        rows = [line.removesuffix(b"\r") for line in lines]
+        if not tail:
+            return rows
+        whole = [*rows, tail]
+        try:
+            complete = self._project_rows(filename, whole)[0] is not None
+        except _ConflictingIdentity:
+            raise
+        except _ROW_ERRORS:
+            complete = False
+        if not complete:
+            if rows:
+                try:
+                    if self._project_rows(filename, rows)[0] is None:
+                        return whole
+                except _ROW_ERRORS:
+                    return whole
+        with ExitStack() as cleanup:
+            root = self._open_root_descriptor()
+            cleanup.callback(os.close, root)
+            try:
+                writable = os.open(filename, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+            except PermissionError as exc:
+                # WALL files / A-121: keep the readable rows for damage identification.
+                raise _FilePermissionDenied(
+                    f"Conversation journal cannot repair {filename}.", whole
+                ) from exc
+            cleanup.callback(os.close, writable)
+            if not os.path.samestat(os.fstat(descriptor), os.fstat(writable)):
+                # WALL files / D.2 082: repair only the open, locked journal.
+                raise TranscriptJournalUnavailable("Conversation journal changed during recovery.")
+            if complete:
+                os.lseek(writable, 0, os.SEEK_END)
+                self._write_all(writable, b"\n")
+            else:
+                fragment = os.open(
+                    f"{filename}.incomplete-{generate_ulid()}",
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o600,
+                    dir_fd=root,
+                )
+                cleanup.callback(os.close, fragment)
+                self._write_all(fragment, tail)
+                os.fsync(fragment)
+                os.fsync(root)
+                os.ftruncate(writable, offset - len(tail))
+            os.fsync(writable)
+        return whole if complete else rows
 
     def _read_last_tail_id(self, thread_id: str) -> str | None:
         root_descriptor = self._open_root_descriptor()
@@ -1700,7 +1810,7 @@ class TranscriptJournal:
             return False, None
         try:
             row = json.loads(line)
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
             return False, None
         if not isinstance(row, dict) or row.get("record_type") not in {
             "message",
