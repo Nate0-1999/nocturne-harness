@@ -2409,7 +2409,7 @@ function ThreadWorkspaceContext({
   )
 }
 
-function IncompleteSaveNotice({ incident }: { incident: string }) {
+function IncompleteSaveNotice({ incident, ready }: { incident: string; ready: boolean }) {
   const key = `nocturne.seen-incomplete-save.${incident}`
   const [seen] = useState(() => {
     try { return localStorage.getItem(key) !== null } catch { return false }
@@ -2418,14 +2418,14 @@ function IncompleteSaveNotice({ incident }: { incident: string }) {
   useEffect(() => {
     if (!line.current) return
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return
+      if (entry?.intersectionRatio !== 1 || entry.intersectionRect.height === 0) return
       try { localStorage.setItem(key, '1') } catch { /* Still show it with storage disabled. */ }
       observer.disconnect()
-    })
+    }, { threshold: 1 })
     observer.observe(line.current)
     return () => observer.disconnect()
-  }, [key])
-  return seen ? null : (
+  }, [key, ready])
+  return seen || !ready ? null : (
     <div ref={line} className="error-line" role="status">
       <span className="error-line__message">The last save was incomplete. This conversation continues from the last saved message.</span>
     </div>
@@ -2826,8 +2826,8 @@ function ChatModule() {
             })()}
           </span>
         </div>
-      ) : !awaitingSnapshot && selectedMeta?.recovered_save ? (
-        <IncompleteSaveNotice key={selectedMeta.recovered_save} incident={selectedMeta.recovered_save} />
+      ) : selectedMeta?.recovered_save ? (
+        <IncompleteSaveNotice key={selectedMeta.recovered_save} incident={selectedMeta.recovered_save} ready={!awaitingSnapshot} />
       ) : null}
 
       <div
