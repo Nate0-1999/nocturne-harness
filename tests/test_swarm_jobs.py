@@ -19,7 +19,7 @@ from harness.run_loop import RunLoop
 from harness.run_protocol import TurnOutcome
 from harness.spend_walls import SpendLimits, SpendWalls
 from harness.swarm import SwarmRequest, current, model_interval
-from harness.transcript import TranscriptJournal
+from harness.transcript import DamagedConversation, TranscriptJournal
 from harness.visualization import agent_profile
 from tests.test_agent_runtime import settings
 
@@ -340,7 +340,9 @@ async def test_outbox_closes_root_with_the_palace_verdict(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["running", "completed"])
-@pytest.mark.parametrize("damage", ["torn", "invalid", "absent"])
+@pytest.mark.parametrize(
+    "damage", ["torn", "invalid", "absent", "catalog_damage", "append_refusal"]
+)
 async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage):
     """A-121: damage in one request cannot strand its verdict or another due workflow."""
     job = scheduler(tmp_path)
@@ -350,6 +352,14 @@ async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage)
     path = job.journal.path_for_thread(run["thread_id"])
     if damage == "absent":
         path.unlink()
+    elif damage in ("catalog_damage", "append_refusal"):
+        # Parses as JSON and belongs to this thread, but cannot be hydrated.
+        row = {"record_type": "", "thread_id": run["thread_id"]}
+        damaged = path.read_bytes() + json.dumps(row).encode() + b"\n"
+        path.write_bytes(damaged)
+        if damage == "catalog_damage":
+            with pytest.raises(DamagedConversation):
+                job.journal.require_available(run["thread_id"])
     else:
         damaged = path.read_bytes() + (b'{"torn"' if damage == "torn" else b"invalid\n")
         path.write_bytes(damaged)
@@ -391,6 +401,8 @@ async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage)
     try:
         async with asyncio.timeout(2):
             while not job.error and not job.launch.await_count:
+                if job._task.done():
+                    job._task.result()
                 await asyncio.sleep(0.01)
         assert job.launch.await_count == 1, job.error
         assert not pending.exists()
@@ -433,3 +445,46 @@ async def test_request_edges_share_the_worker_clock_when_palace_is_ahead(tmp_pat
     )
     assert result["verified"], result["mismatches"]
     assert run["request"]["received"] == received.isoformat()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("skew", [-3600, 3600])
+async def test_request_deadline_counts_palace_duration_from_local_claim(tmp_path, skew):
+    """A-069: a skewed Palace clock cannot shorten or extend the locally claimed run."""
+    job = scheduler(tmp_path)
+    started = asyncio.Event()
+
+    async def wait_for_snapshot(*args, **kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    job.loop = SimpleNamespace(request_snapshot=wait_for_snapshot, detach=AsyncMock())
+    received = datetime.now(UTC) + timedelta(seconds=skew)
+    request = record()["request"]
+    request.update(
+        received=received.isoformat(), deadline=(received + timedelta(seconds=0.4)).isoformat()
+    )
+
+    async def write(method, path, body):
+        if path.endswith("/runs"):
+            return {**body, "job_id": "job", "request": request}
+
+    job.spine.job_write.side_effect = write
+    run = await job.launch(
+        {"job_id": "job", "definition": recipe(tmp_path).model_dump(), "revision": 1},
+        manual=True,
+        request=RequestInput(key=uuid4(), text="notes"),
+    )
+    # Time spent waiting for the scheduled task to run counts against the claim.
+    import time
+
+    time.sleep(0.25)
+    try:
+        async with asyncio.timeout(0.32):
+            await started.wait()
+            await asyncio.shield(job.tasks[run["run_id"]])
+        assert (
+            job.spine.job_write.await_args.args[2]["verdict"] == "The request reached its deadline."
+        )
+    finally:
+        await job.stop()

@@ -20,6 +20,7 @@ from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_h
 from harness.spend_walls import workflow_budget
 from harness.spine_client import MemoryGraphQuery, SpineClientError
 from harness.swarm import SwarmRequest
+from harness.transcript import DamagedConversation, TranscriptJournalUnavailable
 
 
 class WorkflowTurnRunner:
@@ -394,7 +395,14 @@ class JobScheduler:
 
         try:
             settle(self.journal, result["swarm_thread"], run_id, result["state"])
-        except (OSError, ValueError, KeyError, TypeError):
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            DamagedConversation,
+            TranscriptJournalUnavailable,
+        ):
             # A-121: a damaged trace belongs to the journal reader. Jobs still delivers.
             return
 
@@ -409,7 +417,11 @@ class JobScheduler:
             },
         )
 
-    async def _execute(self, run, definition):
+    def _execute(self, run, definition):
+        # Start the allowance at claim, before the coroutine waits to be scheduled.
+        return self._execute_claimed(run, definition, asyncio.get_running_loop().time())
+
+    async def _execute_claimed(self, run, definition, claimed_at):
         run_id, thread_id = run["run_id"], run["thread_id"]
         done = asyncio.get_running_loop().create_future()
         loop_run_id = None
@@ -448,17 +460,18 @@ class JobScheduler:
                 + "\n\nComplete the work so this exit check succeeds:\n"
                 + definition.exit_condition
             )
-            timeout = None
+            expires_at = None
             if swarm:
                 prompt = (
                     f"Saved workflow instructions:\n{definition.prompt}\n\n"
                     f"Request:\n{run['request']['input']}"
                 )
                 deadline = datetime.fromisoformat(run["request"]["deadline"])
-                timeout = (deadline - datetime.now(UTC)).total_seconds()
-                if timeout <= 0:
+                received = datetime.fromisoformat(run["request"]["received"])
+                expires_at = claimed_at + (deadline - received).total_seconds()
+                if asyncio.get_running_loop().time() >= expires_at:
                     raise TimeoutError
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout_at(expires_at):
                 if swarm:
                     await self.loop.request_snapshot(
                         thread_id, observe, workspace_root=definition.folder
