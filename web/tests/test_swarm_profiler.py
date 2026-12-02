@@ -36,7 +36,7 @@ onmessage = e => {
 src="http://rack.localhost:41980/?rack_module=profiler&rack_host=http://127.0.0.1:41980"></iframe>"""
 
 
-@pytest.mark.parametrize("action", ["stray", "moved", "hidden", "close", "offline"])
+@pytest.mark.parametrize("action", ["stray", "moved", "hidden", "close", "offline", "interrupted"])
 def test_rendered_request_proof_and_controls(tmp_path, action):
     """A-093: actual chart elements, the proof service and the Close control govern the display."""
     journal = TranscriptJournal(tmp_path / "journal")
@@ -48,10 +48,13 @@ def test_rendered_request_proof_and_controls(tmp_path, action):
     }
     req = SwarmRequest(run, journal)
     req.edge(req.root, "request", "start")
-    settle(journal, "notes", req.root, "failed")
+    if action != "interrupted":
+        settle(journal, "notes", req.root, "failed")
     offline = False
+    requests = []
 
     def answer(request):
+        requests.append(request)
         if proof := request.get("proof"):
             if offline:
                 raise ValueError("Request records are unavailable.")
@@ -63,7 +66,12 @@ def test_rendered_request_proof_and_controls(tmp_path, action):
                 proof["position"],
                 proof["marks"],
             )
-        return agent_profile(journal, tmp_path, {}, "notes", request.get("run_id"))
+        profile = agent_profile(journal, tmp_path, {}, "notes", request.get("run_id"))
+        if action == "interrupted":
+            profile["swarm"]["incomplete_state"] = "interrupted"
+            profile["run"]["end"] = profile["run"]["start"]
+            profile["runs"][0]["end"] = profile["run"]["end"]
+        return profile
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch_persistent_context(
@@ -85,10 +93,20 @@ def test_rendered_request_proof_and_controls(tmp_path, action):
             ),
         )
         page.expose_function("answer", answer)
+        if action == "interrupted":
+            page.clock.install()
         page.goto(HOST)
         frame = page.frame_locator("iframe")
         status = frame.get_by_role("status")
         verified = "1 recorded · 1 bars · 0 differences · Verified"
+        if action == "interrupted":
+            expect(status).to_have_text("Request interrupted. Its trace is incomplete.")
+            expect(frame.get_by_test_id("profiler-chart")).to_be_visible()
+            count = len(requests)
+            page.clock.run_for(6500)
+            assert len(requests) == count
+            browser.close()
+            return
         expect(status).to_have_text(verified)
         bar = frame.locator(".profiler-bar").first
         if action == "close":

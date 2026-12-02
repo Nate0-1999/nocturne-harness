@@ -1112,15 +1112,37 @@ def mount_visualization_routes(
                 return agent_profile(journal, home, profiles, thread_id, run_id)
 
         profile = await asyncio.to_thread(read)
-        if not profile["runs"] and not journal.path_for_thread(thread_id).exists() and jobs_reader:
+        trace = profile.get("swarm")
+        root = next((m for m in trace["marks"] if m["kind"] == "request"), None) if trace else None
+        missing = not profile["runs"] and not journal.path_for_thread(thread_id).exists()
+        if jobs_reader and (missing or (root and root["end_us"] is None)):
             try:
                 jobs = await jobs_reader()
             except SpineClientError:
                 pass
             else:
-                profile["unavailable"] = any(
-                    r["thread_id"] == thread_id and r.get("request") for r in jobs["runs"]
+                run = next(
+                    (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")),
+                    None,
                 )
+                if missing:
+                    profile["unavailable"] = run is not None
+                elif (
+                    run
+                    and run["run_id"] == root["request_id"]
+                    and run["state"] in ("interrupted", "completed", "cancelled", "failed")
+                ):
+                    # The Palace owns the verdict. The display stops at the last observed
+                    # local edge; the journal and the SQLite proof retain the open intervals.
+                    trace["incomplete_state"] = run["state"]
+                    last = max(
+                        max(m["start_us"], m["end_us"] or m["start_us"]) for m in trace["marks"]
+                    )
+                    shown = profile["run"]
+                    shown["end"] = max(shown["start"], last / 1e6)
+                    for entry in profile["runs"]:
+                        if entry["id"] == shown["id"]:
+                            entry["end"] = shown["end"]
         return JSONResponse(profile)
 
     @app.post("/v1/profile/{thread_id}/proof")

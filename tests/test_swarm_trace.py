@@ -161,7 +161,7 @@ def test_raw_request_readers_refuse_damage_before_catalog_recovery(tmp_path, dam
         assert path.read_bytes() == damaged and profile["run"] is None and "swarm" not in profile
 
 
-@pytest.mark.parametrize("damage", ["absent", "invalid", "torn"])
+@pytest.mark.parametrize("damage", ["absent", "invalid", "torn", "interrupted"])
 def test_profiler_reports_unavailable_request_trace(tmp_path, damage):
     """A-121: a damaged request must not masquerade as an empty or verified conversation."""
     from fastapi import FastAPI
@@ -179,11 +179,18 @@ def test_profiler_reports_unavailable_request_trace(tmp_path, damage):
     request = SwarmRequest(run, journal)
     request.edge(request.root, "request", "start")
     path = journal.path_for_thread("notes")
+    request.edge("call", "model", "start", lane=Lane(request.root, "manager"))
+    prefix = path.read_bytes()
     if damage == "absent":
         path.unlink()
-    else:
+    elif damage == "torn":
+        settle(journal, "notes", "meeting", "completed")
+        path.write_bytes(path.read_bytes()[:-5])
+    elif damage == "invalid":
         with path.open("ab") as stream:
-            stream.write(b'{"tail"' if damage == "torn" else b"wrong\n")
+            stream.write(b"wrong\n")
+    else:
+        run["state"] = "interrupted"
 
     async def jobs():
         return {"runs": [run]}
@@ -202,9 +209,14 @@ def test_profiler_reports_unavailable_request_trace(tmp_path, damage):
     )
     client = TestClient(app)
     proof = "/v1/profile/notes/proof"
-    assert client.post(proof, json={"position": 0, "marks": []}).status_code == 409
+    if damage != "interrupted":
+        assert client.post(proof, json={"position": 0, "marks": []}).status_code == 409
     profile = client.get("/v1/profile", params={"thread_id": "notes"}).json()
-    if damage == "torn":
+    if damage in ("torn", "interrupted"):
+        assert profile["run"]["end"] is not None
+        assert profile["runs"][0]["end"] == profile["run"]["end"]
+        assert profile["swarm"]["incomplete_state"] == run["state"]
+        assert path.read_bytes() == prefix
         # The catalog repaired the tail. No settlement edge can be invented after delivery.
         trace = profile["swarm"]
         result = client.post(proof, json={"position": trace["position"], "marks": trace["marks"]})

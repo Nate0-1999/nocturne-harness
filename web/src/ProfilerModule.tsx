@@ -97,13 +97,14 @@ function Profiler({ threadId }: { threadId: string | null }) {
   }), [events])
 
   const run = profile?.run ?? null
-  const live = run !== null && running(run)
-  const watchingRequest = !!profile?.swarm && (opened !== null || (profile.swarm.standalone && dismissed !== run?.id))
+  const incomplete = profile?.swarm?.incomplete_state
+  const live = run !== null && !incomplete && running(run)
+  const watchingRequest = !!profile?.swarm && (opened !== null || ((profile.swarm.standalone || !!incomplete) && dismissed !== run?.id))
   useEffect(() => {
-    if (!live && !watchingRequest) return
+    if (incomplete || (!live && !watchingRequest)) return
     const timer = globalThis.setTimeout(() => setRefresh((value) => value + 1), 1000)
     return () => globalThis.clearTimeout(timer)
-  }, [live, watchingRequest, refresh])
+  }, [live, watchingRequest, incomplete, refresh])
 
   const shown = run !== null && (live || opened !== null || watchingRequest) ? run : null
   const charted = shown !== null
@@ -115,7 +116,7 @@ function Profiler({ threadId }: { threadId: string | null }) {
     return () => observer.disconnect()
   }, [charted])
 
-  const now = profile?.now ?? 0
+  const now = (incomplete ? run?.end : profile?.now) ?? 0
   const start = shown?.start ?? 0
   const span = shown ? Math.max(latest(shown, now) - start, 0.001) : 1
   const picked = shown && chosen ? find(shown, chosen) : null
@@ -166,7 +167,7 @@ function Profiler({ threadId }: { threadId: string | null }) {
 
   const finished = profile?.runs.filter((entry) => entry.end !== null).slice().reverse() ?? []
   return <section className="profiler-instrument" aria-label="Agent profiler">
-    <ModuleHeader title="Profiler" detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
+    <ModuleHeader title="Profiler" detail={shown && incomplete ? (incomplete === 'interrupted' ? 'Interrupted' : 'Finished run') : shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
       {shown && (profile?.swarm
         ? <RequestLegend trace={profile.swarm} />
         : (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>))}

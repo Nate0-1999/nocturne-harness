@@ -37,7 +37,7 @@ export function RequestForm({ jobId, enabled, reload }: { jobId: string; enabled
 
 const fields = ['request_id', 'user_key', 'target', 'action_id', 'parent_id', 'actor_id', 'kind', 'piece_id', 'attempt_id', 'job_run_id', 'loop_run_id', 'source_ref', 'start_us', 'end_us', 'outcome'] as const
 type Mark = Record<typeof fields[number], string | number | null> & { action_id: string; kind: string; start_us: number; end_us: number | null }
-export type RequestTrace = { position: number; standalone: boolean; marks: Mark[]; details: Record<string, { pieces?: string[]; evidence?: string; manager_step?: number }> }
+export type RequestTrace = { position: number; standalone: boolean; incomplete_state?: 'interrupted' | 'completed' | 'cancelled' | 'failed'; marks: Mark[]; details: Record<string, { pieces?: string[]; evidence?: string; manager_step?: number }> }
 const requestKinds: Record<string, string> = {
   request: 'Request', manager: 'Manager', model: 'Model call', skill: 'Skill', cut: 'Plan',
   worker_attempt: 'Worker', check: 'Check', assembly: 'Assembly', spend_wall: 'Spend wall',
@@ -82,7 +82,7 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
   const [checked, setChecked] = useState<{ position: number; proof: Proof | null } | null>(null)
   useEffect(() => {
     const graph = chart.current
-    if (!graph) return
+    if (!graph || trace.incomplete_state) return
     let generation = 0
     let retry: ReturnType<typeof setTimeout>
     async function verify() {
@@ -105,7 +105,7 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
     const unsubscribe = events.subscribe(event => { if (event.direction === 'inbound' && event.envelope.thread_id === thread) invalidate() })
     void verify()
     return () => { ++generation; clearTimeout(retry); unsubscribe(); observer.disconnect(); resized.disconnect() }
-  }, [query, events, thread, trace.position])
+  }, [query, events, thread, trace.position, trace.incomplete_state])
   const root = trace.marks.find(mark => mark.kind === 'request')
   if (!root) return <p>Request journal unavailable.</p>
   const end = root.end_us ?? now * 1e6
@@ -119,7 +119,7 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
     const lane = groups.get(label) ?? []
     lane.push(mark); groups.set(label, lane)
   }
-  const proof = checked?.position === trace.position ? checked.proof : null
+  const proof = !trace.incomplete_state && checked?.position === trace.position ? checked.proof : null
   const unavailable = checked?.position === trace.position && checked.proof === null
   const incomplete = root.end_us === null && proof?.mismatches.some(item => item.problem === 'open action on settled request')
   return <><div ref={chart} aria-label="Request actions">
@@ -133,9 +133,11 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
           <div className="profiler-name"><strong>{label}{marks.length > 1 && ' · ' + (index + 1)}</strong></div>
           <div className="profiler-track"><span className="profiler-bar" {...attrs} data-kind={mark.kind}
             style={{ left: `min(${start * 100}%, calc(100% - 5px))`, width: width * 100 + '%', minWidth: 5, padding: 0 }}
-            title={label + ' · ' + (title ?? 'running')} /></div>
+            title={label + ' · ' + (title ?? (trace.incomplete_state ? 'end unrecorded' : 'running'))} /></div>
         </div>
     }))}
-  </div><p role="status">{incomplete ? 'Trace unavailable.' : proof ? `${proof.recorded} recorded · ${proof.bars} bars · ${proof.differences} differences · ${proof.verified ? 'Verified' : 'Unverified'}` : unavailable ? 'Proof unavailable.' : 'Unverified'}</p>
+  </div><p role="status">{trace.incomplete_state
+    ? (trace.incomplete_state === 'interrupted' ? 'Request interrupted. Its trace is incomplete.' : 'Request ended. Its trace was interrupted and is incomplete.')
+    : incomplete ? 'Trace unavailable.' : proof ? `${proof.recorded} recorded · ${proof.bars} bars · ${proof.differences} differences · ${proof.verified ? 'Verified' : 'Unverified'}` : unavailable ? 'Proof unavailable.' : 'Unverified'}</p>
   {!!proof?.mismatches.length && <ul>{proof.mismatches.map((item, i) => <li key={i}>{item.problem}</li>)}</ul>}</>
 }
