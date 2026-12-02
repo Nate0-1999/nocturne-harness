@@ -22,6 +22,7 @@ import uuid
 import webbrowser
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from importlib import resources
 from importlib.metadata import version as distribution_version
 from pathlib import Path
@@ -1351,7 +1352,7 @@ def _restore_transcripts_from_palace(
     except (KeyError, TypeError, ValueError) as exc:
         raise OnboardingError("The Palace returned an unreadable transcript backup.") from exc
     try:
-        return journal.restore_cloud_records(tuple(records))
+        restored_rows = journal.restore_cloud_records(tuple(records))
     except OSError as exc:
         raise OnboardingError(
             "Conversation restore could not finish. The Palace keeps your backup. "
@@ -1359,6 +1360,26 @@ def _restore_transcripts_from_palace(
         ) from exc
     except TranscriptJournalUnavailable as exc:
         raise OnboardingError(str(exc)) from exc
+    if restored_rows:
+        count = len({record.thread_id for record in records})
+        noun = "conversation" if count == 1 else "conversations"
+        try:
+            latest = max(
+                datetime.fromisoformat(json.loads(record.journal_line)["captured_at"]).astimezone(
+                    UTC
+                )
+                for record in records
+            ).astimezone()
+            date = f"{latest:%b} {latest.day}, {latest.year}"
+            clock = latest.strftime("%I:%M %p").lstrip("0")
+            coverage = (
+                f"The latest save was {date} at {clock}. "
+                "Anything written later on your other machine was not backed up."
+            )
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            coverage = "The backup does not say when the latest save was."
+        print(f"Restored {count} {noun} from your Palace. {coverage}", file=stdout, flush=True)
+    return restored_rows
 
 
 def _print_transcript_backup_status(config: NocturneConfig, *, stdout: TextIO) -> None:
