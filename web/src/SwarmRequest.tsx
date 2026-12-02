@@ -52,7 +52,7 @@ function readMarks(chart: HTMLElement) {
   const root = chart.querySelector<HTMLElement>('[data-action-kind=request]')
   const start = Number(root?.dataset.start_us)
   const end = Number(root?.dataset.end_us)
-  const bars = Array.from(chart.querySelectorAll<HTMLElement>('.profiler-bar')).filter(bar => {
+  function matchesLayout(bar: HTMLElement) {
     const box = bar.getBoundingClientRect()
     const track = bar.parentElement!
     if (!bar.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !box.width || !box.height) return false
@@ -60,28 +60,42 @@ function readMarks(chart: HTMLElement) {
     const scale = track.clientWidth / (end - start)
     const left = Math.min((Number(bar.dataset.start_us) - start) * scale, track.clientWidth - 5)
     const width = Math.max(5, (Number(bar.dataset.end_us) - Number(bar.dataset.start_us)) * scale)
-    return bar.offsetParent === track && Math.abs(bar.offsetLeft - left) <= 1 && Math.abs(bar.offsetWidth - width) <= 1
+    const bounds = track.getBoundingClientRect()
+    const zoom = bounds.width / track.offsetWidth
+    return bar.offsetParent === track && Math.abs((box.left - bounds.left) / zoom - track.clientLeft - left) <= 1
+      && Math.abs(box.width / zoom - width) <= 1
+  }
+  return Array.from(chart.querySelectorAll<HTMLElement>('.profiler-bar'), bar => {
+    const placed = matchesLayout(bar)
+    return Object.fromEntries(fields.map(field => {
+      // An invisible or misplaced bar cannot attest a start time on this axis.
+      if (field === 'start_us' && !placed) return [field, null]
+      const value = bar.getAttribute(field === 'kind' ? 'data-action-kind' : 'data-' + field)
+      return [field, value !== null && (field === 'start_us' || field === 'end_us') ? Number(value) : value]
+    }))
   })
-  return bars.map(bar => Object.fromEntries(fields.map(field => {
-    const value = bar.getAttribute(field === 'kind' ? 'data-action-kind' : 'data-' + field)
-    return [field, value !== null && (field === 'start_us' || field === 'end_us') ? Number(value) : value]
-  })))
 }
 
 export function RequestMarks({ thread, trace, now }: { thread: string; trace: RequestTrace; now: number }) {
   const { query, events } = useRackPlugin()
   const chart = useRef<HTMLDivElement>(null)
-  const [checked, setChecked] = useState<{ position: number; proof: Proof } | null>(null)
+  const [checked, setChecked] = useState<{ position: number; proof: Proof | null } | null>(null)
   useEffect(() => {
     const graph = chart.current
     if (!graph) return
     let generation = 0
+    let retry: ReturnType<typeof setTimeout>
     async function verify() {
+      clearTimeout(retry)
       const version = ++generation
       try {
         const result = await query.query({ resource: 'profile', thread_id: thread, proof: { position: trace.position, marks: readMarks(graph!) } })
         if (version === generation) setChecked({ position: trace.position, proof: result.data as unknown as Proof })
-      } catch { if (version === generation) setChecked(null) }
+      } catch {
+        if (version === generation) setChecked({ position: trace.position, proof: null })
+      } finally {
+        if (version === generation) retry = setTimeout(() => void verify(), 5000)
+      }
     }
     function invalidate() { setChecked(null); void verify() }
     const observer = new MutationObserver(invalidate)
@@ -90,7 +104,7 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
     resized.observe(graph)
     const unsubscribe = events.subscribe(event => { if (event.direction === 'inbound' && event.envelope.thread_id === thread) invalidate() })
     void verify()
-    return () => { ++generation; unsubscribe(); observer.disconnect(); resized.disconnect() }
+    return () => { ++generation; clearTimeout(retry); unsubscribe(); observer.disconnect(); resized.disconnect() }
   }, [query, events, thread, trace.position])
   const root = trace.marks.find(mark => mark.kind === 'request')
   if (!root) return <p>Request journal unavailable.</p>
@@ -106,6 +120,8 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
     lane.push(mark); groups.set(label, lane)
   }
   const proof = checked?.position === trace.position ? checked.proof : null
+  const unavailable = checked?.position === trace.position && checked.proof === null
+  const incomplete = root.end_us === null && proof?.mismatches.some(item => item.problem === 'open action on settled request')
   return <><div ref={chart} aria-label="Request actions">
     {Array.from(groups, ([label, marks]) => marks.map((mark, index) => {
         const attrs = Object.fromEntries(fields.map(field => [field === 'kind' ? 'data-action-kind' : 'data-' + field, mark[field] ?? undefined]))
@@ -120,6 +136,6 @@ export function RequestMarks({ thread, trace, now }: { thread: string; trace: Re
             title={label + ' · ' + (title ?? 'running')} /></div>
         </div>
     }))}
-  </div><p role="status">{proof ? `${proof.recorded} recorded · ${proof.bars} bars · ${proof.differences} differences · ${proof.verified ? 'Verified' : 'Unverified'}` : 'Unverified'}</p>
+  </div><p role="status">{incomplete ? 'Trace unavailable.' : proof ? `${proof.recorded} recorded · ${proof.bars} bars · ${proof.differences} differences · ${proof.verified ? 'Verified' : 'Unverified'}` : unavailable ? 'Proof unavailable.' : 'Unverified'}</p>
   {!!proof?.mismatches.length && <ul>{proof.mismatches.map((item, i) => <li key={i}>{item.problem}</li>)}</ul>}</>
 }
