@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import stat
+import time
 import urllib.error
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -347,14 +348,39 @@ def test_a057_discovery_without_an_active_gcloud_session_stays_local(
     assert onboarding._discover_cloud_palace({}) is None
 
 
-@pytest.mark.parametrize("count", [0, 1, 2])
+@pytest.fixture
+def chicago_time(monkeypatch: pytest.MonkeyPatch):
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", "America/Chicago")
+            time.tzset()
+            yield
+    finally:
+        time.tzset()
+
+
+@pytest.mark.parametrize(
+    ("count", "older_at", "newest_at"),
+    [
+        (0, "2026-12-02T04:05:00+02:00", "2026-12-01T21:42:00-06:00"),
+        (1, "2026-12-02T04:05:00+02:00", "2026-12-01T21:42:00-06:00"),
+        (2, "2026-12-02T04:05:00+02:00", "2026-12-01T21:42:00-06:00"),
+        pytest.param(1, "2026-12-01T20:05:00", "2026-12-01T21:42:00", id="no-offset"),
+        pytest.param(1, "2026-12-02T16:05:00+14:00", "2026-12-02T17:42:00+14:00", id="utc+14"),
+    ],
+)
 def test_a057_fresh_home_restores_palace_transcripts_before_daemon(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    chicago_time,
+    count: int,
+    older_at: str,
+    newest_at: str,
 ) -> None:
     """A-057: the restore notice must describe only what survived background backup."""
 
-    newest = datetime.fromisoformat("2026-12-01T21:42:00-06:00")
-    older = datetime.fromisoformat("2026-12-02T04:05:00+02:00")
+    newest = datetime.fromisoformat(newest_at)
+    older = datetime.fromisoformat(older_at)
     times = iter([older, newest, older, older])
     source = TranscriptJournal(tmp_path / "source", clock=lambda: next(times))
     for i in range(count):
@@ -400,12 +426,9 @@ def test_a057_fresh_home_restores_palace_transcripts_before_daemon(
     if not count:
         assert output.getvalue() == ""
         return
-    local = newest.astimezone()
-    date = f"{local:%b} {local.day}, {local.year}"
-    clock = local.strftime("%I:%M %p").lstrip("0")
     noun = "conversation" if count == 1 else "conversations"
     assert output.getvalue() == (
-        f"Restored {count} {noun} from your Palace. The latest save was {date} at {clock}. "
+        f"Restored {count} {noun} from your Palace. The latest save was Dec 1, 2026 at 9:42 PM. "
         "Anything written later on your other machine was not backed up.\n"
     )
 
