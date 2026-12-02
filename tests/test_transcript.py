@@ -1052,7 +1052,7 @@ def test_verified_rows_reach_every_reader_after_the_next_save_and_restart(tmp_pa
 
 
 def test_recovery_refuses_to_write_a_different_file(tmp_path, monkeypatch):
-    """D.2 082: do not separate a fragment if the write descriptor names a different inode."""
+    """A-121: preserve the original bytes if the write descriptor names a different inode."""
     journal = TranscriptJournal(tmp_path / "journals")
     journal.append_message("orchard", {"message_id": "root"}, parent_id=None)
     path = journal.path_for_thread("orchard")
