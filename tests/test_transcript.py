@@ -611,9 +611,9 @@ def test_preexisting_incomplete_tail_is_separated_from_new_records(tmp_path: Pat
         parent_id=None,
     )
 
-    lines = path.read_bytes().splitlines()
-    assert lines[0] == b'{"incomplete":'
-    assert json.loads(lines[1])["record_type"] == "message"
+    assert json.loads(path.read_bytes())["record_type"] == "message"
+    (fragment,) = path.parent.glob("*.incomplete-*")
+    assert fragment.read_bytes() == b'{"incomplete":'
 
 
 def test_restart_scans_past_an_incomplete_tail_to_the_last_valid_message(
@@ -1049,6 +1049,124 @@ def test_verified_rows_reach_every_reader_after_the_next_save_and_restart(tmp_pa
     folds = {}
     agent_profile(journal, tmp_path, folds, tid)
     assert folds[tid]["tasks"]["run"] == "Orchard"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        {"captured_at": "not-a-timestamp"},
+        {"thread_id": "orchard"},
+        {"record_type": "message"},
+        {"thread_id": "orchard", "record_type": "compaction_history"},
+        {"thread_id": "orchard", "record_type": "message", "message": None},
+        {"thread_id": "orchard", "record_type": "thread_archive", "captured_at": "bad"},
+        123,
+        "text",
+    ],
+)
+@pytest.mark.parametrize("delimiter", [b"", b"\n"])
+def test_invalid_record_stays_local_to_its_file(tmp_path, line, delimiter):
+    """A-121: distinguish incomplete saves from damaged completed records before startup."""
+    journal = TranscriptJournal(tmp_path / "journals")
+    for tid in ("orchard", "garden"):
+        journal.append_message(
+            tid, {"message_id": "root", "role": "user", "content": tid}, parent_id=None
+        )
+    path = journal.path_for_thread("orchard")
+    prefix = path.read_bytes()
+    tail = json.dumps(line).encode() + delimiter
+    path.write_bytes(prefix + tail)
+    for catalog_first in (False, True):
+        journal = TranscriptJournal(path.parent)
+        if not catalog_first:
+            hydrated = journal.hydrate_threads(isolate_damage=True)
+            assert {t.thread_id for t in hydrated} == (
+                {"garden"} if delimiter else {"garden", "orchard"}
+            )
+        entries = {e.thread_id: e for e in journal.catalog()}
+        assert not entries["garden"].damage
+        assert bool(entries["orchard"].damage) == bool(delimiter)
+        assert bool(entries["orchard"].recovered_save) == (not delimiter)
+        assert path.read_bytes() == (prefix + tail if delimiter else prefix)
+        if not delimiter:
+            (fragment,) = path.parent.glob("*.incomplete-*")
+            assert fragment.read_bytes() == tail
+
+
+def test_read_only_torn_journal_still_lists_its_title(tmp_path):
+    """A-121: lack of write access to one journal must not prevent startup."""
+    journal = TranscriptJournal(tmp_path / "journals")
+    for tid in ("orchard", "garden"):
+        journal.append_message(
+            tid, {"message_id": "root", "role": "user", "content": tid}, parent_id=None
+        )
+    path = journal.path_for_thread("orchard")
+    raw = path.read_bytes() + b"{"
+    path.write_bytes(raw)
+    path.chmod(0o400)
+    with pytest.raises(TranscriptJournalUnavailable, match="Conversation journal cannot repair"):
+        journal.hydrate_threads()
+    assert [t.thread_id for t in journal.hydrate_threads(isolate_damage=True)] == ["garden"]
+    entries = {e.thread_id: e for e in TranscriptJournal(path.parent).catalog()}
+    assert entries["orchard"].damage and entries["orchard"].title == "orchard"
+    assert not entries["garden"].damage and path.read_bytes() == raw
+    assert stat.S_IMODE(path.stat().st_mode) == 0o400
+
+
+@pytest.mark.parametrize("initial", [b"", b"\n", b'{"thread_id":'])
+def test_first_write_can_be_retried_after_a_tear(tmp_path, initial):
+    """A-121: an interrupted first write must not swallow the user's retry."""
+    journal = TranscriptJournal(tmp_path / "journals")
+    journal.append_message("garden", {"message_id": "ok"}, parent_id=None)
+    path = journal.path_for_thread("orchard")
+    path.write_bytes(initial)
+    assert [entry.thread_id for entry in journal.catalog()] == ["garden"]
+    if initial in (b"", b"\n"):
+        assert path.read_bytes() == initial
+        return
+    journal.append_message("orchard", {"message_id": "retry"}, parent_id=None)
+    reopened = TranscriptJournal(path.parent)
+    assert {t.thread_id for t in reopened.hydrate_threads(isolate_damage=True)} == {
+        "garden",
+        "orchard",
+    }
+    assert reopened.current_thread("orchard").messages[0]["message_id"] == "retry"
+    (fragment,) = path.parent.glob("*.incomplete-*")
+    assert fragment.read_bytes() == initial
+
+
+def test_deeply_nested_damage_stays_out_of_background_and_visual_readers(tmp_path):
+    """A-121: Work, Profiler and idle extraction stay available beside damaged history."""
+    from harness.visualization import agent_profile, work_observation
+
+    journal = TranscriptJournal(tmp_path / "journals")
+    journal.append_message("orchard", {"message_id": "root"}, parent_id=None)
+    path = journal.path_for_thread("orchard")
+    raw = path.read_bytes() + b"[" * 2000 + b"]" * 2000 + b"\n"
+    path.write_bytes(raw)
+    journal = TranscriptJournal(path.parent)
+    assert journal.catalog()[0].damage
+    assert journal.idle_thread_ids(datetime.now(UTC)) == []
+    with pytest.raises(DamagedConversation):
+        journal.append_message("orchard", {"message_id": "next"}, parent_id="root")
+    assert not work_observation(journal, tmp_path, tmp_path)["agents"]
+    assert agent_profile(journal, tmp_path, {}, "orchard")["runs"] == []
+    assert path.read_bytes() == raw
+
+
+def test_image_append_repairs_an_invalid_final_record_under_its_lock(tmp_path):
+    """A-052 / A-121: keep the exact image and the original unsaved bytes through a restart."""
+    journal = TranscriptJournal(tmp_path / "journals")
+    journal.append_message("orchard", {"message_id": "root"}, parent_id=None)
+    path = journal.path_for_thread("orchard")
+    with path.open("ab") as handle:
+        handle.write(b'{"record_type":"message"}')
+    image = png_input()
+    view = journal.append_image_attachment("orchard", "p", image)
+    attachment = TranscriptJournal(path.parent).read_image_attachment("orchard", "p")
+    assert attachment.view == view and attachment.data == image.decoded_bytes()
+    (fragment,) = path.parent.glob("*.incomplete-*")
+    assert fragment.read_bytes() == b'{"record_type":"message"}'
 
 
 def test_recovery_refuses_to_write_a_different_file(tmp_path, monkeypatch):
