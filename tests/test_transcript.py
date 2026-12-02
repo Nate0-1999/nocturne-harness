@@ -1140,8 +1140,15 @@ def test_deeply_nested_damage_stays_out_of_background_and_visual_readers(tmp_pat
     from harness.visualization import agent_profile, work_observation
 
     journal = TranscriptJournal(tmp_path / "journals")
+    workspace = str(tmp_path / "project")
+    journal.append_thread_context(
+        "orchard", workspace, workspace_root=workspace, current_location=workspace
+    )
     journal.append_message("orchard", {"message_id": "root"}, parent_id=None)
     path = journal.path_for_thread("orchard")
+    assert [
+        agent["thread_id"] for agent in work_observation(journal, tmp_path, tmp_path)["agents"]
+    ] == ["orchard"]
     raw = path.read_bytes() + b"[" * 2000 + b"]" * 2000 + b"\n"
     path.write_bytes(raw)
     journal = TranscriptJournal(path.parent)
