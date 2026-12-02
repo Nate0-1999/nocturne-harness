@@ -7,16 +7,17 @@
     {
       "repo": "harness",
       "base": "8b77641ae2c3bd9a1eec7e5c9b6e9e9abab9e82e",
-      "head": "f4f6067493e6ca30772cbad4c73879008f1f51fa"
+      "head": "3a4dbe787d2410f41322562147c9a33f0ea4c388"
     }
   ],
   "unmapped": {
     "harness/tests/test_transcript.py": "Tests the repaired journal through startup, readers, backup and restore.",
+    "harness/tests/test_visualization.py": "The existing Profiler timing fixtures represent available conversations.",
     "harness/verification/m8tr/FL-016.png": "Packet verification evidence or its checksum.",
     "harness/verification/m8tr/SHA256SUMS": "Packet verification evidence or its checksum.",
     "harness/verification/m8tr/ledger-report.json": "Packet verification evidence or its checksum.",
     "harness/web/dist/assets/index-CumqUVyu.js": "Generated web payload for the first-open notice shipped in the wheel.",
-    "harness/web/dist/assets/index-DW4QI_y2.js": "Generated web payload for the first-open notice shipped in the wheel.",
+    "harness/web/dist/assets/index-DVg79v7G.js": "Generated web payload for the first-open notice shipped in the wheel.",
     "harness/web/dist/index.html": "Generated web payload for the first-open notice shipped in the wheel."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
@@ -102,6 +103,22 @@
       "flag": "",
       "observed": "M3EXF2: Switched one Conversation module between Focused and Deck on both Sheet and Stage."
     },
+    "FL-132": {
+      "label": "A time-order control that highlights new roots and moves the panels to the longest-waiting response.",
+      "walk": "Click the time-order control; new roots highlight and the side panels move to the longest-waiting response.",
+      "protected": true,
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M8FX: Selected a newer waiting agent, enabled Time order, and observed the bus select the oldest waiting response’s exact agent/thread id with time_order:true. Roots highlighted it."
+    },
+    "FL-134": {
+      "label": "A way to see things being added or removed over time, as SolidWorks does, the project growing like an organic object.",
+      "walk": "Drag the rollback bar back; the visuals show what had been added or removed by that moment.",
+      "protected": true,
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M8FX: Scrubbed to the first recorded state: one project root and no agents, before the worktree thread existed. Live restored both roots and the agents. The bus carried the exact recorded as_of."
+    },
     "FL-184": {
       "label": "A distinct module for scheduled jobs that makes them easy to monitor; the best visualization is still to be worked out.",
       "walk": "Open the scheduled-jobs module; every scheduled job is listed with its current state.",
@@ -165,6 +182,30 @@
       "verdict": "OUTSIDE-WALK",
       "flag": "",
       "observed": "M3OU: Observed native synthesis, speech recognition and spoken Send using recorded input."
+    },
+    "FL-126": {
+      "label": "The ant farm: the whole directory tree as chambered burrows with files as cells, zoomable, floating on black with a faint grid, showing worktrees.",
+      "walk": "Open the ant farm; the whole directory's folders appear as chambers with files as cells, floating on black with a faint grid, and worktrees are visible. LOOK (v2.119): the module is judged beside its plate (farm.png) — same material, structure and density; the side-by-side capture is required. SD-102: switch to Explorer; fold nested folders, inspect files and worktree roots and colored agent positions, select the same path in both looks, reload to retain the look, then repeat by keyboard and at phone width. Burrows and F123 stay unchanged.",
+      "protected": false,
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3VZ: Farm rendered the whole disposable project including hidden .git entries, empty folders and worker worktrees:124 entries,53 chambers,71 files. Actual worker WHERE drives six-legged ants; keyboard zoom/orbit verified."
+    },
+    "FL-129": {
+      "label": "Roots: every parallel agent across projects gets a root-like, naturally meandering flow growing horizontally from roughly its agent's location, with dead roots for active loops, tips seen end-on as grids of starts in the next rotation, clustered by project on the view opposite the ant farm.",
+      "walk": "Run agents in parallel and open Roots; each has a meandering branch, width follows measured spend, depth follows time, forks join and stopped roots dry. Projects group together. The cube rotation was retired by v2.119. LOOK (v2.119): the module is judged beside its plate (roots.png) — same material, structure and density; the side-by-side capture is required.",
+      "protected": false,
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3VZ: Real two-worker/three-judge Symphony plus parent threads produced distinct roots, grouped by workspace, measured spend widths, time depth, fork joins and stopped desiccation. Seven agents initially, eight after later thread."
+    },
+    "FL-133": {
+      "label": "A corner palace view with curators as ghosts moving through the database.",
+      "walk": "Open the separate Palace module during a real curator pass; ghost-like curators move between the feed's actual finding targets before the pass finishes. LOOK (v2.119): the module is judged beside its plate (palace.png) — same material, structure and density; the side-by-side capture is required.",
+      "protected": false,
+      "verdict": "OUTSIDE-WALK",
+      "flag": "",
+      "observed": "M3VZ: Real progress events7..12: finding.started20:07:59 then20:08:03, completion20:08:08. First live screenshot and second-target replay show the ghost at different actual target centroids before completion. Feed persists across service restart tests."
     },
     "FL-206": {
       "label": "Strategies and models: the strategies rail beside the model list, each strategy with its one-sentence meaning and the model it picks now; one plain summary of the model in use; the strategy named wherever the model is.",
@@ -295,15 +336,10 @@
     "FL-123": "outside diff",
     "FL-124": "outside diff",
     "FL-125": "outside diff",
-    "FL-126": "outside diff",
     "FL-127": "outside diff",
     "FL-128": "dropped",
-    "FL-129": "outside diff",
     "FL-130": "outside diff",
     "FL-131": "outside diff",
-    "FL-132": "outside diff",
-    "FL-133": "outside diff",
-    "FL-134": "outside diff",
     "FL-135": "dropped",
     "FL-136": "horizon",
     "FL-137": "outside diff",
