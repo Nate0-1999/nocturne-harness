@@ -5,6 +5,7 @@ import json
 import stat
 import urllib.error
 from dataclasses import asdict, replace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -346,24 +347,24 @@ def test_a057_discovery_without_an_active_gcloud_session_stays_local(
     assert onboarding._discover_cloud_palace({}) is None
 
 
+@pytest.mark.parametrize("count", [0, 1, 2])
 def test_a057_fresh_home_restores_palace_transcripts_before_daemon(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
 ) -> None:
-    """A-057 tier 2 restores exact Palace rows into an empty home."""
+    """A-057: the restore notice must describe only what survived background backup."""
 
-    source = TranscriptJournal(tmp_path / "source")
-    thread_id = "00000000-0000-0000-0000-000000005702"
-    source.append_message(
-        thread_id,
-        {
-            "message_id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-            "run_id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
-            "role": "user",
-            "content": "resurrect",
-            "state": "complete",
-        },
-        parent_id=None,
-    )
+    newest = datetime.fromisoformat("2026-12-01T21:42:00-06:00")
+    older = datetime.fromisoformat("2026-12-02T04:05:00+02:00")
+    times = iter([older, newest, older, older])
+    source = TranscriptJournal(tmp_path / "source", clock=lambda: next(times))
+    for i in range(count):
+        thread_id = f"00000000-0000-4000-8000-{i:012d}"
+        source.append_message(
+            thread_id,
+            {"message_id": "root", "role": "user", "content": "resurrect", "state": "complete"},
+            parent_id=None,
+        )
+        source.append_archive(thread_id)
     records = source.cloud_records()
     config = onboarding.NocturneConfig(
         home=tmp_path / "fresh",
@@ -390,16 +391,32 @@ def test_a057_fresh_home_restores_palace_transcripts_before_daemon(
         },
     )
 
-    assert onboarding._restore_transcripts_from_palace(config) == 1
+    output = io.StringIO()
+    destination = TranscriptJournal(config.home / "transcripts")
+    destination.path_for_thread("fragment").with_suffix(".jsonl.incomplete-old").write_bytes(b"{")
+    assert onboarding._restore_transcripts_from_palace(config, stdout=output) == len(records)
     restored = TranscriptJournal(config.home / "transcripts")
     assert restored.cloud_records() == records
+    if not count:
+        assert output.getvalue() == ""
+        return
+    local = newest.astimezone()
+    date = f"{local:%b} {local.day}, {local.year}"
+    clock = local.strftime("%I:%M %p").lstrip("0")
+    noun = "conversation" if count == 1 else "conversations"
+    assert output.getvalue() == (
+        f"Restored {count} {noun} from your Palace. The latest save was {date} at {clock}. "
+        "Anything written later on your other machine was not backed up.\n"
+    )
 
     monkeypatch.setattr(
         onboarding,
         "_palace_json",
         lambda candidate, path, **kwargs: pytest.fail("existing journal must never be overwritten"),
     )
-    assert onboarding._restore_transcripts_from_palace(config) == 0
+    output = io.StringIO()
+    assert onboarding._restore_transcripts_from_palace(config, stdout=output) == 0
+    assert output.getvalue() == ""
 
 
 def test_init_uses_environment_secret_and_existing_config_is_inert(
