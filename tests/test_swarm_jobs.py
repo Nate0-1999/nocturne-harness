@@ -336,3 +336,100 @@ async def test_outbox_closes_root_with_the_palace_verdict(tmp_path):
         assert json.loads(rows[-1])["edge"]["outcome"] == "failed"
     finally:
         await job.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["running", "completed"])
+@pytest.mark.parametrize("damage", ["torn", "invalid", "absent"])
+async def test_damaged_request_does_not_block_a_due_job(tmp_path, state, damage):
+    """A-121: damage in one request cannot strand its verdict or another due workflow."""
+    job = scheduler(tmp_path)
+    run = record()
+    req = SwarmRequest(run, job.journal)
+    req.edge(req.root, "request", "start")
+    path = job.journal.path_for_thread(run["thread_id"])
+    if damage == "absent":
+        path.unlink()
+    else:
+        damaged = path.read_bytes() + (b'{"torn"' if damage == "torn" else b"invalid\n")
+        path.write_bytes(damaged)
+    ordinary = {
+        "job_id": "ordinary",
+        "enabled": True,
+        "next_run_at": datetime.now(UTC).isoformat(),
+        "definition": recipe(tmp_path, request_timeout_seconds=None).model_dump(),
+        "trigger_cursor": None,
+    }
+    job.spine.jobs = AsyncMock(
+        return_value={
+            "jobs": [ordinary],
+            "runs": [
+                {
+                    **run,
+                    "definition": recipe(tmp_path).model_dump(),
+                    "state": state,
+                    "verdict": "answer",
+                }
+            ],
+        }
+    )
+    pending = job.results / (req.root + ".json")
+    pending.parent.mkdir(parents=True)
+    pending.write_text(
+        json.dumps(
+            dict(
+                job_id="job",
+                name="Notes",
+                state="completed",
+                verdict="answer",
+                swarm_thread=run["thread_id"],
+            )
+        )
+    )
+    job.launch = AsyncMock()
+    job.start()
+    try:
+        async with asyncio.timeout(2):
+            while not job.error and not job.launch.await_count:
+                await asyncio.sleep(0.01)
+        assert job.launch.await_count == 1, job.error
+        assert not pending.exists()
+        assert job.spine.job_write.await_count == (state == "running")
+        assert not path.exists() if damage == "absent" else path.read_bytes() == damaged
+    finally:
+        await job.stop()
+
+
+@pytest.mark.asyncio
+async def test_request_edges_share_the_worker_clock_when_palace_is_ahead(tmp_path):
+    """A-093: remote receipt time must not put local child actions outside the request."""
+    import sqlite3
+
+    from harness.swarm_trace import compare, display, snapshot
+
+    run = record()
+    received = datetime.now(UTC) + timedelta(minutes=3)
+    run["request"].update(
+        received=received.isoformat(), deadline=(received + timedelta(seconds=5)).isoformat()
+    )
+
+    async def submit(*, swarm, **kwargs):
+        swarm.point("skill", "chosen")
+        raise ValueError("manager stopped")
+
+    job = scheduler(
+        tmp_path, SimpleNamespace(request_snapshot=AsyncMock(), submit=submit, detach=AsyncMock())
+    )
+    await job._execute(run, recipe(tmp_path))
+    thread = run["thread_id"]
+    edges, pos = snapshot(job.journal.path_for_thread(thread), thread)
+    result = compare(
+        lambda: sqlite3.connect(":memory:"),
+        job.journal,
+        thread,
+        {**run, "state": "failed"},
+        pos,
+        display(edges, pos)["marks"],
+    )
+    assert result["verified"], result["mismatches"]
+    assert run["request"]["received"] == received.isoformat()

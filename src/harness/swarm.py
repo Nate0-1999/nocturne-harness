@@ -45,7 +45,7 @@ class SwarmRequest:
         self.root = run["run_id"]
         self.answer = None
 
-    def edge(self, action_id, kind, phase, outcome=None, *, details=None, lane=None, at_us=None):
+    def edge(self, action_id, kind, phase, outcome=None, *, details=None, lane=None):
         lane = lane or _lane.get()
         self.seq += 1
         self.journal.append_swarm(
@@ -65,7 +65,7 @@ class SwarmRequest:
                 "loop_run_id": self.loop_run_id,
                 "source_ref": f"{self.run['thread_id']}#swarm-{self.seq}",
                 "phase": phase,
-                "at_us": time.time_ns() // 1000 if at_us is None else at_us,
+                "at_us": time.time_ns() // 1000,
                 "outcome": outcome,
             },
             details or {},

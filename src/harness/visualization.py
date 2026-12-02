@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from harness import swarm_trace
+from harness.spine_client import SpineClientError
 from harness.transcript import DamagedConversation
 
 # M3HW: re-walking project trees may use at most this share of one core.
@@ -584,7 +585,7 @@ def agent_profile(
         journal.require_available(thread_id)
     except DamagedConversation:
         folds.pop(thread_id, None)
-        return {"now": time.time(), "runs": [], "run": None}
+        return {"now": time.time(), "runs": [], "run": None, "unavailable": True}
     size = path.stat().st_size if path.exists() else 0
     if fold is None or fold["offset"] > size:
         fold = folds[thread_id] = {"offset": 0, "open": None, "runs": {}, "tasks": {}}
@@ -1110,13 +1111,26 @@ def mount_visualization_routes(
             with profile_lock:
                 return agent_profile(journal, home, profiles, thread_id, run_id)
 
-        return JSONResponse(await asyncio.to_thread(read))
+        profile = await asyncio.to_thread(read)
+        if not profile["runs"] and not journal.path_for_thread(thread_id).exists() and jobs_reader:
+            try:
+                jobs = await jobs_reader()
+            except SpineClientError:
+                pass
+            else:
+                profile["unavailable"] = any(
+                    r["thread_id"] == thread_id and r.get("request") for r in jobs["runs"]
+                )
+        return JSONResponse(profile)
 
     @app.post("/v1/profile/{thread_id}/proof")
     async def check_marks(thread_id: str, body: DrawnRequest):
         if jobs_reader is None:
             raise HTTPException(503, "Request records are unavailable.")
-        jobs = await jobs_reader()
+        try:
+            jobs = await jobs_reader()
+        except SpineClientError as exc:
+            raise HTTPException(503, "Request records are unavailable.") from exc
         run = next(
             (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")), None
         )

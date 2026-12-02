@@ -102,12 +102,17 @@ def test_waiting_spend_wall_is_an_open_trace(tmp_path):
     assert result["differences"] == 0 and not result["verified"]
 
 
-def test_proof_without_a_palace_reader_is_unavailable(tmp_path):
+@pytest.mark.parametrize("offline", [False, True])
+def test_proof_without_a_palace_reader_is_unavailable(tmp_path, offline):
     """A-093: an independently mounted Profiler cannot attest a request without Palace state."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from harness.spine_client import SpineTransportError
     from harness.visualization import mount_visualization_routes
+
+    async def unreachable():
+        raise SpineTransportError()
 
     app = FastAPI()
     mount_visualization_routes(
@@ -119,9 +124,13 @@ def test_proof_without_a_palace_reader_is_unavailable(tmp_path):
         curator_reader=None,
         spend_reader=None,
         progress_reader=None,
+        jobs_reader=unreachable if offline else None,
     )
-    response = TestClient(app).post("/v1/profile/thread/proof", json={"position": 0, "marks": []})
+    response = TestClient(app, raise_server_exceptions=False).post(
+        "/v1/profile/thread/proof", json={"position": 0, "marks": []}
+    )
     assert response.status_code == 503
+    assert response.json()["detail"] == "Request records are unavailable."
 
 
 @pytest.mark.parametrize("damage", ["torn_tail", "unreadable_middle"])
@@ -150,3 +159,58 @@ def test_raw_request_readers_refuse_damage_before_catalog_recovery(tmp_path, dam
         assert path.read_bytes() == prefix and profile["swarm"]["marks"][0]["action_id"] == "r"
     else:
         assert path.read_bytes() == damaged and profile["run"] is None and "swarm" not in profile
+
+
+@pytest.mark.parametrize("damage", ["absent", "invalid", "torn"])
+def test_profiler_reports_unavailable_request_trace(tmp_path, damage):
+    """A-121: a damaged request must not masquerade as an empty or verified conversation."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from harness.visualization import mount_visualization_routes
+
+    journal = TranscriptJournal(tmp_path / "journal")
+    run = {
+        "thread_id": "notes",
+        "run_id": "meeting",
+        "state": "completed",
+        "request": {"sender": "local"},
+    }
+    request = SwarmRequest(run, journal)
+    request.edge(request.root, "request", "start")
+    path = journal.path_for_thread("notes")
+    if damage == "absent":
+        path.unlink()
+    else:
+        with path.open("ab") as stream:
+            stream.write(b'{"tail"' if damage == "torn" else b"wrong\n")
+
+    async def jobs():
+        return {"runs": [run]}
+
+    app = FastAPI()
+    mount_visualization_routes(
+        app,
+        home=tmp_path,
+        journal=journal,
+        root=tmp_path,
+        graph_reader=None,
+        curator_reader=None,
+        spend_reader=None,
+        progress_reader=None,
+        jobs_reader=jobs,
+    )
+    client = TestClient(app)
+    proof = "/v1/profile/notes/proof"
+    assert client.post(proof, json={"position": 0, "marks": []}).status_code == 409
+    profile = client.get("/v1/profile", params={"thread_id": "notes"}).json()
+    if damage == "torn":
+        # The catalog repaired the tail. No settlement edge can be invented after delivery.
+        trace = profile["swarm"]
+        result = client.post(proof, json={"position": trace["position"], "marks": trace["marks"]})
+        assert result.status_code == 200 and not result.json()["verified"]
+        assert "open action on settled request" in [
+            m["problem"] for m in result.json()["mismatches"]
+        ]
+    else:
+        assert profile["unavailable"] and profile["run"] is None

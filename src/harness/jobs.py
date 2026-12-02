@@ -392,7 +392,11 @@ class JobScheduler:
     def _settle_request(self, run_id, result):
         from harness.swarm_trace import settle
 
-        settle(self.journal, result["swarm_thread"], run_id, result["state"])
+        try:
+            settle(self.journal, result["swarm_thread"], run_id, result["state"])
+        except (OSError, ValueError, KeyError, TypeError):
+            # A-121: a damaged trace belongs to the journal reader. Jobs still delivers.
+            return
 
     async def _finish(self, run_id, state, verdict):
         await self.spine.job_write(
@@ -424,8 +428,7 @@ class JobScheduler:
         swarm = SwarmRequest(run, self.journal) if run.get("request") else None
         try:
             if swarm:
-                received = datetime.fromisoformat(run["request"]["received"])
-                swarm.edge(run_id, "request", "start", at_us=round(received.timestamp() * 1e6))
+                swarm.edge(run_id, "request", "start")
                 definition.check_request_scope()
             if definition.bundle and not swarm:
                 sealed = SealedTools.seal(
