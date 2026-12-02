@@ -27,6 +27,9 @@ from harness.transcript import TranscriptJournal
         "no_evidence",
         "empty_failure",
         "failed_check",
+        "both_failed_then_plan",
+        "mixed_checks_then_plan",
+        "failed_then_delegate",
         "missing_check",
         "success",
     ],
@@ -88,11 +91,27 @@ async def test_manager_accepts_only_two_independently_checked_returns(tmp_path, 
             await call(
                 "check_piece",
                 "a",
-                case not in {"empty_failure", "failed_check"},
+                case
+                not in {
+                    "empty_failure",
+                    "failed_check",
+                    "both_failed_then_plan",
+                    "mixed_checks_then_plan",
+                    "failed_then_delegate",
+                },
                 "" if case == "no_evidence" else "original result",
             )
+            if case == "failed_then_delegate":
+                await call("delegate_task", ctx, "a")
             if case != "missing_check":
-                await call("check_piece", "a" if case == "twice" else "b", True, "second result")
+                await call(
+                    "check_piece",
+                    "a" if case == "twice" else "b",
+                    case != "both_failed_then_plan",
+                    "second result",
+                )
+            if case in {"both_failed_then_plan", "mixed_checks_then_plan"}:
+                await call("save_plan", first, second)
             return SimpleNamespace(output="joined answer")
 
     monkeypatch.setattr(swarm, "Agent", Model)
@@ -110,6 +129,10 @@ async def test_manager_accepts_only_two_independently_checked_returns(tmp_path, 
             reason = "Check each returned piece once"
         elif case in {"empty_failure", "failed_check"}:
             reason = "Failed piece checks"
+        elif case == "both_failed_then_plan":
+            reason = "^Failed piece checks: a: original result; b: second result$"
+        elif case in {"mixed_checks_then_plan", "failed_then_delegate"}:
+            reason = "^Failed piece checks: a: original result$"
         else:
             reason = "did not accept both"
         with pytest.raises(ValueError, match=reason):
