@@ -287,6 +287,22 @@ def test_journal_is_private_append_only_and_path_safe(tmp_path: Path) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+def test_reopened_journal_projects_old_and_new_turn_authors(tmp_path):
+    """ADR-016 preserves the recorded agent through journal recovery and Palace backup."""
+    journal = TranscriptJournal(tmp_path)
+    thread = "mixed-authors"
+    ids = Ids()
+    for agent in ("nocturne", "osimos"):
+        event = EnvelopeFactory(machine_id="machine", agent_id=agent, id_factory=ids.next).create(
+            MessageType.ERROR, {"code": "example"}, thread_id=thread
+        )
+        journal.append_event(thread, event)
+    reopened = TranscriptJournal(tmp_path)
+    assert [
+        json.loads(row.journal_line)["event"]["agent_id"] for row in reopened.cloud_records()
+    ] == ["nocturne", "osimos"]
+
+
 def test_image_attachment_is_exact_once_while_every_message_revision_stays_compact(
     tmp_path: Path,
 ) -> None:
@@ -502,7 +518,7 @@ def test_preflight_refuses_a_preexisting_symlinked_root(tmp_path: Path) -> None:
     """ADR-016 requires the journal root itself to remain private and path safe; this prevents
     the startup preflight from changing permissions or writing through a directory symlink.
     M3GD / SPEC B.6 r14: exercised refusals: "Conversation journal is not writable at
-    {self._root}. Fix that directory's permissions, then run `nocturne up` again.";
+    {self._root}. Fix that directory's permissions, then run `osimos up` again.";
     "transcript root must be a real directory".
     """
     root = tmp_path / "transcripts"
@@ -594,7 +610,7 @@ def test_startup_preflight_refuses_a_read_only_journal_with_plain_remedy(
 
     assert ("cannot be read" if mode == 0o300 else "is not writable") in str(raised.value)
     assert "Fix that directory's permissions" in str(raised.value)
-    assert "`nocturne up`" in str(raised.value)
+    assert "`osimos up`" in str(raised.value)
     assert list(root.iterdir()) == []
 
 
@@ -1113,7 +1129,7 @@ def test_unreadable_file_refuses_startup_and_partial_backup(tmp_path, operation)
                 getattr(reopened, operation)()
         assert str(refusal.value) == (
             f"Conversation journal cannot read {path.name}. "
-            "Fix that file, then run `nocturne up` again."
+            "Fix that file, then run `osimos up` again."
         )
     finally:
         path.chmod(0o600)
@@ -2326,8 +2342,8 @@ def test_unreadable_journal_reports_the_unavailable_capture_boundary(
 ) -> None:
     """SPEC D.2 082: report permission failure before accepting new journal history. M3GD / SPEC
     B.6 r14: exercised refusals: "Conversation journal cannot be read at {self._root}. Fix
-    that directory, then run `nocturne up` again."; "Conversation journal cannot read
-    {filename}. Fix that file, then run `nocturne up` again.".
+    that directory, then run `osimos up` again."; "Conversation journal cannot read
+    {filename}. Fix that file, then run `osimos up` again.".
     """
     journal = TranscriptJournal(tmp_path / "journal")
     journal.append_message("thread-1", {"message_id": "first"}, parent_id=None)
@@ -2354,7 +2370,7 @@ def test_unreadable_journal_reports_the_unavailable_capture_boundary(
 def test_non_file_transcript_is_never_read_or_modified(tmp_path: Path, operation: str) -> None:
     """SPEC D.2 082: 'non-file transcript' / 'regular file' protects special file targets. M3GD /
     SPEC B.6 r14: exercised refusals: "Conversation journal contains a non-file transcript.
-    Replace it with a verified journal file, then run `nocturne up` again."; "transcript path
+    Replace it with a verified journal file, then run `osimos up` again."; "transcript path
     must be a regular file".
     """
     journal = TranscriptJournal(tmp_path / "journal")
@@ -2377,7 +2393,7 @@ def test_non_file_transcript_is_never_read_or_modified(tmp_path: Path, operation
 def test_descriptor_open_cannot_follow_a_replaced_journal(tmp_path: Path, operation: str) -> None:
     """SPEC D.2 082 quotes 'transcript path must be a regular file' and 'Conversation journal
     contains a non-file transcript. Replace it with a verified journal file, then run
-    `nocturne up` again.': descriptor checks protect a swapped leaf.
+    `osimos up` again.': descriptor checks protect a swapped leaf.
     """
     journal = TranscriptJournal(tmp_path / "journals")
     path = journal.path_for_thread("thread")

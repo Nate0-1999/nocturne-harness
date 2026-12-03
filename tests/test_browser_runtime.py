@@ -45,7 +45,7 @@ def test_browser_runtime_failure_is_plain_and_leaves_no_ready_receipt(
         lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 1, "", "download failed"),
     )
 
-    with pytest.raises(browser_runtime.BrowserRuntimeError, match="nocturne init"):
+    with pytest.raises(browser_runtime.BrowserRuntimeError, match="osimos init"):
         browser_runtime.ensure_browser_runtime(tmp_path)
 
     assert not browser_runtime.browser_runtime_is_ready(tmp_path)

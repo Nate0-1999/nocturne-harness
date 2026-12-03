@@ -122,5 +122,5 @@ def fence_status() -> tuple[bool, str]:
     return False, (
         "unusable; install libseccomp2, enable user namespaces and permit bubblewrap's "
         "namespace/mount operations "
-        "in the host or container policy; then run nocturne doctor again"
+        "in the host or container policy; then run osimos doctor again"
     )

@@ -8,7 +8,7 @@
         "OSIMOS_HOME=/private/tmp/osimos-preview/home",
         "uv",
         "run",
-        "nocturne",
+        "osimos",
         "up",
         "--no-open"
       ],

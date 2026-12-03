@@ -185,7 +185,7 @@ def test_seed_command_refuses_non_markdown_before_contacting_the_daemon(
     error = io.StringIO()
 
     assert cli.main(["seed", str(source)], stdout=io.StringIO(), stderr=error) == 2
-    assert error.getvalue() == "nocturne: notes.txt is not a Markdown file.\n"
+    assert error.getvalue() == "osimos: notes.txt is not a Markdown file.\n"
 
 
 def test_safe_command_error_has_no_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -195,12 +195,12 @@ def test_safe_command_error_has_no_traceback(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(
         cli,
         "load_config",
-        lambda: (_ for _ in ()).throw(OnboardingError("run `nocturne init` first")),
+        lambda: (_ for _ in ()).throw(OnboardingError("run `osimos init` first")),
     )
     error = io.StringIO()
 
     assert cli.main(["deploy", "--dry-run"], stdout=io.StringIO(), stderr=error) == 2
-    assert error.getvalue() == "nocturne: run `nocturne init` first\n"
+    assert error.getvalue() == "osimos: run `osimos init` first\n"
 
 
 def test_unknown_command_is_rejected_by_argparse() -> None:
@@ -240,7 +240,7 @@ def test_export_into_a_missing_folder_names_the_folder(
 
 
 def test_update_says_when_already_current(monkeypatch: pytest.MonkeyPatch) -> None:
-    """M3EX-25 / P4: `nocturne update` answers when nothing is newer; `up` stays quiet."""
+    """M3EX-25 / P4: `osimos update` answers when nothing is newer; `up` stays quiet."""
     calls = []
     monkeypatch.setattr(cli, "update_nocturne", lambda **kwargs: calls.append(kwargs) or False)
 
@@ -249,7 +249,7 @@ def test_update_says_when_already_current(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_jobs_list_prints_one_line_per_job(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """M3EX-25 / A-069: `nocturne jobs list` reads like the Jobs module, not raw JSON."""
+    """M3EX-25 / A-069: `osimos jobs list` reads like the Jobs module, not raw JSON."""
     from harness import jobs_cli
 
     snapshot = {

@@ -902,7 +902,7 @@ def test_missing_web_build_is_explicit(tmp_path: Path) -> None:
     assert response.status_code == 503
     assert response.text == (
         "Nocturne's web app is missing. Build it with `npm ci && npm run build` in the `web` "
-        "directory, then run `nocturne up` again."
+        "directory, then run `osimos up` again."
     )
 
 

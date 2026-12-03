@@ -195,7 +195,7 @@ async def test_optional_server_starts_only_on_request_and_names_missing_install(
     server = T3Server(tmp_path)
     assert not server.root.exists()
     await server.close()
-    with pytest.raises(T3Error, match="nocturne t3 install"):
+    with pytest.raises(T3Error, match="osimos t3 install"):
         await server.client()
     assert not server.root.exists()
 

@@ -71,7 +71,7 @@ def test_startup_warns_early_without_prompting_or_stopping(
 
     assert output.getvalue() == (
         "Warning: Free disk space is low. Nocturne will continue; "
-        "run `nocturne doctor` for details.\n"
+        "run `osimos doctor` for details.\n"
     )
 
 

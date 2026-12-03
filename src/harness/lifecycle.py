@@ -454,7 +454,7 @@ def create_local_backup(
                 text=True,
             )
             if "postgres" not in str(running.stdout).splitlines():
-                raise LifecycleError("The local Palace is not running. Run `nocturne up` first.")
+                raise LifecycleError("The local Palace is not running. Run `osimos up` first.")
             with archive.open("wb") as archive_handle:
                 os.fchmod(archive_handle.fileno(), 0o600)
                 _run(
@@ -751,7 +751,7 @@ def _require_running_postgres(compose: list[str]) -> None:
         text=True,
     )
     if "postgres" not in str(running.stdout).splitlines():
-        raise LifecycleError("The local Palace is not running. Run `nocturne up` first.")
+        raise LifecycleError("The local Palace is not running. Run `osimos up` first.")
 
 
 def _upgrade_restore_candidate(config: object, container: str) -> None:

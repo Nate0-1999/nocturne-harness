@@ -199,7 +199,7 @@ async def test_a_failed_run_says_why(tmp_path):
 
 
 def test_the_jobs_help_example_is_a_valid_recipe(capsys):
-    """M3EX-23 / A-069: the recipe format `nocturne jobs --help` shows is one the Palace accepts."""
+    """M3EX-23 / A-069: the recipe format `osimos jobs --help` shows is one the Palace accepts."""
     from harness import cli
 
     with pytest.raises(SystemExit):

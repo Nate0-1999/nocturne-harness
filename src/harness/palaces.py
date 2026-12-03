@@ -149,9 +149,7 @@ class PalaceCloud(GcloudDeployBackend):
         resource = self.resource(name)
         services = self.services(creating=name)
         if name in services:
-            raise OnboardingError(
-                f"Palace {name} already exists. Use `nocturne palace use {name}`."
-            )
+            raise OnboardingError(f"Palace {name} already exists. Use `osimos palace use {name}`.")
         main = services.get("main")
         if main is None:
             raise OnboardingError("Deploy your main Palace before creating another Palace.")
@@ -227,7 +225,7 @@ class PalaceCloud(GcloudDeployBackend):
             if response.status_code != 200:
                 raise OnboardingError(
                     f"Palace {name} was created but is not healthy (HTTP {response.status_code}). "
-                    f"Its custody record is saved; use `nocturne palace drop {name}` to remove it."
+                    f"Its custody record is saved; use `osimos palace drop {name}` to remove it."
                 )
         _write_config(
             replace(
@@ -340,7 +338,7 @@ def palace_nocturne(
         cloud.create(name, config, home)
         print(
             f"Created Palace {name} in {time.monotonic() - started:.1f}s. "
-            f"Run `nocturne palace use {name}`.",
+            f"Run `osimos palace use {name}`.",
             file=stdout,
         )
     elif action == "use":
@@ -391,7 +389,7 @@ def palace_nocturne(
                     + "\n",
                 )
         _atomic_write_config(root / "palace-selection", name + "\n")
-        print(f"Selected Palace {name}. Restart `nocturne up` to use it.", file=stdout)
+        print(f"Selected Palace {name}. Restart `osimos up` to use it.", file=stdout)
     elif action == "drop":
         cloud.resource(name)  # Main is refused before reading or mutating anything.
         if config.palace_name == name:

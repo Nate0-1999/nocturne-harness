@@ -58,7 +58,7 @@ def test_init_beside_legacy_home_gives_adopt_command_without_writing(user, flags
     before = (src / "env").read_bytes()
     err = io.StringIO()
     assert cli.main(["init", "--offline", *flags], stderr=err) == 2
-    assert "nocturne adopt" in err.getvalue()
+    assert "osimos adopt" in err.getvalue()
     assert not (user / ".osimos").exists()
     assert (src / "env").read_bytes() == before
 

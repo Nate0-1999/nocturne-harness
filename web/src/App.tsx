@@ -550,7 +550,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
     } catch {
       setTranscriptBackup((current) => current === null ? null : {
         ...current,
-        error: 'The setting could not be saved. Run nocturne doctor for details.',
+        error: 'The setting could not be saved. Run osimos doctor for details.',
       })
     } finally {
       setTranscriptBackupBusy(false)

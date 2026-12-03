@@ -151,7 +151,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_WEB_ROOT = DEFAULT_WEB_DIST.parent
 MISSING_WEB_BUILD_MESSAGE = (
     "Nocturne's web app is missing. Build it with `npm ci && npm run build` in the "
-    "`web` directory, then run `nocturne up` again."
+    "`web` directory, then run `osimos up` again."
 )
 
 type EnvelopeSender = Callable[[Envelope], Awaitable[None]]
@@ -2260,6 +2260,10 @@ def serve_dev_app() -> FastAPI:
 
 def main() -> None:
     """Run the required `harness dev` developer command."""
+    from spine.installation import installation_conflict
+
+    if conflict := installation_conflict():
+        raise SystemExit(conflict)
     parser = argparse.ArgumentParser(prog="harness")
     parser.add_argument("command", choices=("dev",))
     args = parser.parse_args()

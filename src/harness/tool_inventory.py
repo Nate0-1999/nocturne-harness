@@ -32,7 +32,7 @@ class ToolInventory(BaseModel):
 
 def inventory(context: MemoryToolContext) -> ToolInventory:
     """Use the same tool functions and adopted skill catalog as the runner. [PLAN M3TH]"""
-    harness_version = version("nocturne-harness")
+    harness_version = version("osimos-harness")
     upstream_version = version("pydantic-ai-harness")
     browser_version = version("playwright")
     entries = []

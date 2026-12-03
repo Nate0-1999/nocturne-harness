@@ -1,4 +1,4 @@
-"""The public ``nocturne`` console interface."""
+"""The public ``osimos`` console interface."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 from urllib.parse import urlencode
+
+from spine.installation import installation_conflict
 
 from harness.deploy import DeployError
 from harness.lifecycle import LifecycleError
@@ -36,8 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the enacted owner command surface."""
 
     parser = argparse.ArgumentParser(
-        prog="nocturne",
-        description="NOCTURNE local harness and Memory Palace",
+        prog="osimos",
+        description="Osimos local harness and Memory Palace",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     from harness.targets import add_commands
@@ -58,13 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--local-model", default="qwen3:1.7b")
     init.add_argument("--embedding-model", default="qwen3-embedding:4b")
     init.add_argument("--model-url", default="http://127.0.0.1:11434/v1")
-    up = commands.add_parser("up", help="start Nocturne for the configured Palace")
+    up = commands.add_parser("up", help="start Osimos for the configured Palace")
     up.add_argument(
         "--no-open",
         action="store_true",
         help="start without opening the browser",
     )
-    commands.add_parser("open", help="open the running local Nocturne UI")
+    commands.add_parser("open", help="open the running local Osimos UI")
     commands.add_parser("backup", help="save a verified Palace backup")
     restore = commands.add_parser("restore", help="inspect and restore a local Palace backup")
     restore.add_argument("backup_id", help="verified backup generation to restore")
@@ -74,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     t3_actions = t3.add_subparsers(dest="t3_action", required=True)
     t3_actions.add_parser("open", help="open the private conversation window")
     t3_actions.add_parser(
-        "install", help="install the pinned, verified server inside this Nocturne home"
+        "install", help="install the pinned, verified server inside this Osimos home"
     )
     commands.add_parser("doctor", help="inspect Palace health and startup readiness")
     palace = commands.add_parser("palace", help="create, choose and remove named Palaces")
@@ -82,7 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     palace_commands.add_parser("list", help="list your Palaces")
     for action, summary in (
         ("new", "create a new Palace in your cloud project"),
-        ("use", "choose the Palace Nocturne uses next start"),
+        ("use", "choose the Palace Osimos uses next start"),
         ("drop", "delete a Palace and all its memories"),
     ):
         palace_commands.add_parser(action, help=summary).add_argument("name", help="Palace name")
@@ -121,9 +123,9 @@ example:
         help="make, check and pack a workflow bundle folder",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""a bundle folder:
-  workflow.json     the recipe (see `nocturne jobs --help`), with "folder": "."
+  workflow.json     the recipe (see `osimos jobs --help`), with "folder": "."
   .agents/skills/   SKILL.md folders the workflow's agent can load
-  tools/            your executables; the agent runs one as `nocturne tool run <name> [args]`
+  tools/            your executables; the agent runs one as `osimos tool run <name> [args]`
   keys.example      the NAMES of the keys the tools need; values go in the vault
 check: the recipe is valid, every tool runs --help, every named key is in the vault.
 pack:  one .tar in the current folder and its sha256 digest, the bundle's identity.""",
@@ -201,7 +203,7 @@ def seed_nocturne(paths: Sequence[str], *, stdout: TextIO = sys.stdout) -> int:
         except urllib.error.HTTPError as exc:
             raise OnboardingError(f"{path.name} could not be added to the review queue.") from exc
         except (OSError, TimeoutError, urllib.error.URLError) as exc:
-            raise OnboardingError("Nocturne isn't running — run `nocturne up` first.") from exc
+            raise OnboardingError("Nocturne isn't running — run `osimos up` first.") from exc
         count = len(result.get("cards", []))
         print(f"{path.name}: {count} memories are waiting for review.", file=stdout)
     return 0
@@ -215,6 +217,9 @@ def main(
 ) -> int:
     """Dispatch one public command and normalize safe operator errors."""
 
+    if conflict := installation_conflict():
+        print(conflict, file=stderr)
+        return 2
     args = build_parser().parse_args(argv)
     try:
         if args.command not in {"init", "adopt"}:
@@ -273,7 +278,7 @@ def main(
                     exc.response.json().get("detail", "T3 could not open.")
                 ) from None
             except httpx.HTTPError:
-                raise OnboardingError("The local daemon is unavailable. Run nocturne up.") from None
+                raise OnboardingError("The local daemon is unavailable. Run osimos up.") from None
             print(
                 "T3’s terminal, Git, file controls and Add environment are your own actions.",
                 file=stdout,
@@ -309,7 +314,7 @@ def main(
         elif args.command == "deploy":
             config = load_config()
             if config.palace_name != "main":
-                raise OnboardingError("Select your main Palace before running `nocturne deploy`.")
+                raise OnboardingError("Select your main Palace before running `osimos deploy`.")
             _run_cloud_deploy(
                 dry_run=args.dry_run,
                 openrouter_key=config.openrouter_api_key,
@@ -318,7 +323,7 @@ def main(
         else:  # pragma: no cover - argparse owns the closed command set
             raise AssertionError(f"unhandled command: {args.command}")
     except (DeployError, LifecycleError, OnboardingError) as exc:
-        print(f"nocturne: {exc}", file=stderr)
+        print(f"osimos: {exc}", file=stderr)
         return 2
     except KeyboardInterrupt:
         return 130

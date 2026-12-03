@@ -60,7 +60,7 @@ def ensure_browser_runtime(home: Path) -> Path:
             detail = completed.stderr.strip() or completed.stdout.strip()
             raise BrowserRuntimeError(
                 "Chromium could not be installed during init. Check the connection and run "
-                f"`nocturne init` again. {detail}".strip()
+                f"`osimos init` again. {detail}".strip()
             )
         (temporary / "nocturne-receipt.json").write_text(
             json.dumps({"playwright_version": PLAYWRIGHT_VERSION}, sort_keys=True) + "\n",
@@ -73,7 +73,7 @@ def ensure_browser_runtime(home: Path) -> Path:
     except (OSError, subprocess.SubprocessError) as exc:
         raise BrowserRuntimeError(
             "Chromium could not be installed during init. Check the connection and run "
-            "`nocturne init` again."
+            "`osimos init` again."
         ) from exc
     finally:
         if temporary.exists():

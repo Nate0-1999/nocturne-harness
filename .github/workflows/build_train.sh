@@ -32,12 +32,12 @@ def unique(pairs):
     return fields
 
 path = Path("harness/pyproject.toml")
-pin, = [dep for dep in tomllib.loads(path.read_text())["project"]["dependencies"] if dep.startswith("nocturne-memory==")]
-if not re.fullmatch(r"nocturne-memory==[0-9]+\.[0-9]+\.[0-9]+", pin):
-    raise ValueError(f"expected an unqualified nocturne-memory==X.Y.Z dependency, found {pin!r}")
+pin, = [dep for dep in tomllib.loads(path.read_text())["project"]["dependencies"] if dep.startswith("osimos-memory==")]
+if not re.fullmatch(r"osimos-memory==[0-9]+\.[0-9]+\.[0-9]+", pin):
+    raise ValueError(f"expected an unqualified osimos-memory==X.Y.Z dependency, found {pin!r}")
 for project in ("spine", "harness"):
     replace_once(Path(project, "src", project, "__init__.py"), r'^__version__ = "[0-9.]+"$', f'__version__ = "{version}"')
-replace_once(path, r"""(["'])""" + re.escape(pin) + r"\1", f'"nocturne-memory=={version}"')
+replace_once(path, r"""(["'])""" + re.escape(pin) + r"\1", f'"osimos-memory=={version}"')
 
 path = Path("spine/openapi.json")
 doc = json.loads(path.read_text(), object_pairs_hook=unique)
@@ -60,7 +60,8 @@ for project in spine harness; do
   python -m twine check "$project"/dist/*
 done
 python -m venv "$tmp/smoke"
-"$tmp/smoke/bin/python" -m pip install "$tmp"/{spine,harness}/*.whl
+"$tmp/smoke/bin/python" -m pip install --find-links "$tmp/spine" "$tmp/harness"/osimos_harness-*.whl
+"$tmp/smoke/bin/osimos" --help > /dev/null
 for project in spine harness; do
   (cd "$tmp" && "$tmp/smoke/bin/python" "$root/$project/scripts/verify_wheel.py")
 done

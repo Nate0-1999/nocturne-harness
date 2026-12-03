@@ -538,7 +538,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal cannot be read at {self._root}. "
-                    "Fix that directory, then run `nocturne up` again."
+                    "Fix that directory, then run `osimos up` again."
                 ) from exc
 
             hydrated: list[HydratedTranscript] = []
@@ -740,7 +740,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal cannot be read at {self._root}. "
-                    "Fix that directory, then run `nocturne up` again."
+                    "Fix that directory, then run `osimos up` again."
                 ) from exc
             for filename in set(self._catalog_cache) - set(stamps):
                 del self._catalog_cache[filename]
@@ -1254,7 +1254,7 @@ class TranscriptJournal:
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal is not writable at {self._root}. "
-                "Fix that directory's permissions, then run `nocturne up` again."
+                "Fix that directory's permissions, then run `osimos up` again."
             ) from failure
 
     def _hydrate_file(self, filename: str) -> HydratedTranscript | None:
@@ -1648,12 +1648,12 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     "Conversation journal contains a non-file transcript. "
-                    "Replace it with a verified journal file, then run `nocturne up` again."
+                    "Replace it with a verified journal file, then run `osimos up` again."
                 ) from exc
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal cannot read {filename}. "
-                "Fix that file, then run `nocturne up` again."
+                "Fix that file, then run `osimos up` again."
             ) from exc
         os.close(root_descriptor)
         locked = False
@@ -1662,7 +1662,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     "Conversation journal contains a non-file transcript. "
-                    "Replace it with a verified journal file, then run `nocturne up` again."
+                    "Replace it with a verified journal file, then run `osimos up` again."
                 )
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             locked = True
@@ -1847,7 +1847,7 @@ class TranscriptJournal:
             # WALL files / A-121: refuse a shared directory that cannot be opened.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal cannot be read at {self._root}. "
-                "Fix that directory's permissions, then run `nocturne up` again."
+                "Fix that directory's permissions, then run `osimos up` again."
             ) from exc
         except OSError as exc:
             if exc.errno in {ELOOP, ENOTDIR}:
@@ -1863,7 +1863,7 @@ class TranscriptJournal:
             # WALL files / A-121: shared read and search access are mandatory.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal cannot be read or searched at {self._root}. "
-                "Fix that directory's permissions, then run `nocturne up` again."
+                "Fix that directory's permissions, then run `osimos up` again."
             )
         try:
             os.fchmod(descriptor, 0o700)

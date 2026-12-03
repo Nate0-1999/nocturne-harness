@@ -31,6 +31,7 @@ const PUBLIC_MESSAGES = new Set([
   'Memory instrumentation is unavailable.',
   'Memory scoring unavailable',
   'The memory service is unavailable. Try again.',
+  'The setting could not be saved. Run osimos doctor for details.',
   'The memory service rejected this request. Refresh and try again.',
   'The memory service returned an invalid response.',
   'The memory request failed. Try again.',

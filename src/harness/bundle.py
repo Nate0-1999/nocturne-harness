@@ -44,7 +44,7 @@ def read_vault(workflow: str, home: Path | None = None) -> dict[str, str]:
         # WALL credentials / A-084: an agent's shell cannot read the vault.
         raise OnboardingError(
             "The vault is sealed from an agent's shell. In a saved job, run a bundle tool as "
-            "one plain command: nocturne tool run <name> [args]."
+            "one plain command: osimos tool run <name> [args]."
         ) from exc
     return dict(line.split("=", 1) for line in lines if "=" in line)
 
@@ -53,7 +53,7 @@ def set_vault(workflow: str, name: str, value: str, home: Path | None = None) ->
     if not _KEY_NAME.fullmatch(name):
         raise OnboardingError("A key name is letters, digits and underscores, like API_KEY.")
     if not value or "\n" in value:
-        raise OnboardingError("Pipe the key's value, one line, into `nocturne vault set`.")
+        raise OnboardingError("Pipe the key's value, one line, into `osimos vault set`.")
     values = {**read_vault(workflow, home), name: value}
     path = vault_path(workflow, home)
     _atomic_write_config(path, "".join(f"{key}={item}\n" for key, item in values.items()))
@@ -121,7 +121,7 @@ def key_names(root: Path) -> list[str]:
             # Never echo the line: it may hold a value someone pasted by mistake.
             raise OnboardingError(
                 "keys.example lists key NAMES only, one per line; values go in the vault "
-                "with `nocturne vault set`."
+                "with `osimos vault set`."
             )
         names.append(name.strip())
     return names
@@ -176,7 +176,7 @@ def check(root: Path, home: Path | None = None) -> tuple[WorkflowDefinition, Bun
         raise OnboardingError(
             "The vault lacks "
             + ", ".join(missing)
-            + f". Set each with: nocturne vault set {shlex.quote(definition.name)} <NAME>"
+            + f". Set each with: osimos vault set {shlex.quote(definition.name)} <NAME>"
         )
     return definition, record
 
@@ -198,7 +198,7 @@ class SealedTools:
             # ADR-015: only what the owner saved runs with the owner's keys.
             raise ValueError(
                 "The bundle changed since it was saved; save its folder again with "
-                "`nocturne jobs save <folder> --job-id <id>`."
+                "`osimos jobs save <folder> --job-id <id>`."
             )
         directory = Path(tempfile.mkdtemp(prefix="nocturne-tools-"))
         if (root / "tools").is_dir():
@@ -214,7 +214,7 @@ class SealedTools:
         shutil.rmtree(self.directory, ignore_errors=True)
 
     def call(self, command: object) -> list[str] | None:
-        """The tool and its arguments when the whole command is `nocturne tool run …`."""
+        """The tool and its arguments when the whole command is `osimos tool run …`."""
         if not isinstance(command, str):
             return None
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
@@ -223,7 +223,7 @@ class SealedTools:
             words = list(lexer)
         except ValueError:
             return None
-        if words[:3] != ["nocturne", "tool", "run"]:
+        if words[:1] not in (["osimos"], ["nocturne"]) or words[1:3] != ["tool", "run"]:
             return None
         if len(words) < 4 or words[3] not in self.names:
             raise ToolsetError(
@@ -231,7 +231,7 @@ class SealedTools:
             )
         if any(word and _OPERATORS.issuperset(word) for word in words):
             raise ToolsetError(
-                "Run a bundle tool as one plain command, `nocturne tool run <name> [args]`, "
+                "Run a bundle tool as one plain command, `osimos tool run <name> [args]`, "
                 "with no pipe or redirect; its output comes back to you."
             )
         return words[3:]

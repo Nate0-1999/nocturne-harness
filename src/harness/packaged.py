@@ -14,15 +14,14 @@ BUNDLED_WEB_DIST = Path(__file__).with_name("_web")
 _CANONICAL_WEB_ROOT = Path(__file__).resolve().parents[2] / "web"
 _SOURCE_BUILD_REMEDY = (
     "Nocturne's web app is missing. Install Node.js, then run `npm ci && npm run build` "
-    "in the checkout's `web` directory and run `nocturne up` again."
+    "in the checkout's `web` directory and run `osimos up` again."
 )
 _SOURCE_BUILD_FAILED_REMEDY = (
     "Nocturne could not build its web app. Run `npm ci && npm run build` in the checkout's "
-    "`web` directory, then run `nocturne up` again."
+    "`web` directory, then run `osimos up` again."
 )
 _WHEEL_REINSTALL_REMEDY = (
-    "Nocturne's web app files are missing. Reinstall `nocturne-harness`, "
-    "then run `nocturne up` again."
+    "Nocturne's web app files are missing. Reinstall `osimos-harness`, then run `osimos up` again."
 )
 
 

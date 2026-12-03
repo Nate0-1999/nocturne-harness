@@ -69,12 +69,12 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
         }
         (root / "workflow.json").write_text(json.dumps(recipe, indent=2) + "\n")
         (root / "keys.example").write_text(
-            "# One key NAME per line. Set each value with: nocturne vault set <workflow> <NAME>\n"
+            "# One key NAME per line. Set each value with: osimos vault set <workflow> <NAME>\n"
         )
         print(
             f"Bundle folder ready: {root}\n"
             "Edit workflow.json, add skills under .agents/skills and executables under tools, "
-            f"then run: nocturne workflow check {root}",
+            f"then run: osimos workflow check {root}",
             file=stdout,
         )
         return 0
@@ -93,7 +93,7 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
     for wall in definition.allow:
         print(f"  allow {wall}", file=stdout)
     if args.action == "check":
-        print(f"Ready. Save it with: nocturne jobs save {root}", file=stdout)
+        print(f"Ready. Save it with: osimos jobs save {root}", file=stdout)
     return 0
 
 
@@ -154,7 +154,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
 def _print_jobs(snapshot, stdout):
     """One line per saved job: the ID to run it by, its name, schedule and last outcome."""
     if not snapshot["jobs"]:
-        print("No saved jobs. Save one with `nocturne jobs save recipe.json`.", file=stdout)
+        print("No saved jobs. Save one with `osimos jobs save recipe.json`.", file=stdout)
     for job in snapshot["jobs"]:
         definition = job["definition"]
         if definition.get("cron"):
@@ -187,4 +187,4 @@ def _request(url, method, path, body):
     except urllib.error.HTTPError as exc:
         raise OnboardingError(f"Jobs refused: {exc.read().decode()}") from exc
     except (OSError, urllib.error.URLError) as exc:
-        raise OnboardingError("Nocturne is unavailable; start it with nocturne up.") from exc
+        raise OnboardingError("Nocturne is unavailable; start it with osimos up.") from exc

@@ -39,7 +39,7 @@ def test_doctor_shows_the_daemon_memory_against_its_threshold(threshold):
 
 
 def test_up_says_once_when_the_daemon_passes_its_threshold(threshold, monkeypatch, capsys):
-    """P4 / FL-166 (M3HW): the daemon reached 4 GB with no prompt; `nocturne up` now says so once
+    """P4 / FL-166 (M3HW): the daemon reached 4 GB with no prompt; `osimos up` now says so once
     per crossing, checking the daemon's memory every minute."""
     clock = {"now": 0.0}
     readings = iter([3, 3, 1, 3])  # GiB at each minute's check

@@ -851,7 +851,7 @@ def test_remote_up_acceptance_runs_full_deploy_with_the_same_consent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A-056, M2Z9, SPEC D.2 093, and SPEC B.6 rule 12 make an older-contract update
-    one plain `nocturne up` consent path.
+    one plain `osimos up` consent path.
     """
 
     config = onboarding.NocturneConfig(
@@ -944,8 +944,8 @@ def test_remote_up_refuses_when_the_narrow_release_guard_cannot_be_read(
         )
 
     assert "update guard could not be checked" in str(error.value)
-    assert "`nocturne deploy --dry-run`" in str(error.value)
-    assert "`nocturne up` again" in str(error.value)
+    assert "`osimos deploy --dry-run`" in str(error.value)
+    assert "`osimos up` again" in str(error.value)
 
 
 def test_remote_up_refuses_newer_contract_without_offering_a_downgrade(
@@ -979,7 +979,7 @@ def test_remote_up_refuses_newer_contract_without_offering_a_downgrade(
         )
 
     assert str(error.value) == (
-        "This Nocturne app is older than your Palace. Upgrade Nocturne, then run nocturne up again."
+        "This Nocturne app is older than your Palace. Upgrade Nocturne, then run osimos up again."
     )
     assert "schema" not in str(error.value).lower()
     assert ">=" not in str(error.value)
@@ -1114,7 +1114,7 @@ def test_present_invalid_api_contract_refuses_before_prompt_or_start(
 
     assert "invalid API contract version" in str(error.value)
     assert "Update the Palace software" in str(error.value)
-    assert "`nocturne doctor` again" in str(error.value)
+    assert "`osimos doctor` again" in str(error.value)
 
 
 @pytest.mark.parametrize(
@@ -1185,7 +1185,7 @@ def test_remote_doctor_reports_malformed_contract_without_calling_palace_unreach
     assert "Remote Palace: healthy" in rendered
     assert "Palace API contract: invalid" in rendered
     assert "Update the Palace software" in rendered
-    assert "`nocturne doctor` again" in rendered
+    assert "`osimos doctor` again" in rendered
     assert "Remote Palace is unreachable" not in rendered
 
 
@@ -1230,7 +1230,7 @@ def test_up_and_doctor_share_every_daemon_preflight_failure(
         stdout=io.StringIO(),
     )
     refusal = (
-        "Port 8765 is occupied by another process; stop that process, then run `nocturne up` again."
+        "Port 8765 is occupied by another process; stop that process, then run `osimos up` again."
     )
     preflight = onboarding.DaemonPreflight(
         existing=False,
@@ -1288,7 +1288,7 @@ def test_up_refuses_a_read_only_journal_before_starting_services(
 
     assert "Conversation journal is not writable" in str(raised.value)
     assert "Fix that directory's permissions" in str(raised.value)
-    assert "`nocturne up`" in str(raised.value)
+    assert "`osimos up`" in str(raised.value)
 
 
 def test_remote_backup_uses_the_verified_owner_cloud_path(
@@ -1368,7 +1368,7 @@ def test_open_on_a_down_daemon_names_the_one_startup_remedy(tmp_path, monkeypatc
     with pytest.raises(onboarding.OnboardingError) as error:
         onboarding.open_nocturne(home=tmp_path, stdout=io.StringIO())
 
-    assert str(error.value) == "Nocturne isn't running — run `nocturne up`."
+    assert str(error.value) == "Nocturne isn't running — run `osimos up`."
 
 
 def test_readiness_stops_on_the_first_plain_web_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

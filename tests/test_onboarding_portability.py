@@ -48,7 +48,7 @@ def test_update_selects_latest_complete_pair_and_repairs_a_partial_install(tmp_p
     monkeypatch.setattr(
         onboarding,
         "distribution_version",
-        lambda name: "0.1.32" if name == "nocturne-memory" else "0.1.31",
+        lambda name: "0.1.32" if name == "osimos-memory" else "0.1.31",
     )
 
     class Response:
@@ -63,7 +63,7 @@ def test_update_selects_latest_complete_pair_and_repairs_a_partial_install(tmp_p
 
         def read(self):
             releases = {"0.1.32": [{"yanked": False}], "0.1.34": [{"yanked": True}]}
-            if "nocturne-memory" in self.url:
+            if "osimos-memory" in self.url:
                 releases["0.1.33"] = [{"yanked": False}]
             return json.dumps({"releases": releases}).encode()
 
@@ -72,11 +72,15 @@ def test_update_selects_latest_complete_pair_and_repairs_a_partial_install(tmp_p
     commands = []
     monkeypatch.setattr(onboarding, "_run", commands.append)
     assert onboarding.update_nocturne(prompt=lambda _: "yes", stdout=io.StringIO())
-    assert commands[0][-2:] == ["nocturne-memory==0.1.32", "nocturne-harness==0.1.32"]
+    assert commands[0][-2:] == ["osimos-memory==0.1.32", "osimos-harness==0.1.32"]
     monkeypatch.setattr(onboarding, "distribution_version", lambda name: "0.1.32")
     current = io.StringIO()
     assert onboarding.update_nocturne(stdout=current, announce_current=True) is False
-    assert current.getvalue() == "Nocturne 0.1.32 is up to date.\n"
+    assert current.getvalue().splitlines() == [
+        "osimos-memory: installed 0.1.32, PyPI: 0.1.33.",
+        "osimos-harness: installed 0.1.32, PyPI: 0.1.32.",
+        "Latest matching release: 0.1.32. Keeping the installed pair.",
+    ]
     monkeypatch.setattr(onboarding, "load_config", lambda: replace(config, local_model="local"))
     assert onboarding.update_nocturne(prompt=lambda _: "yes", stdout=io.StringIO()) is False
     assert len(commands) == 1
@@ -195,3 +199,24 @@ def test_matching_palace_422_does_not_prescribe_an_upgrade(tmp_path, monkeypatch
         match=r"request \(HTTP 422\).*does not match the endpoint contract",
     ):
         cli.memory_archive_nocturne("import", path)
+
+
+def test_update_names_unpublished_projects_and_keeps_the_install(monkeypatch):
+    """P4.1 / FL-167: an absent package on PyPI cannot produce a matched upgrade."""
+    from types import SimpleNamespace
+    from urllib.error import HTTPError
+
+    seen = []
+
+    def missing(url, **kwargs):
+        seen.append(url)
+        raise HTTPError(url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(onboarding, "load_config", lambda: SimpleNamespace(local_model=""))
+    monkeypatch.setattr(onboarding, "distribution_version", lambda name: "0.1.117")
+    monkeypatch.setattr(onboarding.urllib.request, "urlopen", missing)
+    output = io.StringIO()
+    assert not onboarding.update_nocturne(stdout=output, announce_current=True)
+    assert seen == [f"https://pypi.org/pypi/{p}/json" for p in ("osimos-memory", "osimos-harness")]
+    assert output.getvalue().count("installed 0.1.117, PyPI: no published stable release") == 2
+    assert "Keeping the installed pair" in output.getvalue()

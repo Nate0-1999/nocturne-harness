@@ -1,7 +1,7 @@
 """Fail-closed D3 deployment planning for the fixed D.2 045 target.
 
 The CLI layer is intentionally absent here.  It can render :class:`DeployPlan`
-for ``nocturne deploy --dry-run`` or call :func:`deploy` for apply.  All cloud
+for ``osimos deploy --dry-run`` or call :func:`deploy` for apply.  All cloud
 observation and mutation is owned by an injected backend, which keeps the
 planner pure and makes the no-mutation dry-run boundary mechanically testable.
 """
@@ -825,7 +825,7 @@ def deploy(
             consent = stdin.readline().strip().lower() in {"y", "yes"}
         if not consent:
             raise DeployError(
-                "Database credential alignment was declined; run nocturne deploy again when ready."
+                "Database credential alignment was declined; run osimos deploy again when ready."
             )
     alignment_blockers = tuple(
         step
@@ -1091,7 +1091,7 @@ def _canonical_breaker_checks() -> Mapping[str, Any]:
     checks_path = next((path for path in candidates if path.is_file()), None)
     if checks_path is None:
         raise DeployError(
-            "canonical Spine D2 validators are unavailable; install a built nocturne-memory wheel"
+            "canonical Spine D2 validators are unavailable; install a built osimos-memory wheel"
         )
     namespace = runpy.run_path(
         str(checks_path),
@@ -3520,7 +3520,7 @@ def preflight_release_guard(
     openrouter_key: str,
     runner: CommandRunner = subprocess.run,
 ) -> ReleaseGuardPreflight:
-    """Read only the immutable image/source fact needed by ``nocturne up``."""
+    """Read only the immutable image/source fact needed by ``osimos up``."""
 
     from spine import __version__ as spine_version
 
@@ -3568,5 +3568,5 @@ def create_owner_cloud_backup(
     except DeployError as exc:
         raise DeployError(
             f"Remote Palace backup failed: {exc}. Check `gcloud auth list` for one signed-in "
-            "owner account, then run `nocturne backup` again."
+            "owner account, then run `osimos backup` again."
         ) from exc

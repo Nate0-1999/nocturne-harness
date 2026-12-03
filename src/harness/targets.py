@@ -58,8 +58,8 @@ def add_commands(commands):
 
 
 def _ssh(address, arguments, data=b"", *, timeout=660):
-    command = 'export PATH="$HOME/.local/share/nocturne/venv/bin:$HOME/.local/bin:$PATH"; '
-    command += shlex.join(["nocturne", *arguments])
+    command = 'export PATH="$HOME/.local/share/osimos/venv/bin:$HOME/.local/bin:$PATH"; '
+    command += shlex.join(["osimos", *arguments])
     try:
         result = subprocess.run(
             ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", address, command],
@@ -69,7 +69,7 @@ def _ssh(address, arguments, data=b"", *, timeout=660):
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise OnboardingError(
-            "SSH did not finish; inspect the target with `nocturne targets`."
+            "SSH did not finish; inspect the target with `osimos targets`."
         ) from exc
     if result.returncode:
         if result.stdout.startswith(b"{") and json.loads(result.stdout).get("verdict") == "FAIL":
@@ -84,7 +84,7 @@ def _ssh(address, arguments, data=b"", *, timeout=660):
 def _remote(config, name, action, *, data=b"", **fields):
     address = config.targets.get(name)
     if address is None:
-        raise OnboardingError(f"Unknown target {name}; add it with `nocturne target add`.")
+        raise OnboardingError(f"Unknown target {name}; add it with `osimos target add`.")
     arguments = ["target", action, "--sender-version", __version__]
     for key, value in fields.items():
         arguments.extend(["--" + key.replace("_", "-"), value])
@@ -162,7 +162,7 @@ def _save(config, job_id, definition, *, enabled, previous=None):
 
 
 def _preflight(config, sender, workflow=None, keys=()):
-    pair = [__version__, version("nocturne-memory")]
+    pair = [__version__, version("osimos-memory")]
     if pair != [sender, sender]:
         raise OnboardingError(
             f"Target runs {' / '.join(pair)}; sender runs {sender}. "
@@ -170,12 +170,12 @@ def _preflight(config, sender, workflow=None, keys=()):
         )
     if config.palace_mode != "local":
         raise OnboardingError(
-            "A target needs its own local Palace; run `nocturne init` on that host."
+            "A target needs its own local Palace; run `osimos init` on that host."
         )
     if missing := [key for key in keys if key not in read_vault(workflow, config.home)]:
         raise OnboardingError(
             f"Target vault lacks {', '.join(missing)}. Pipe each value over SSH into "
-            f"`nocturne vault set {shlex.quote(workflow)} <NAME>` and retry."
+            f"`osimos vault set {shlex.quote(workflow)} <NAME>` and retry."
         )
     return _jobs(config)
 
@@ -305,7 +305,7 @@ def _receive(config, data, digest, sender, source):
                 if pack(staged) != data:
                     raise OnboardingError(
                         "The archive is not the canonical packed bundle; "
-                        "run `nocturne workflow pack` again."
+                        "run `osimos workflow pack` again."
                     )
                 staged.rename(root)
     definition, _ = check(root, config.home)
@@ -352,7 +352,7 @@ def push_bundle(path, target, config=None):
                 archive.extractall(temporary, filter="data")
             definition, record = check(Path(temporary), config.home)
             if pack(Path(temporary)) != data:
-                raise OnboardingError("Push the plain tar written by `nocturne workflow pack`.")
+                raise OnboardingError("Push the plain tar written by `osimos workflow pack`.")
     _remote(config, target, "preflight", workflow=definition.name, keys=json.dumps(record.keys))
     return _remote(
         config, target, "receive", data=data, digest=record.digest, source=config.machine_id
@@ -538,21 +538,21 @@ def targets_nocturne(args, *, stdout):
             raise OnboardingError("Add the target's SSH address first.")
         # Only installation precedes the host CLI; never replace a newer installation.
         script = f"""set -eu
-export PATH="$HOME/.local/share/nocturne/venv/bin:$HOME/.local/bin:$PATH"
-if test -x "$HOME/.local/share/nocturne/venv/bin/nocturne"; then
+export PATH="$HOME/.local/share/osimos/venv/bin:$HOME/.local/bin:$PATH"
+if test -x "$HOME/.local/share/osimos/venv/bin/osimos"; then
 python3.12 - <<'PY'
 from importlib.metadata import version
 from packaging.version import Version
 if any(Version(version(p)) > Version({__version__!r})
-       for p in ('nocturne-harness', 'nocturne-memory')):
+       for p in ('osimos-harness', 'osimos-memory')):
     raise SystemExit('Target is newer; update the sender, never downgrade.')
 PY
 fi
-python3.12 -m venv "$HOME/.local/share/nocturne/venv"
+python3.12 -m venv "$HOME/.local/share/osimos/venv"
 python -m pip install --index-url https://pypi.org/simple \\
-    nocturne-harness=={__version__} nocturne-memory=={__version__}
-nocturne init
-nocturne target setup
+    osimos-harness=={__version__} osimos-memory=={__version__}
+osimos init
+osimos target setup
 """
         result = subprocess.run(["ssh", "-t", address, "sh -c " + shlex.quote(script)])
         return result.returncode

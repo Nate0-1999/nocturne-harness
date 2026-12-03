@@ -1,4 +1,4 @@
-"""Clone-free local onboarding for the public ``nocturne`` command."""
+"""Clone-free local onboarding for the public ``osimos`` command."""
 
 from __future__ import annotations
 
@@ -253,7 +253,7 @@ def require_adoption(home: Path | None = None, environ: Mapping[str, str] | None
             source = default_source
         if not old and not (source / _CONFIG_FILE).is_file():
             return target
-    command = "nocturne adopt"
+    command = "osimos adopt"
     if source.resolve() != default_source.resolve():
         command += " --source " + shlex.quote(str(source.resolve()))
     raise OnboardingError(
@@ -446,7 +446,7 @@ def init_nocturne(
     _write_config(config)
     if not offline:
         _ensure_tool_runtimes(target_home, stdout=stdout)
-    print(f"Initialized Nocturne at {target_home}. Run `nocturne up`.", file=stdout)
+    print(f"Initialized Nocturne at {target_home}. Run `osimos up`.", file=stdout)
     return target
 
 
@@ -490,7 +490,7 @@ def load_config(*, home: Path | None = None) -> NocturneConfig:
 def _load_profile(target_home: Path, environment: Mapping[str, str]) -> NocturneConfig:
     path = target_home / _CONFIG_FILE
     if not path.is_file():
-        raise OnboardingError("Nocturne is not initialized. Run `nocturne init` first.")
+        raise OnboardingError("Nocturne is not initialized. Run `osimos init` first.")
     mode = stat.S_IMODE(path.stat().st_mode)
     if mode & 0o077:
         raise OnboardingError(
@@ -498,7 +498,7 @@ def _load_profile(target_home: Path, environment: Mapping[str, str]) -> Nocturne
         )
     values = _parse_config(path)
     if any(key.startswith("NOCTURNE_") for key in values):
-        raise OnboardingError("Use `nocturne adopt` to copy the existing Nocturne home.")
+        raise OnboardingError("Use `osimos adopt` to copy the existing Nocturne home.")
     version = values.get("OSIMOS_CONFIG_VERSION")
     if version == "1":
         _upgrade_v1_config(path)
@@ -687,36 +687,54 @@ def update_nocturne(
     announce_current: bool = False,
 ) -> bool:
     """Offer a complete published pair and update this installation together."""
+    packages = ("osimos-memory", "osimos-harness")
     if load_config().local_model:
+        if announce_current:
+            print(
+                "Offline mode. Skipped the PyPI check for " + " and ".join(packages) + ".",
+                file=stdout,
+            )
         return False
-    packages = ("nocturne-memory", "nocturne-harness")
-    try:
-        published = []
-        for package in packages:
+    published = []
+    for package in packages:
+        try:
             with urllib.request.urlopen(
                 f"https://pypi.org/pypi/{package}/json", timeout=4
             ) as response:
                 releases = json.loads(response.read())["releases"]
-            published.append(
-                {
-                    Version(number)
-                    for number, files in releases.items()
-                    if not Version(number).is_prerelease
-                    and files
-                    and any(not file.get("yanked", False) for file in files)
-                }
-            )
-        latest = max(published[0] & published[1])
-        installed = [Version(distribution_version(package)) for package in packages]
-        if latest < max(installed) or all(latest == current for current in installed):
-            if announce_current:
-                print(f"Nocturne {max(installed)} is up to date.", file=stdout)
+            available = {
+                Version(number)
+                for number, files in releases.items()
+                if not Version(number).is_prerelease
+                and any(not file.get("yanked", False) for file in files)
+            }
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                print(f"PyPI could not check {package} (HTTP {exc.code}).", file=stdout)
+                return False
+            available = set()
+        except (OSError, ValueError, KeyError):
+            print(f"The PyPI release check for {package} is unavailable.", file=stdout)
             return False
-    except (OSError, ValueError, KeyError):
-        print("The release check is unavailable; starting your installed version.", file=stdout)
+        published.append(available)
+        if announce_current:
+            latest_text = str(max(available)) if available else "no published stable release"
+            print(
+                f"{package}: installed {distribution_version(package)}, PyPI: {latest_text}.",
+                file=stdout,
+            )
+    paired = published[0] & published[1]
+    if not paired:
+        print("No matching Osimos release is available. Keeping the installed pair.", file=stdout)
+        return False
+    latest = max(paired)
+    installed = [Version(distribution_version(package)) for package in packages]
+    if latest < max(installed) or all(latest == current for current in installed):
+        if announce_current:
+            print(f"Latest matching release: {latest}. Keeping the installed pair.", file=stdout)
         return False
     answer = prompt(
-        f"Nocturne {latest} is available. Update the app and Memory Palace together? [y/N] "
+        f"Osimos {latest} is available. Update the app and Memory Palace together? [y/N] "
     )
     if answer.strip().lower() not in {"y", "yes"}:
         return False
@@ -728,7 +746,7 @@ def update_nocturne(
         else [sys.executable, "-m", "pip", "install"]
     )
     _run([*command, "--upgrade", "--index-url", "https://pypi.org/simple", *pins])
-    print(f"Updated both packages to Nocturne {latest}.", file=stdout)
+    print(f"Updated both packages to Osimos {latest}.", file=stdout)
     return True
 
 
@@ -761,8 +779,8 @@ def _up_remote(
         except DeployError as exc:
             raise OnboardingError(
                 f"The Palace update guard could not be checked: {exc}. Run "
-                "`nocturne deploy --dry-run`, fix the reported problem, then run "
-                "`nocturne up` again."
+                "`osimos deploy --dry-run`, fix the reported problem, then run "
+                "`osimos up` again."
             ) from exc
         if release_guard.blocked:
             print(
@@ -858,7 +876,7 @@ def _remote_api_contract_version(
 def _invalid_api_contract_version() -> _ApiContractVersionError:
     return _ApiContractVersionError(
         "The remote Palace reported an invalid API contract version. Update the Palace "
-        "software, then run `nocturne doctor` again."
+        "software, then run `osimos doctor` again."
     )
 
 
@@ -899,7 +917,7 @@ def _remote_palace_status(
 
 def _app_older_refusal() -> str:
     return (
-        "This Nocturne app is older than your Palace. Upgrade Nocturne, then run nocturne up again."
+        "This Nocturne app is older than your Palace. Upgrade Nocturne, then run osimos up again."
     )
 
 
@@ -911,7 +929,7 @@ def open_nocturne(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> i
     if not preflight.existing:
         if "Another Nocturne identity" in " ".join(preflight.failures):
             raise OnboardingError(" ".join(preflight.failures))
-        raise OnboardingError("Nocturne isn't running — run `nocturne up`.")
+        raise OnboardingError("Nocturne isn't running — run `osimos up`.")
     _open_browser(config.local_url, stdout=stdout)
     return 0
 
@@ -949,7 +967,7 @@ def restore_nocturne(
     if _service_reachable(config.local_url) or _service_reachable(
         f"{SPINE_URL}/healthz", token=config.spine_token
     ):
-        raise OnboardingError("Stop `nocturne up` before restoring the local Palace.")
+        raise OnboardingError("Stop `osimos up` before restoring the local Palace.")
 
     prepared = prepare_local_restore(config, backup_id)
     switched = False
@@ -1067,7 +1085,7 @@ def _doctor_remote(
         ):
             contract_warning = (
                 f"Remote Palace API contract {remote_contract or 'not reported'} is older than "
-                f"this app's supported range {API_CONTRACT_RANGE}; run `nocturne up` and "
+                f"this app's supported range {API_CONTRACT_RANGE}; run `osimos up` and "
                 "complete the automatic update."
             )
         elif relation == "newer":
@@ -1102,7 +1120,7 @@ def _doctor_remote(
     if not remote_healthy:
         print(
             "Problem: Remote Palace is unreachable; check its URL and access token, then run "
-            "`nocturne doctor` again.",
+            "`osimos doctor` again.",
             file=stdout,
         )
     if contract_failure is not None:
@@ -1181,7 +1199,7 @@ def _human_bytes(value: int) -> str:
 def _warn_if_low_disk(home: Path, *, stdout: TextIO) -> None:
     if local_storage_snapshot(home).low_disk:
         print(
-            "Warning: Free disk space is low. Nocturne will continue; run `nocturne doctor` "
+            "Warning: Free disk space is low. Nocturne will continue; run `osimos doctor` "
             "for details.",
             file=stdout,
         )
@@ -1518,7 +1536,7 @@ def _palace_json(
         stdout=stdout,
         failure_message=(
             "Conversation backup could not reach the Palace transcript service. Update the "
-            "Palace if offered, then run `nocturne doctor` and try again."
+            "Palace if offered, then run `osimos doctor` and try again."
         ),
     )
 
@@ -1560,7 +1578,7 @@ def _restore_transcripts_from_palace(
     except OSError as exc:
         raise OnboardingError(
             "Conversation restore could not finish. The Palace keeps your backup. "
-            "Run `nocturne up` again to retry."
+            "Run `osimos up` again to retry."
         ) from exc
     except TranscriptJournalUnavailable as exc:
         raise OnboardingError(str(exc)) from exc
@@ -1599,7 +1617,7 @@ def _print_transcript_backup_status(config: NocturneConfig, *, stdout: TextIO) -
     except OnboardingError:
         print(
             "Palace transcript records: waiting — check Palace reachability and run "
-            "`nocturne doctor` again.",
+            "`osimos doctor` again.",
             file=stdout,
         )
 
@@ -1660,7 +1678,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
         web_assets = "not ready"
         failures.append(
             assets.refusal
-            or "Nocturne's web app is unavailable; reinstall Nocturne, then run `nocturne up`."
+            or "Nocturne's web app is unavailable; reinstall Nocturne, then run `osimos up`."
         )
 
     if _port_available(config.daemon_port):
@@ -1669,7 +1687,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
         port = f"{config.daemon_port} is occupied by another process"
         failures.append(
             f"Port {config.daemon_port} is occupied by another process; "
-            "stop that process, then run `nocturne up` again."
+            "stop that process, then run `osimos up` again."
         )
 
     if config.palace_mode == "local":
@@ -1677,7 +1695,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
             toolchain = "Docker is unavailable"
             failures.append(
                 "docker is required. Install Docker Desktop or Colima first, then run "
-                "`nocturne up` again."
+                "`osimos up` again."
             )
         else:
             toolchain = "Docker is available"
@@ -1727,7 +1745,7 @@ def _print_daemon_preflight(preflight: DaemonPreflight, *, stdout: TextIO) -> No
 
 _MEMORY_WARNING = (
     "Nocturne is using more memory than its threshold. Stop it with Ctrl-C and run "
-    "`nocturne up` again to release it."
+    "`osimos up` again to release it."
 )
 
 
@@ -1899,8 +1917,8 @@ def _wait_for_url(
                 if message:
                     raise OnboardingError(message) from exc
                 raise OnboardingError(
-                    "Nocturne could not start its web app. Run `nocturne doctor`, then try "
-                    "`nocturne up` again."
+                    "Nocturne could not start its web app. Run `osimos doctor`, then try "
+                    "`osimos up` again."
                 ) from exc
         except (urllib.error.URLError, TimeoutError):
             pass

@@ -170,7 +170,7 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     monkeypatch.setattr(cloud, "_json_list", lambda _: [main, row])
     keys = []
     monkeypatch.setattr(cloud, "_access_secret", lambda key: keys.append(key) or "token")
-    with pytest.raises(OnboardingError, match="nocturne palace use staging"):
+    with pytest.raises(OnboardingError, match="osimos palace use staging"):
         palace_nocturne("new", name, cloud=cloud)
     palace_nocturne("use", name, cloud=cloud)
     assert keys == [resource + "-token"]
@@ -178,10 +178,38 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     palace_nocturne("list", None, cloud=cloud, stdout=output)
     assert "* staging" in output.getvalue()
     palace_nocturne("use", "main", cloud=cloud)
-    receipts = []
+    from contextlib import nullcontext
+    from unittest.mock import AsyncMock
+
+    import asyncpg
+
+    commands = []
+    connection = AsyncMock()
+    monkeypatch.setattr(cloud, "command", lambda *args: commands.append(args))
     monkeypatch.setattr(cloud, "memory_count", lambda record: 0)
-    monkeypatch.setattr(cloud, "drop", lambda _, record: receipts.append(record))
+    monkeypatch.setattr(cloud, "_cloud_sql_proxy", lambda: nullcontext(6543))
+    monkeypatch.setattr(cloud, "database_url", lambda name, port: "postgresql://127.0.0.1/test")
+    monkeypatch.setattr(asyncpg, "connect", AsyncMock(return_value=connection))
+    monkeypatch.setattr(
+        cloud,
+        "_json_list",
+        lambda args: (
+            [{"name": resource + "-token"}, {"name": resource + "-database"}]
+            if "secrets" in args
+            else [main, row]
+        ),
+    )
     palace_nocturne("drop", name, cloud=cloud, prompt=lambda _: name)
-    assert receipts[0]["service"] == resource
-    assert receipts[0]["database"] == resource.replace("-", "_")
+    database = resource.replace("-", "_")
+    assert [command[:3] for command in commands] == [
+        ("run", "services", "delete"),
+        ("sql", "databases", "delete"),
+        ("secrets", "delete", resource + "-token"),
+        ("secrets", "delete", resource + "-database"),
+    ]
+    assert commands[0][3] == resource and commands[1][3] == database
+    assert connection.execute.await_args.args[1] == database
     assert not palace_home(tmp_path, name).exists()
+    row["metadata"].pop("labels")
+    with pytest.raises(OnboardingError, match="Check its recorded service"):
+        cloud.services(creating=name)

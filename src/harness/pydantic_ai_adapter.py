@@ -294,7 +294,7 @@ def bundle_tool_capabilities(
             id=f"tool-{name}",
             instructions=[
                 f"Tool {name}: {summary} The owner built it for this workflow; run it as the "
-                f"whole bash command `nocturne tool run {name} [args]` instead of writing your "
+                f"whole bash command `osimos tool run {name} [args]` instead of writing your "
                 "own code for that work."
             ],
             defer_loading=False,

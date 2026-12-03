@@ -374,7 +374,7 @@ def test_restore_refuses_while_owner_services_can_still_write(
         lambda *args: pytest.fail("a live owner app must stop restore before preparation"),
     )
 
-    with pytest.raises(onboarding.OnboardingError, match="Stop `nocturne up`"):
+    with pytest.raises(onboarding.OnboardingError, match="Stop `osimos up`"):
         onboarding.restore_nocturne(
             "01J00000000000000000000000",
             prompt=lambda message: pytest.fail("restore must not ask while writes are possible"),

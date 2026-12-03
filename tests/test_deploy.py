@@ -912,7 +912,7 @@ def test_declining_inline_alignment_changes_nothing() -> None:
     backend = FakeBackend(observed(migrations=ResourceState.UNOBSERVED))
     backend.credentials_managed = False
 
-    with pytest.raises(DeployError, match="run nocturne deploy again"):
+    with pytest.raises(DeployError, match="run osimos deploy again"):
         deploy(
             backend,
             TARGET,

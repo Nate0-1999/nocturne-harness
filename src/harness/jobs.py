@@ -243,7 +243,7 @@ class JobScheduler:
             # ADR-015 / A-084: a declared grant escalates only once the owner confirms it.
             raise ValueError(
                 f"This workflow asks to cross {', '.join(added)} unattended. "
-                "Confirm it once with `nocturne jobs save`."
+                "Confirm it once with `osimos jobs save`."
             )
         if (
             definition.bundle is None

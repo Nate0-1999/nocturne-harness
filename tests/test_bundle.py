@@ -41,9 +41,10 @@ def _bundle(tmp_path: Path, monkeypatch, **recipe) -> Path:
     return root.resolve()
 
 
+@pytest.mark.parametrize("command", ["nocturne", "osimos"])
 @pytest.mark.asyncio
 async def test_the_agent_never_reads_the_vault_and_a_saved_tool_runs_with_its_key(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, command
 ) -> None:
     """ADR-015 / A-084: the vault is behind the credentials wall with no card; a tool the saved
     bundle declares runs outside the fence with the key, and its output returns without the
@@ -60,7 +61,7 @@ async def test_the_agent_never_reads_the_vault_and_a_saved_tool_runs_with_its_ke
         read = await toolset.execute("read", {"path": str(vault)})
         assert not read.success and read.boundary is None
         assert read.content == "The vault holds workflow keys; only a bundle's own tools read it."
-        undeclared = await toolset.execute("bash", {"command": "nocturne tool run show one"})
+        undeclared = await toolset.execute("bash", {"command": f"{command} tool run show one"})
         assert SECRET not in undeclared.content
         if fence_status()[0]:
             shell = await toolset.execute("bash", {"command": f"cat {vault}"})
@@ -68,15 +69,15 @@ async def test_the_agent_never_reads_the_vault_and_a_saved_tool_runs_with_its_ke
                 "not permitted" in shell.content or "Permission denied" in shell.content
             )
         toolset.crossings.tools = sealed
-        ran = await toolset.execute("bash", {"command": "nocturne tool run show one 'two words'"})
+        ran = await toolset.execute("bash", {"command": f"{command} tool run show one 'two words'"})
         assert ran.success and ran.content == "key=[vault:SHOW_KEY] args=one two words\n"
-        piped = await toolset.execute("bash", {"command": "nocturne tool run show | cat"})
+        piped = await toolset.execute("bash", {"command": f"{command} tool run show | cat"})
         assert not piped.success and "one plain command" in piped.content
-        absent = await toolset.execute("bash", {"command": "nocturne tool run other"})
+        absent = await toolset.execute("bash", {"command": f"{command} tool run other"})
         assert not absent.success and absent.content == "This workflow's tools are: show."
         # The agent rewrites the tool mid-run: the sealed copy still runs the owner's code.
         (root / "tools" / "show").write_text("#!/bin/sh\necho $SHOW_KEY | rev\n")
-        again = await toolset.execute("bash", {"command": "nocturne tool run show"})
+        again = await toolset.execute("bash", {"command": f"{command} tool run show"})
         assert again.content == "key=[vault:SHOW_KEY] args=\n"
         with pytest.raises(ValueError, match="changed since it was saved"):
             SealedTools.seal(root, saved, "Show")
