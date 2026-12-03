@@ -4,6 +4,7 @@ import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
 import type { RunningProfile } from './store'
 import { ProfileRunList } from './ProfileRunList'
 import { Button, Chip, EmptyState, ModuleHeader } from './kit'
+import { LocalTime } from './ExactValue'
 import { MemoryCard } from './MemoryCard'
 import './assets/profiler.css'
 
@@ -195,7 +196,7 @@ function Profiler({ threadId, liveId }: { threadId: string | null; liveId?: stri
         {finished.map((entry) => <li key={entry.id}>
           <Button variant="bare" type="button" data-testid="profiler-run" data-tooltip-detail="Open this finished run's agents and times."
             onClick={() => setOpened(entry.id)}>
-            <time>{new Date(entry.start * 1000).toLocaleTimeString()}</time>
+            <LocalTime value={entry.start * 1000} raw={entry.start} />
             <span>{seconds((entry.end ?? entry.start) - entry.start)}</span>
             <strong>{entry.task || 'Run'}</strong>
           </Button>

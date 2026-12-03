@@ -10,7 +10,7 @@ import type { MemoryPanelState } from './store'
 import type { MemoryPanelConflictPayload, MemoryUnit, Ulid } from './protocol'
 import { useContributionMap, useScorerAuditionMap } from './ContributionBars'
 import { MemoryCard, Provenance } from './MemoryCard'
-import { formatHumanScore } from './humanNumbers.ts'
+import { Count, Score } from './ExactValue'
 import { useRackPlugin, useRackSelection, useRackSnapshot } from './rack'
 import { ContextBars } from './ContextBars'
 import { Button, EmptyState, Select, TextArea } from './kit'
@@ -492,7 +492,7 @@ export function MemoryPanel({
                     />
                   </>}
                 >
-                  {auditions[memory.memory_id] !== undefined && <p className="scorer-preview-mark">Audition: {formatHumanScore(auditions[memory.memory_id].preview_score)} · #{auditions[memory.memory_id].preview_rank} {auditions[memory.memory_id].disposition.replace('_', ' ')}</p>}
+                  {auditions[memory.memory_id] !== undefined && <p className="scorer-preview-mark">Audition: <Score value={auditions[memory.memory_id].preview_score} /> · #<Count value={auditions[memory.memory_id].preview_rank} /> {auditions[memory.memory_id].disposition.replace('_', ' ')}</p>}
                   {editing && editor !== null && (
                     <form
                       className="principal-memory__editor"

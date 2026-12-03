@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { serverMessage } from './requestFailure'
 
 import { ContributionBars } from './ContributionBars'
-import { formatHumanPercent, formatHumanScore } from './humanNumbers.ts'
+import { formatHumanScore } from './humanNumbers'
+import { Count, ExactValue, LocalTime, Percent, Score } from './ExactValue'
 import { projectName } from './projectPath'
 import { CreationScoreboard, ScoreTerrain, FitProgress, LearningSummary, LearningTimeline, type CreationSummary, type CompactionBacktestResult, type TerrainPoint, type FitPoint } from './LearningTelemetry'
 import {
@@ -152,6 +153,10 @@ function previousAccuracy(config: Config, point: ScorerAccuracyPoint | undefined
   const denominator = Number(point?.weighted_dispositions)
   return previous && denominator > 0
     ? 100 * (1 - (Number(previous.weighted_disagreements) - Number(previous.weighted_share_disagreements ?? 0)) / denominator) : null
+}
+
+function Agreement({ point }: { point?: ScorerAccuracyPoint }) {
+  return point?.status === 'measured' && point.accuracy_percent !== null ? <><Percent value={point.accuracy_percent} /> held-out agreement</> : generationAccuracyCopy(point)
 }
 
 export function InjectionConsole() {
@@ -466,12 +471,12 @@ export function InjectionConsole() {
             )}
             {latestRetrain?.incumbent && latestRetrain.challenger && <>
               <table aria-label="Latest retrain comparison">
-                <caption>{latestRetrain.holdout_dispositions} held-out decisions · {latestRetrain.result === 'not_better' ? 'Current values kept' : 'Candidate proposed'}</caption>
+                <caption><Count value={latestRetrain.holdout_dispositions} /> held-out decisions · {latestRetrain.result === 'not_better' ? 'Current values kept' : 'Candidate proposed'}</caption>
                 <thead><tr><th>Back-test</th><th>Previous</th><th>Proposed</th></tr></thead>
                 <tbody>
-                  <tr><th>Weighted errors</th><td>{latestRetrain.incumbent.weighted_disagreements}</td><td>{latestRetrain.challenger.weighted_disagreements}</td></tr>
-                  <tr><th>Memory-share errors</th><td>{latestRetrain.incumbent.weighted_share_disagreements}</td><td>{latestRetrain.challenger.weighted_share_disagreements}</td></tr>
-                  <tr><th>Injected tokens</th><td>{latestRetrain.incumbent.injected_tokens}</td><td>{latestRetrain.challenger.injected_tokens}</td></tr>
+                  <tr><th>Weighted errors</th><td><Score value={latestRetrain.incumbent.weighted_disagreements} /></td><td><Score value={latestRetrain.challenger.weighted_disagreements} /></td></tr>
+                  <tr><th>Memory-share errors</th><td><Score value={latestRetrain.incumbent.weighted_share_disagreements} /></td><td><Score value={latestRetrain.challenger.weighted_share_disagreements} /></td></tr>
+                  <tr><th>Injected tokens</th><td><Count value={latestRetrain.incumbent.injected_tokens} /></td><td><Count value={latestRetrain.challenger.injected_tokens} /></td></tr>
                 </tbody>
               </table>
               <p className="console-note" title="Both sets use the same held-out decisions. Weighted errors include memory-share errors.">Compare errors; fewer is better.</p>
@@ -485,9 +490,9 @@ export function InjectionConsole() {
       )}
       <div className="console-grid">
         <section>
-          <p className="console-active">Current recipe <strong>{data?.active_version}</strong></p>
+          <p className="console-active">{data ? <ExactValue raw={data.active_version}>Current recipe</ExactValue> : 'Current recipe'}</p>
           {activeConfig && activeAccuracy?.status === 'measured' && <p>
-            Current {generationAccuracyCopy(activeAccuracy)} · Previous {previousAccuracy(activeConfig, activeAccuracy) === null ? 'not recorded' : formatHumanPercent(previousAccuracy(activeConfig, activeAccuracy)!)} · same held-out decisions
+            Current <Agreement point={activeAccuracy} /> · Previous {previousAccuracy(activeConfig, activeAccuracy) === null ? 'not recorded' : <Percent value={previousAccuracy(activeConfig, activeAccuracy)!} />} · same held-out decisions
           </p>}
           <details><summary>Trainable parameter registry</summary>
             <table><thead><tr><th>Parameter</th><th>Loop</th><th>Authentic floor</th><th>Status</th></tr></thead><tbody>
@@ -498,17 +503,17 @@ export function InjectionConsole() {
             {(data?.configurations ?? []).filter((config) => config.status !== 'inactive').map((config) => <article key={config.version}>
               <h3>{config.version} · {config.status}</h3>
               {Object.values(config.axes ?? {}).length === 0 && <p>A curator pass can add scoring axes here.</p>}
-              {Object.entries(config.axes ?? {}).map(([name, axis]) => <div key={name}><strong>{axis.label}</strong><p>{axis.inputs.join(' × ')} · weight {axis.weight.toFixed(4)} · {axis.action.replaceAll('_', ' ')}</p><p>{axis.rationale}</p><details><summary>Provenance</summary><pre>{JSON.stringify(axis.provenance, null, 2)}</pre></details></div>)}
+              {Object.entries(config.axes ?? {}).map(([name, axis]) => <div key={name}><strong>{axis.label}</strong><p>{axis.inputs.join(' × ')} · weight <Score value={axis.weight} /> · {axis.action.replaceAll('_', ' ')}</p><p>{axis.rationale}</p><details><summary>Provenance</summary><pre>{JSON.stringify(axis.provenance, null, 2)}</pre></details></div>)}
               <p>Projects start at global weights. Offsets fit after global weights, from zero, with at least {data?.learning.minimum_dispositions ?? 25} training signals per project.</p>
               <table aria-label={`Effective project weights for ${config.version}`}>
                 <thead><tr><th>Project</th>{Object.values(WEIGHT_LABELS).map((label) => <th key={label}>{label}</th>)}</tr></thead>
-                <tbody><tr><th>Global</th>{Object.keys(WEIGHT_LABELS).map((key) => <td key={key} title={String(config.values.weights[key])}>{formatHumanScore(config.values.weights[key])}</td>)}</tr>
-                  {Object.entries(config.project_weights ?? {}).map(([project, weights]) => <tr key={project}><th title={project}>{projectName({ project_key: project, project_label: null })}</th>{Object.keys(WEIGHT_LABELS).map((key) => <td key={key} title={String(weights[key])}>{formatHumanScore(weights[key])}</td>)}</tr>)}
+                <tbody><tr><th>Global</th>{Object.keys(WEIGHT_LABELS).map((key) => <td key={key} ><Score value={config.values.weights[key]} /></td>)}</tr>
+                  {Object.entries(config.project_weights ?? {}).map(([project, weights]) => <tr key={project}><th title={project}>{projectName({ project_key: project, project_label: null })}</th>{Object.keys(WEIGHT_LABELS).map((key) => <td key={key} ><Score value={weights[key]} /></td>)}</tr>)}
                 </tbody>
               </table>
               {Object.keys(config.project_offsets ?? {}).length === 0 ? <p>Review memories across projects to learn project offsets.</p> :
                 <table aria-label={`Project offsets for ${config.version}`}><thead><tr><th>Project</th>{Object.values(WEIGHT_LABELS).map((label) => <th key={label}>{label}</th>)}</tr></thead>
-                  <tbody>{Object.entries(config.project_offsets ?? {}).map(([project, offsets]) => <tr key={project}><th title={project}>{projectName({ project_key: project, project_label: null })}</th>{Object.keys(WEIGHT_LABELS).map((key) => <td key={key}>{(offsets[key] ?? 0).toPrecision(4)}</td>)}</tr>)}</tbody>
+                  <tbody>{Object.entries(config.project_offsets ?? {}).map(([project, offsets]) => <tr key={project}><th title={project}>{projectName({ project_key: project, project_label: null })}</th>{Object.keys(WEIGHT_LABELS).map((key) => <td key={key}><Score value={offsets[key] ?? 0} /></td>)}</tr>)}</tbody>
                 </table>}
             </article>)}
           </details>
@@ -528,11 +533,11 @@ export function InjectionConsole() {
               <article className="proposal-card" key={proposal.version}>
                 <header>
                   <div><small>BACKGROUND PROPOSAL</small><h2>{proposal.version}</h2></div>
-                  <strong>Proposed {generationAccuracyCopy(point)}</strong>
+                  <strong>Proposed <Agreement point={point} /></strong>
                 </header>
-                <p>Previous {previous === null ? 'not recorded' : formatHumanPercent(previous)} · same held-out decisions</p>
+                <p>Previous {previous === null ? 'not recorded' : <Percent value={previous} />} · same held-out decisions</p>
                 {proposal.replay && <p>
-                  Weighted errors: proposed {proposal.replay.challenger.weighted_disagreements} · previous {proposal.replay.incumbent.weighted_disagreements}.
+                  Weighted errors: proposed <Score value={proposal.replay.challenger.weighted_disagreements} /> · previous <Score value={proposal.replay.incumbent.weighted_disagreements} />.
                   {' '}Injected tokens: proposed {proposal.replay.challenger.injected_tokens} · previous {proposal.replay.incumbent.injected_tokens}.
                 </p>}
                 <p>
@@ -542,7 +547,7 @@ export function InjectionConsole() {
                 </p>
                 {point?.holdout_dispositions !== null && point?.holdout_dispositions !== undefined &&
                   point.holdout_dispositions < (data?.learning.minimum_dispositions ?? 25) &&
-                  <p role="note">Limited evidence: only {point.holdout_dispositions} held-out decisions. Review the audition before activating.</p>}
+                  <p role="note">Limited evidence: only <Count value={point.holdout_dispositions} /> held-out decisions. Review the audition before activating.</p>}
                 {zeroed.length > 0 && <p role="note">This proposal removes the influence of {zeroed.map((key) => WEIGHT_LABELS[key]).join(', ')}.</p>}
                 <div className="proposal-actions">
                   <Button variant="bare"
@@ -602,7 +607,7 @@ export function InjectionConsole() {
                 </label>
               ))}
               <p className={valid ? 'weight-ok' : 'weight-bad'}>
-                Influence total {weightSum.toFixed(2)} / 1.00
+                Influence total <ExactValue raw={Object.entries(draft.weights).map(([name, weight]) => `${name}: ${weight}`).join('\n')}>{formatHumanScore(weightSum)}</ExactValue> / 1
               </p>
               {invalidShare && <p role="alert">Memory share must be between 0.01 and 0.50 (1–50% of the context window).</p>}
               <label>
@@ -663,11 +668,11 @@ export function InjectionConsole() {
               </div>
               {receipt && (
                 <div className="simulation-receipt" aria-label="Deep simulation receipt">
-                  <strong>{receipt.accuracy_percent === null ? 'Not scored' : `${formatHumanPercent(receipt.accuracy_percent)} accuracy`}</strong>
+                  <strong>{receipt.accuracy_percent === null ? 'Not scored' : <><Percent value={receipt.accuracy_percent} /> accuracy</>}</strong>
                   <span>
                     {receipt.delta_percent === null
                       ? 'No held-out comparison'
-                      : `${Number(receipt.delta_percent) >= 0 ? '+' : ''}${formatHumanScore(receipt.delta_percent)} points vs current`}
+                      : <>{Number(receipt.delta_percent) >= 0 && '+'}<Score value={receipt.delta_percent} /> points vs current</>}
                   </span>
                   <small>
                     {receipt.holdout_dispositions} held-out dispositions · {receipt.simulation_digest.slice(0, 12)}
@@ -696,9 +701,9 @@ export function InjectionConsole() {
                   <strong>{candidate.label}</strong>
                   <span>
                     {comparison
-                      ? `Current ${formatHumanScore(comparison.incumbent_score)} · Proposed ${formatHumanScore(comparison.preview_score)} · #${comparison.preview_rank} ${comparison.disposition.replaceAll('_', ' ')}`
+                      ? <>Current <Score value={comparison.incumbent_score} /> · Proposed <Score value={comparison.preview_score} /> · #<Count value={comparison.preview_rank} /> {comparison.disposition.replaceAll('_', ' ')}</>
                       : point
-                        ? `${formatHumanScore(point.score)} · #${point.rank} ${point.shown_as}`
+                        ? <><Score value={point.score} /> · #<Count value={point.rank} /> {point.shown_as.replaceAll('_', ' ')}</>
                         : 'Not measured yet'}
                   </span>
                 </header>
@@ -714,7 +719,7 @@ export function InjectionConsole() {
         <table aria-label="Injection back-test history"><thead><tr><th>Time</th><th>Memory</th><th>Decision</th><th>Score</th></tr></thead>
           <tbody>{(data?.candidates ?? []).flatMap((candidate) => candidate.points.filter((point) => point.outcome !== null).map((point) => ({ ...point, label: candidate.label })))
             .sort((left, right) => left.ts.localeCompare(right.ts) || left.event_uid.localeCompare(right.event_uid)).map((point) =>
-              <tr key={point.event_uid}><td>{point.ts}</td><th>{point.label}</th><td>{point.outcome?.replaceAll('_', ' ').replace(':', ' · ')}</td><td>{formatHumanScore(point.score)}</td></tr>)}</tbody>
+              <tr key={point.event_uid}><td><LocalTime value={point.ts} /></td><th>{point.label}</th><td>{point.outcome?.replaceAll('_', ' ').replace(':', ' · ')}</td><td><Score value={point.score} /></td></tr>)}</tbody>
         </table>
       </section>
       {data && <CreationScoreboard data={data.creation?.sources ? data.creation : undefined}
@@ -749,7 +754,7 @@ function AccuracyCurve({ slice }: { slice: Slice }) {
       <svg role="img" aria-label={`Accuracy by ${slice.parameter_id}`} viewBox="0 0 100 100">
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" />
       </svg>
-      <figcaption>{slice.parameter_id} · {minY.toFixed(1)}–{maxY.toFixed(1)}%</figcaption>
+      <figcaption>{slice.parameter_id} · <Percent value={minY} />–<Percent value={maxY} /></figcaption>
     </figure>
   )
 }

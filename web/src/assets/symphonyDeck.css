@@ -25,6 +25,7 @@
 .deck-attempts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .6rem; margin: 1rem 0; }
 .symphony-deck .deck-attempt { --kit-edge: var(--line); padding: .75rem; }
 .deck-attempt[data-state="cancelled"] { opacity: .72; border-style: dashed; }
+.deck-attempt > div { flex-wrap: wrap; gap: .25rem .6rem; }
 .deck-attempt small { display: block; margin: .45rem 0; color: var(--dim); }
 .deck-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: .75rem; }
 .symphony-deck .deck-controls fieldset { --kit-edge: var(--line); --kit-fill: transparent; display: grid; gap: .6rem; min-width: 0; }

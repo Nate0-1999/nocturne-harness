@@ -129,6 +129,11 @@ async function checkResultReview(browser, message) {
   try {
     await phone.goto(baseUrl)
     await waitForRack(phone)
+    // At native phone zoom, a touch inside the iframe lands on the same CSS pixel as its label.
+    await phone.getByRole('button', { name: 'Zoom out', exact: true }).tap()
+    const recall = phone.getByRole('navigation', { name: 'Off-screen modules' })
+      .getByRole('button', { name: 'Conversation', exact: true })
+    await recall.tap()
     await phone.getByRole('button', { name: 'Deck', exact: true }).first().tap()
     const result = frame(phone, 'conversation').getByRole('region', { name: 'Project result' })
     const review = result.getByRole('button', { name: 'Review result for project' })
@@ -210,7 +215,11 @@ async function openModule(targetPage, moduleId) {
   } else if (moduleId === 'injection_console') {
     await targetPage.getByRole('tab', { name: 'Injection' }).click()
   } else if (moduleId === 'model_device') {
-    const modelControl = frame(targetPage, 'conversation').locator('button[aria-label^="Active model:"]')
+    const conversation = frame(targetPage, 'conversation')
+    if (targetPage.viewportSize().width <= 480) {
+      await conversation.locator('.chat-setup > summary').evaluate((summary) => summary.click())
+    }
+    const modelControl = conversation.locator('button[aria-label^="Active model:"]')
     await modelControl.waitFor()
     await modelControl.evaluate((element) => element.click())
     // SD-101: the box opens the pinned-model list; its last row opens the device.
@@ -225,6 +234,13 @@ async function openModule(targetPage, moduleId) {
     await frame(targetPage, 'threads').locator('.thread-item--selected')
       .getByRole('button', { name: 'Yes', exact: true })
       .evaluate((element) => element.click())
+  }
+  if (targetPage.viewportSize().width <= 480) {
+    const name = { palace_queue: 'Memory Ingest', memory_graph: 'Memory Graph', injection_console: 'Injection Console' }[moduleId]
+    if (name) {
+      const recall = targetPage.getByRole('navigation', { name: 'Off-screen modules' }).getByRole('button', { name, exact: true })
+      if (await recall.count()) await recall.click()
+    }
   }
   await targetPage.getByTestId(`rack-plugin-frame-${moduleId}`).waitFor()
 }
@@ -271,9 +287,16 @@ async function collectNodes(targetPage) {
     const box = await frameElement.boundingBox()
     const inert = await frameElement.evaluate((element) => Boolean(element.closest('[inert]')))
     if (box === null || inert) continue
+    const behindOverlay = await frameElement.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      return !element.closest('.rack-overlay-module') && [box.left + 1, box.right - 1].every(x =>
+        [box.top + 1, box.bottom - 1].every(y => document.elementFromPoint(x, y)?.closest('.rack-overlay-module')))
+    })
+    if (behindOverlay) continue
     const frameSize = await frameElement.evaluate((element) => ({
       width: element.clientWidth,
       height: element.clientHeight,
+      stage: innerWidth <= 480 ? element.closest('.stage-viewport:not(.stage-viewport--sheet)')?.getBoundingClientRect().toJSON() : null,
     }))
     // F084: an attached iframe can still be between documents during module navigation.
     const source = await frameElement.getAttribute('src')
@@ -292,13 +315,14 @@ async function collectNodes(targetPage) {
       box.y,
       frameSize.width > 0 ? box.width / frameSize.width : 1,
       frameSize.height > 0 ? box.height / frameSize.height : 1,
+      frameSize.stage,
     ))
   }
   nodes.push(...await collectCanvasTextNodes(targetPage))
   return nodes
 }
 
-async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1) {
+async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1, scaleY = 1, stage = null) {
   return target.locator('body').evaluate((body, options) => {
     const interactiveSelector = [
       'a[href]',
@@ -312,7 +336,8 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
     const visible = (element) => {
       const style = getComputedStyle(element)
       const rect = element.getBoundingClientRect()
-      return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) !== 0 &&
+      // Closed details can retain layout rectangles while Chromium skips painting their contents.
+      return element.checkVisibility() && style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) !== 0 &&
         rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 &&
         rect.left < innerWidth && rect.top < innerHeight &&
         element.closest('.visually-hidden') === null &&
@@ -331,6 +356,13 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
       let top = Math.max(raw.top, 0)
       let right = Math.min(raw.right, innerWidth)
       let bottom = Math.min(raw.bottom, innerHeight)
+      // The host clips module iframes at the Stage edge, above the phone recall and Spend rows.
+      if (options.stage) {
+        left = Math.max(left, (options.stage.left - options.offsetX) / options.scaleX)
+        top = Math.max(top, (options.stage.top - options.offsetY) / options.scaleY)
+        right = Math.min(right, (options.stage.right - options.offsetX) / options.scaleX)
+        bottom = Math.min(bottom, (options.stage.bottom - options.offsetY) / options.scaleY)
+      }
       for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
         const style = getComputedStyle(ancestor)
         const ancestorRect = ancestor.getBoundingClientRect()
@@ -348,6 +380,14 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
     return candidates.filter(visible).flatMap((element, index) => {
       const rect = clippedRect(element)
       if (rect === null) return []
+      // The phone Stage has a Spend strip. Count its shell controls only where a tap can
+      // reach them, including while a full-width overlay is open above the Stage.
+      if (options.scope === 'shell' && innerWidth <= 480 && element.closest('.rack-stage-strip')) {
+        const covered = [rect.left + 1, rect.right - 1].every(x =>
+          [rect.top + 1, rect.bottom - 1].every(y =>
+            document.elementFromPoint(x, y)?.closest('.rack-overlay-module')))
+        if (covered) return []
+      }
       const label = (
         element.getAttribute('aria-label') ??
         element.getAttribute('data-testid') ??
@@ -373,7 +413,7 @@ async function collectDocumentNodes(target, scope, offsetX, offsetY, scaleX = 1,
           : undefined,
       }]
     })
-  }, { scope, offsetX, offsetY, scaleX, scaleY })
+  }, { scope, offsetX, offsetY, scaleX, scaleY, stage })
 }
 
 async function collectCanvasTextNodes(targetPage) {

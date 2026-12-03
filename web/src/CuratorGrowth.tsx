@@ -1,4 +1,5 @@
 import type { CuratorActivityView } from './curation'
+import { Count, LocalTime } from './ExactValue'
 
 export function CuratorGrowth({ points }: { points: CuratorActivityView['growth'] }) {
   if (!points.length) return <p>A curator pass records memory growth here.</p>
@@ -19,7 +20,7 @@ export function CuratorGrowth({ points }: { points: CuratorActivityView['growth'
       <p>Solid: active memories. Dashed: cumulative removals. Snapshots at curator passes and now.</p>
       <table><thead><tr><th>Time</th><th>Active</th><th>Curator removals</th></tr></thead>
         <tbody>{points.map((point, index) => <tr key={index}>
-          <td>{new Date(point.at).toLocaleString()}</td><td>{point.active_units}</td><td>{point.curator_removals}</td>
+          <td><LocalTime value={point.at} /></td><td><Count value={point.active_units} /></td><td><Count value={point.curator_removals} /></td>
         </tr>)}</tbody>
       </table>
     </details>

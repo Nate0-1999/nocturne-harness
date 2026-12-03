@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 
 import type { JsonValue } from './protocol'
 import { useRackPlugin, useRackSnapshot } from './rack'
-import { formatHumanCount, formatHumanPercent } from './humanNumbers'
+import { formatHumanPercent } from './humanNumbers'
+import { Count } from './ExactValue'
 import './assets/honest-display.css'
 import { Button } from './kit'
 
@@ -89,7 +90,7 @@ export function ContextBars({ workerSnapshot }: { workerSnapshot?: JsonValue } =
       <header className="context-bars__header">
         <div>
           <strong title={visibleObservation === null ? 'Waiting for a model response' : undefined}>
-            {visibleObservation === null ? '—' : `${formatHumanCount(visibleObservation.used_tokens)} / ${formatHumanCount(visibleObservation.context_tokens)}`}
+            {visibleObservation === null ? '—' : <><Count value={visibleObservation.used_tokens} /> / <Count value={visibleObservation.context_tokens} /></>}
           </strong>
         </div>
       </header>
@@ -108,15 +109,15 @@ export function ContextBars({ workerSnapshot }: { workerSnapshot?: JsonValue } =
           <table className="context-bars__legend">
             <caption>Token breakdown</caption>
             <tbody>{CATEGORIES.map((category) => (
-              <tr key={category}><td><i className={`context-bars__key context-bars__key--${category}`} />{CATEGORY_LABELS[category]}</td><td>{formatHumanCount(visibleObservation.categories[category])}</td></tr>
+              <tr key={category}><td><i className={`context-bars__key context-bars__key--${category}`} />{CATEGORY_LABELS[category]}</td><td><Count value={visibleObservation.categories[category]} /></td></tr>
             ))}</tbody>
           </table>
           {visibleObservation.memory_allocation !== null && (
             <p className="context-bars__memory-room">
-              Memory block {formatHumanCount(visibleObservation.memory_allocation.actual_block_tokens)} / {formatHumanCount(visibleObservation.memory_allocation.share_tokens)} share ({formatHumanPercent(visibleObservation.memory_allocation.memory_context_share * 100)})
+              Memory block <Count value={visibleObservation.memory_allocation.actual_block_tokens} /> / <Count value={visibleObservation.memory_allocation.share_tokens} /> share ({formatHumanPercent(visibleObservation.memory_allocation.memory_context_share * 100)})
               {visibleObservation.memory_allocation.pinned_overflow_tokens > 0
-                ? ` · Pinned overflow +${formatHumanCount(visibleObservation.memory_allocation.pinned_overflow_tokens)}`
-                : ` · ${formatHumanCount(visibleObservation.memory_allocation.unused_share_tokens)} unused returns to chat`}
+                ? <> · Pinned overflow +<Count value={visibleObservation.memory_allocation.pinned_overflow_tokens} /></>
+                : <> · <Count value={visibleObservation.memory_allocation.unused_share_tokens} /> unused returns to chat</>}
             </p>
           )}
           <p className="context-bars__note">Provider total {formatHumanPercent(usedPercent)} · lanes estimated{workerSnapshot === undefined ? ` · Compaction at ${formatHumanPercent(visibleObservation.threshold_tokens / visibleObservation.context_tokens * 100)} of the main conversation` : ' · Latest completed worker request'}</p>

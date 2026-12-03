@@ -75,12 +75,17 @@ try {
   if (state.doneFilters.some((value) => !value.includes('saturate'))) {
     throw new Error(`completed cells did not desaturate: ${JSON.stringify(state.doneFilters)}`)
   }
+  const milestone = frame.locator('.recipe-grid__milestone .exact-value')
+  await milestone.focus()
+  const packet = await milestone.getByRole('tooltip').innerText()
+  await milestone.blur()
   const currentFrontier = state.currentText.join(' ')
   if (
     state.currentText.length !== 4
     || !currentFrontier.includes('SYM13')
     || !currentFrontier.includes('Serve the recipe grid')
-    || !currentFrontier.includes('SYMPHONY')
+    || !currentFrontier.includes('Current milestone')
+    || packet !== 'SYMPHONY'
   ) {
     throw new Error(`the one live frontier was not carried across the grid: ${JSON.stringify(state.currentText)}`)
   }

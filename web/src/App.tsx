@@ -16,6 +16,7 @@ import {
 } from 'react'
 
 import { AssistantMarkdown } from './AssistantMarkdown'
+import { Count, ExactValue } from './ExactValue'
 import { ReplyReader } from './ReplyReader'
 import { failureMessage, RequestFailure, serverMessage } from './requestFailure'
 import { OutLoud } from './OutLoud'
@@ -80,6 +81,7 @@ import {
   type RackMemoryPanelState,
   type RackModuleId,
   type RackModuleManifest,
+  PhoneStageContext,
 } from './rack'
 import {
   RackPluginIframe,
@@ -104,9 +106,12 @@ import {
   createStageLayer,
   fitStageCamera,
   focusStageModule,
+  phoneStageFrame,
+  stageModulesOverlap,
   loadSavedStageSet,
   loadStageLayout,
   moduleIsOffscreen,
+  moduleFitsViewport,
   moveStageModule,
   persistStageLayout,
   recoverStageModule,
@@ -196,10 +201,6 @@ interface TranscriptBackupState {
   record_count: number | null
   latest_received_at: string | null
   error: string | null
-}
-
-function shortId(value: string): string {
-  return value.slice(0, 8).toUpperCase()
 }
 
 function secureRandom(): number {
@@ -454,6 +455,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const [transcriptBackup, setTranscriptBackup] = useState<TranscriptBackupState | null>(null)
   const [transcriptBackupBusy, setTranscriptBackupBusy] = useState(false)
   const [pointerActive, setPointerActive] = useState(false)
+  const [recalledPhoneFrame, setRecalledPhoneFrame] = useState<string | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [sheetMode, setSheetMode] = useState(initialSheetMode)
   const [spendStripOpen, setSpendStripOpen] = useState(initialSpendStripOpen)
@@ -492,12 +494,17 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const dismissibleOverlay = drawerModule !== null && drawerModule in DISMISSIBLE_OVERLAY_CLASSES
     ? drawerModule as DismissibleOverlayModuleId
     : null
-  const offscreenModules = layer.modules.filter((module) => moduleIsOffscreen(
-    module,
-    layer.camera,
-    viewportSize.width,
-    viewportSize.height,
-  ))
+  const phoneStage = !sheetMode && viewportSize.width > 0 && viewportSize.width <= 480
+  const frames = phoneStage ? layer.modules.map(module => phoneStageFrame(
+    module, viewportSize.width, viewportSize.height, layer.camera.zoom,
+  )) : layer.modules
+  const front = phoneStage ? frames.find(frame => frame.instance_id === recalledPhoneFrame) : undefined
+  const behindFront = (frame: StageModuleLayout) =>
+    front !== undefined && front !== frame && stageModulesOverlap(front, frame)
+  const offscreenModules = frames.filter(module => phoneStage
+    ? !moduleFitsViewport(module, layer.camera, viewportSize.width, viewportSize.height, 0) ||
+      behindFront(module)
+    : moduleIsOffscreen(module, layer.camera, viewportSize.width, viewportSize.height))
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
     width: STAGE_COLUMNS * STAGE_UNIT_WIDTH,
@@ -768,6 +775,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       : 'Edited set'
 
   function changeCamera(camera: StageCamera) {
+    setRecalledPhoneFrame(null)
     setLayout((current) => updateStageCamera(current, camera))
   }
 
@@ -819,6 +827,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   }
 
   function focusModule(module: StageModuleLayout) {
+    if (phoneStage) setRecalledPhoneFrame(module.instance_id)
     setLayout((current) => recoverStageModule(
       current,
       module.instance_id,
@@ -871,7 +880,18 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
   const toolbarInert = openGate !== null || dismissibleOverlay !== null
   const runningProfiles = <ProfileRunList runs={snapshot.profileRuns} current={snapshot.selectedThreadId}
     onOpen={(id) => rackSelectionSurface.select({ kind: 'profile_run', id })} />
+  const recallBar = !sheetMode && offscreenModules.length > 0 && (
+    <nav className="stage-recall" aria-label="Off-screen modules" inert={toolbarInert || undefined}>
+      <span>Off-screen</span>
+      {offscreenModules.map((module) => (
+        <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
+          {RACK_MANIFESTS[module.module_id].name}
+        </Button>
+      ))}
+    </nav>
+  )
   return (
+    <PhoneStageContext.Provider value={phoneStage}>
     <div
       className="rack-shell rack-shell--stage"
       data-theme={theme}
@@ -1062,8 +1082,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         >
           Library
         </Button>
-        <div className="stage-running-profiles">{!toolbarInert && runningProfiles}</div>
+        {!phoneStage && <div className="stage-running-profiles">{!toolbarInert && runningProfiles}</div>}
       </div>
+      {phoneStage && !toolbarInert && runningProfiles}
 
       <div
         ref={viewportRef}
@@ -1080,7 +1101,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
           data-stage-rows={STAGE_ROWS}
           style={stageCanvasStyle}
         >
-          {layer.modules.map((module) => {
+          {layer.modules.map((module, index) => {
             const isDrawerOpen = drawerModule === module.module_id
             const isInert = openGate !== null || dismissibleOverlay !== null
             const scope = layout.scopes[module.instance_id]
@@ -1091,6 +1112,9 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             <RackModuleFrame
               key={module.instance_id}
               instanceId={module.instance_id}
+              frame={frames[index]!}
+              phoneFront={front?.instance_id === module.instance_id}
+              phoneObscured={behindFront(frames[index]!)}
               manifest={RACK_MANIFESTS[module.module_id]}
               sheetMode={sheetMode}
               x={module.x}
@@ -1140,17 +1164,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
             )
           })}
         </div>
-        {!sheetMode && offscreenModules.length > 0 && (
-          <nav className="stage-recall" aria-label="Off-screen modules">
-            <span>Off-screen</span>
-            {offscreenModules.map((module) => (
-              <Button action={OFFSCREEN_EMBLEMS[module.module_id]} iconOnly={module.module_id in OFFSCREEN_EMBLEMS} variant="bare" key={module.instance_id} type="button" data-tooltip-detail="Bring this module into the window." onClick={() => focusModule(module)}>
-                {RACK_MANIFESTS[module.module_id].name}
-              </Button>
-            ))}
-          </nav>
-        )}
       </div>
+      {recallBar}
 
       <div className="rack-stage-strip" data-rack-module="spend_strip" data-open={spendStripOpen || undefined}>
         <Button action={spendStripOpen ? 'collapse' : 'expand'} iconOnly variant="bare"
@@ -1291,6 +1306,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         <RegressionFixtureMarker />
       )}
     </div>
+    </PhoneStageContext.Provider>
   )
 }
 
@@ -1337,6 +1353,9 @@ function DismissibleRackOverlay({
 }
 
 interface RackModuleFrameProps {
+  phoneFront: boolean
+  phoneObscured: boolean
+  frame: StageModuleLayout
   sheetMode?: boolean
   instanceId: string
   manifest: RackModuleManifest
@@ -1371,6 +1390,9 @@ interface RackModuleFrameProps {
 }
 
 function RackModuleFrame({
+  frame,
+  phoneFront,
+  phoneObscured,
   sheetMode = false,
   instanceId,
   manifest,
@@ -1545,10 +1567,10 @@ function RackModuleFrame({
   }
 
   const style: CSSProperties = {
-    left: x * STAGE_UNIT_WIDTH,
-    top: y * STAGE_UNIT_HEIGHT,
-    width: width * STAGE_UNIT_WIDTH,
-    height: height * STAGE_UNIT_HEIGHT,
+    left: frame.x * STAGE_UNIT_WIDTH,
+    top: frame.y * STAGE_UNIT_HEIGHT,
+    width: frame.width * STAGE_UNIT_WIDTH,
+    height: frame.height * STAGE_UNIT_HEIGHT,
   }
   const className = [
     'rack-module',
@@ -1565,6 +1587,8 @@ function RackModuleFrame({
       data-rack-module={manifest.id}
       data-rack-instance={instanceId}
       data-testid={`rack-module-${instanceId}`}
+      data-phone-front={phoneFront || undefined}
+      data-phone-obscured={phoneObscured || undefined}
       data-grid-x={x}
       data-grid-y={y}
       data-grid-width={width}
@@ -1838,6 +1862,7 @@ function RegressionFixtureMarker({ remote = false }: { remote?: boolean }) {
 }
 
 function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] }) {
+  const { phoneStage } = useRackSnapshot()
   const selection = useRackSelection()
   const drawerOpen = rackModuleSelectionIsOpen(selection, moduleId)
   const conversationMode = new URLSearchParams(globalThis.location.search).get('conversation_mode') === 'stack'
@@ -1847,6 +1872,7 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
     <div
       className={`rack-remote rack-remote--${moduleId}`}
       data-rack-remote={moduleId}
+      data-phone-stage={phoneStage || undefined}
       data-drawer-open={drawerOpen || undefined}
     >
       {moduleId === 'header' ? (
@@ -1856,7 +1882,9 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'threads' ? (
         <ThreadsModule />
       ) : moduleId === 'conversation' ? (
-        conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
+        conversationMode === 'stack' ? (
+          <>{phoneStage && <ChatModule setupOnly />}<SymphonyDeck /></>
+        ) : <ChatModuleSlot />
       ) : moduleId === 'memory' ? (
         <MemoryModule />
       ) : moduleId === 'vitals' ? (
@@ -2423,7 +2451,7 @@ function ThreadWorkspaceContext({
   )
 }
 
-function ChatModule() {
+function ChatModule({ setupOnly = false }: { setupOnly?: boolean }) {
   const snapshot = useRackSnapshot()
   const rackSelection = useRackSelection()
   const { events, selection } = useRackPlugin()
@@ -2725,8 +2753,7 @@ function ChatModule() {
     transcript.scrollTo({ top: transcript.scrollHeight })
   }
 
-  return (
-    <main className="chat-panel" aria-labelledby="thread-title">
+  const setup = (
       <header className="chat-header">
         <div className="chat-header__orchestration">
           <label>Orchestration
@@ -2766,11 +2793,11 @@ function ChatModule() {
               data-testid="usage"
               data-tooltip-detail={requestLimit === null ? undefined : `Each turn stops after ${requestLimit} model requests; send "continue" to keep going.`}
             >
-              {selectedThread.usage.requests}{requestLimit === null ? '' : ` / ${requestLimit}`} req · {selectedThread.usage.input_tokens} in ·{' '}
-              {selectedThread.usage.output_tokens} out
+              {selectedThread.usage.requests}{requestLimit === null ? '' : ` / ${requestLimit}`} req · <Count value={selectedThread.usage.input_tokens} /> in ·{' '}
+              <Count value={selectedThread.usage.output_tokens} /> out
             </span>
           )}
-          {selectedThreadId !== null && <span>{shortId(selectedThreadId)}</span>}
+          {selectedThreadId !== null && <ExactValue raw={selectedThreadId}>Conversation ID</ExactValue>}
         </div>
         <div className="chat-header__context">
           {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (
@@ -2807,6 +2834,18 @@ function ChatModule() {
           <ToolInventory key={selectedThreadId} threadId={selectedThreadId} />
         </div>
       </header>
+  )
+
+  const controls = snapshot.phoneStage ? (
+    <details className="chat-setup">
+      <summary>Conversation setup · {orchestration}</summary>
+      {setup}
+    </details>
+  ) : setup
+  if (setupOnly) return controls
+  return (
+    <main className="chat-panel" aria-labelledby="thread-title">
+      {controls}
 
       {(snapshot.globalError !== null || selectedThread?.lastError !== null) && (
         <div className="error-line" role="status" data-testid="error-line">
@@ -3632,7 +3671,7 @@ function PalaceQueueModule() {
                     <h3>{batchCards[0]?.source_name ?? batchCards[0]?.judged_context?.summary ?? 'Untitled document'}</h3>
                     {batchCards[0]?.birthplace === 'symphony' ? (
                       <small>
-                        Run {batchCards[0].birthplace_run_id} · {batchCards[0].judged_context?.judge_ids.length ?? 0} judges · explicit consent still required
+                        <ExactValue raw={batchCards[0].birthplace_run_id ?? '—'}>Run</ExactValue> · <Count value={batchCards[0].judged_context?.judge_ids.length ?? 0} /> judges · explicit consent still required
                       </small>
                     ) : null}
                   </div>

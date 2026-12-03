@@ -11,7 +11,7 @@ import type {
 } from './protocol'
 import { useRackPlugin } from './rack'
 import { Button, TextArea, TextField, Toggle } from './kit'
-import { formatHumanUsd } from './humanNumbers'
+import { ExactValue, Money } from './ExactValue'
 import type { DeckStack } from './SymphonyDeck'
 
 type DraftAuthority = Omit<SymphonyAuthority, 'signed'> & { signed: boolean }
@@ -251,7 +251,7 @@ export function SymphonyDeliberationCard({ event, launched }: { event: JsonObjec
     <section className="symphony-card" aria-label="Symphony deliberation" data-testid="symphony-deliberation">
       <header className="symphony-card__header">
         <div><span className="symphony-card__eyebrow">Deliberation</span><h3>Compose the work here</h3></div>
-        <span>Draft {draft.draft_id.slice(-6)}</span>
+        <ExactValue raw={draft.draft_id}>Draft</ExactValue>
       </header>
       <fieldset className="symphony-card__form" disabled={locked}>
       <p className="symphony-card__intro">Fix what good means before the conductor can fire.</p>
@@ -300,9 +300,9 @@ export function SymphonyResultCard({ event }: { event: JsonObject }) {
   if (result === null) return null
   return (
     <section className="symphony-card symphony-result" aria-label="Completed Symphony result" data-testid="symphony-result">
-      <header className="symphony-card__header"><div><span className="symphony-card__eyebrow">Returned to chat</span><h3>Symphony complete</h3></div><span>{result.symphony_id.slice(-8)}</span></header>
+      <header className="symphony-card__header"><div><span className="symphony-card__eyebrow">Returned to chat</span><h3>Symphony complete</h3></div></header>
       <p>{result.result}</p>
-      <dl><div><dt>Own stack</dt><dd>{result.symphony_id}</dd></div><div><dt>Outcome</dt><dd>{result.launch.objective}</dd></div><div><dt>Signed wall</dt><dd>${result.launch.authority.spend_wall_usd} · {result.launch.authority.duration_minutes} min · {counted(result.launch.authority.attempts, 'attempt')}</dd></div><div><dt>Search nodes</dt><dd>{result.search_step_ids.length}</dd></div></dl>
+      <dl><div><dt>Own stack</dt><dd><ExactValue raw={result.symphony_id}>Run</ExactValue></dd></div><div><dt>Outcome</dt><dd>{result.launch.objective}</dd></div><div><dt>Signed wall</dt><dd><Money value={result.launch.authority.spend_wall_usd} /> · {result.launch.authority.duration_minutes} min · {counted(result.launch.authority.attempts, 'attempt')}</dd></div><div><dt>Search nodes</dt><dd>{result.search_step_ids.length}</dd></div></dl>
       <p className="symphony-result__back">You are already back in the live conversation.</p>
     </section>
   )
@@ -330,7 +330,7 @@ export function SymphonyStatusCard({ stack }: { stack: DeckStack }) {
     <section className="symphony-card symphony-status" data-state={stack.state} aria-label="Symphony status" data-testid="symphony-status">
       <header className="symphony-card__header">
         <div><span className="symphony-card__eyebrow">Symphony</span><h3>{blocked ? 'Blocked' : 'Running'}</h3></div>
-        <span>{formatHumanUsd(stack.spend_usd)} of {formatHumanUsd(stack.launch.authority.spend_wall_usd)}</span>
+        <span><Money value={stack.spend_usd} /> of <Money value={stack.launch.authority.spend_wall_usd} /></span>
       </header>
       <p role={blocked ? 'alert' : 'status'}>{blocked
         ? stack.blocked_reason ?? 'The run stopped.'

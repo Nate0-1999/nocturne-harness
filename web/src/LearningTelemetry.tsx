@@ -12,7 +12,9 @@ import {
 import {
   formatHumanPercent,
   formatHumanQuantity,
+  formatLocalTime,
 } from './humanNumbers'
+import { Count, ExactValue, LocalTime, Percent, Score } from './ExactValue'
 import { Canvas } from '@react-three/fiber'
 import { useMemo, useState } from 'react'
 import { Button, TextField } from './kit'
@@ -28,12 +30,12 @@ export function FitProgress({ points, pending }: { points: FitPoint[]; pending: 
   if (!pending && points.length === 0) return null
   return <section aria-label="Measured optimization progress">
     <h3>{pending ? 'Fitting in progress' : 'Last fit'}</h3>
-    <p>{latest ? `${latest.phase} · iteration ${latest.iteration} · observed ${latest.observed_at}` : 'Waiting for the worker’s first measurement.'}</p>
+    <p>{latest ? <>{latest.phase} · iteration <Count value={latest.iteration} /> · observed <LocalTime value={latest.observed_at} /></> : 'Waiting for the worker’s first measurement.'}</p>
     {measured.length > 0 && <figure className="learning-timeline">
       <svg viewBox="0 0 100 100" role="img" aria-label="Measured training loss by iteration">
         <polyline className="learning-timeline__line learning-timeline__line--live" points={measured.map((point) => `${8 + 84 * point.iteration / iterations},${88 - 76 * point.objective! / maximum}`).join(' ')} />
       </svg>
-      <figcaption>Training loss {measured.at(-1)!.objective!.toPrecision(5)} · lower is better · sampled every 100 iterations</figcaption>
+      <figcaption>Training loss <Score value={measured.at(-1)!.objective!} /> · lower is better · sampled every 100 iterations</figcaption>
     </figure>}
     <small title="A last observation alone does not prove the worker is still running.">Observed worker steps</small>
   </section>
@@ -92,26 +94,26 @@ export function CreationScoreboard({ data, onBacktest }: {
       <p>Preview only · {result.id
         ? result.fit.status === 'proposed' ? 'The joint replay would propose improved values.' : 'The joint replay kept current values.'
         : result.fit.status === 'insufficient_data' ? result.fit.reason : 'The model replay did not complete. Current values remain active.'}</p>
-      {result.joint_fit && <p>Tested size {result.joint_fit.candidate_memory_size} tokens · minimum match {result.joint_fit.tau.toPrecision(4)} · memory share {(100 * result.joint_fit.memory_context_share).toFixed(2)}% · {result.joint_fit.resized_memories} matched memories replayed. {result.joint_fit.proposal_eligible ? 'Creation candidate improved.' : 'Current creation policy kept.'}</p>}
+      {result.joint_fit && <p>Tested size <Count value={result.joint_fit.candidate_memory_size} /> tokens · minimum match <Score value={result.joint_fit.tau} /> · memory share <Percent value={100 * result.joint_fit.memory_context_share} /> · <Count value={result.joint_fit.resized_memories} /> matched memories replayed. {result.joint_fit.proposal_eligible ? 'Creation candidate improved.' : 'Current creation policy kept.'}</p>}
     </div>}
     {data?.compaction?.last_backtest === 'failed' && <p role="status">The last instruction back-test did not complete. Current instructions remain active.</p>}
     <details><summary>Compaction instruction generations</summary>
       {!data?.compaction?.generations.length ? <p>Run a compaction back-test to record a generation.</p> :
         data.compaction.generations.map((generation) => <article key={generation.id}>
           <h3>{generation.id} · {generation.adopted ? 'adopted' : generation.verdict?.replaceAll('_', ' ')}</h3>
-          <p>Parent {generation.parent ?? 'none'} · {generation.date} · {generation.memory_size} tokens</p>
-          <p>{generation.scores ? `Current ${generation.scores.incumbent.score} · candidate ${generation.scores.candidate.score}` : 'Baseline; no back-test yet.'}</p>
+          <p>Parent {generation.parent ? <ExactValue raw={generation.parent}>Prior generation</ExactValue> : 'none'} · {generation.date} · <Count value={generation.memory_size} /> tokens</p>
+          <p>{generation.scores ? <>Current <Score value={generation.scores.incumbent.score} /> · candidate <Score value={generation.scores.candidate.score} /></> : 'Baseline; no back-test yet.'}</p>
           <details><summary>Instructions</summary><pre className="compaction-instructions">{generation.instructions}</pre></details>
         </article>)}
     </details>
     {!data ? <p>Creation history needs the current Palace release.</p> : <>
-      <p>{data.hygiene_excluded_events} verification or fixture events excluded.</p>
+      <p><Count value={data.hygiene_excluded_events} /> verification or fixture events excluded.</p>
       {data.sources.length === 0 ? <p>Save and use memories to record creation outcomes.</p> :
         <table><thead><tr><th>Source</th><th>Created</th><th>Surviving</th><th>Used</th><th>Survival</th></tr></thead>
-          <tbody>{data.sources.map((row) => <tr key={row.source}><th>{row.source}</th><td>{row.created}</td><td>{row.surviving}</td><td>{row.used}</td><td>{row.survival_rate === null ? '—' : `${(100 * row.survival_rate).toFixed(1)}%`}</td></tr>)}</tbody>
+          <tbody>{data.sources.map((row) => <tr key={row.source}><th>{row.source}</th><td><Count value={row.created} /></td><td><Count value={row.surviving} /></td><td><Count value={row.used} /></td><td>{row.survival_rate === null ? '—' : <Percent value={100 * row.survival_rate} />}</td></tr>)}</tbody>
         </table>}
       <details><summary>Replayable outcomes</summary><table><thead><tr><th>Time</th><th>Source</th><th>Outcome</th><th>Reason</th></tr></thead>
-        <tbody>{data.events.map((event) => <tr key={event.event_key}><td>{event.ts}</td><td>{event.source}</td><td>{event.outcome}</td><td>{event.reason}</td></tr>)}</tbody>
+        <tbody>{data.events.map((event) => <tr key={event.event_key}><td><LocalTime value={event.ts} /></td><td>{event.source}</td><td>{event.outcome}</td><td>{event.reason}</td></tr>)}</tbody>
       </table></details>
     </>}
   </section>
@@ -157,7 +159,7 @@ export function ScoreTerrain({ points, labels = ['Minimum match', 'Memory share'
       <label>Rotate terrain<input type="range" min="0" max="360" value={angle} onChange={(event) => setAngle(Number(event.target.value))} /></label>
       <p>X: {labels[0]} · depth: {labels[1]} · height: agreement 0–100%</p>
       <details><summary>Measured grid values</summary><table><thead><tr><th>{labels[0]}</th><th>{labels[1]}</th><th>Agreement</th></tr></thead><tbody>
-        {points.map((point, index) => <tr key={index}><td>{(point.x ?? point.tau).toPrecision(4)}</td><td>{(point.y ?? point.share).toPrecision(4)}</td><td>{point.agreement.toFixed(1)}%</td></tr>)}
+        {points.map((point, index) => <tr key={index}><td><Score value={point.x ?? point.tau} /></td><td><Score value={point.y ?? point.share} /></td><td><Percent value={point.agreement} /></td></tr>)}
       </tbody></table></details>
     </>}
   </section>
@@ -176,7 +178,7 @@ export function LearningSummary({
     return (
       <section className="learning-summary" aria-label="Your learning signals">
         <span>Your learning signals</span>
-        <strong>{learning.eligible_dispositions} authentic · {learning.right} right · {learning.wrong} wrong</strong>
+        <strong><Count value={learning.eligible_dispositions} /> authentic · <Count value={learning.right} /> right · <Count value={learning.wrong} /> wrong</strong>
         <small>Palace training history is owner-only.</small>
       </section>
     )
@@ -189,16 +191,16 @@ export function LearningSummary({
         title={`${learningHygieneCopy(learning)}. ${learningWeightedTotalsCopy(learning)}.`}
       >
         <span>Authentic</span>
-        <strong>{learning.eligible_dispositions} / {learning.minimum_dispositions}</strong>
+        <strong><Count value={learning.eligible_dispositions} /> / <Count value={learning.minimum_dispositions} /></strong>
         <span>Right</span>
-        <strong>{learning.right}</strong>
+        <strong><Count value={learning.right} /></strong>
         <span>Wrong</span>
-        <strong>{learning.wrong}</strong>
+        <strong><Count value={learning.wrong} /></strong>
         <span>Agreement</span>
         <strong>
           {learning.weighted_agreement_percent === null
             ? 'Not recorded'
-            : formatHumanPercent(learning.weighted_agreement_percent)}
+            : <Percent value={learning.weighted_agreement_percent} />}
         </strong>
       </div>
     )
@@ -208,25 +210,25 @@ export function LearningSummary({
     <section className="learning-summary" aria-label="Authentic learning status" title={`${learningCadenceCopy(learning)} ${learningHygieneCopy(learning)}`}>
       <div className="learning-summary__metric">
         <span>Authentic signals</span>
-        <strong>{learning.eligible_dispositions} / {learning.minimum_dispositions}</strong>
+        <strong><Count value={learning.eligible_dispositions} /> / <Count value={learning.minimum_dispositions} /></strong>
         <small>{learning.floor_met ? 'Floor met' : `${learning.remaining_to_floor} to floor`}</small>
       </div>
       <div className="learning-summary__metric learning-summary__metric--right">
         <span>Right</span>
-        <strong>{learning.right}</strong>
-        <small>{formatHumanQuantity(learning.weighted_right)} weighted</small>
+        <strong><Count value={learning.right} /></strong>
+        <small><ExactValue raw={learning.weighted_right}>{formatHumanQuantity(learning.weighted_right)}</ExactValue> weighted</small>
       </div>
       <div className="learning-summary__metric learning-summary__metric--wrong">
         <span>Wrong</span>
-        <strong>{learning.wrong}</strong>
-        <small>{formatHumanQuantity(learning.weighted_wrong)} weighted</small>
+        <strong><Count value={learning.wrong} /></strong>
+        <small><ExactValue raw={learning.weighted_wrong}>{formatHumanQuantity(learning.weighted_wrong)}</ExactValue> weighted</small>
       </div>
       <div className="learning-summary__metric">
         <span>Weighted agreement</span>
         <strong>
           {learning.weighted_agreement_percent === null
             ? 'Not recorded'
-            : formatHumanPercent(learning.weighted_agreement_percent)}
+            : <Percent value={learning.weighted_agreement_percent} />}
         </strong>
         <small>Active {learning.active_scorer_version}</small>
       </div>
@@ -250,10 +252,10 @@ export function LearningTimeline({
   const hasPoints = model.generations.length > 0 || (showLive && model.live.length > 0)
   const accessiblePoints = [
     ...(showLive ? model.live.map((point) => (
-      `Live ${formatHumanPercent(point.percent)} at ${point.timestamp}, scorer ${point.version}`
+      `Live ${formatHumanPercent(point.percent)} at ${formatLocalTime(point.timestamp)}, scorer ${point.version}`
     )) : []),
     ...model.generations.map((point) => (
-      `Generation ${point.version}, ${formatHumanPercent(point.percent)} at ${point.timestamp}`
+      `Generation ${point.version}, ${formatHumanPercent(point.percent)} at ${formatLocalTime(point.timestamp)}`
     )),
   ]
 
@@ -280,7 +282,7 @@ export function LearningTimeline({
               x2={annotation.x}
               y2="92"
             >
-              <title>{annotation.label} at {annotation.ts}</title>
+              <title>{annotation.label} at {formatLocalTime(annotation.ts)}</title>
             </line>
           ))}
           {showLive && model.live.length > 1 && (
@@ -297,7 +299,7 @@ export function LearningTimeline({
               cy={point.y}
               r="1.4"
             >
-              <title>{formatHumanPercent(point.percent)} live agreement · {point.timestamp}</title>
+              <title>{formatHumanPercent(point.percent)} live agreement · {formatLocalTime(point.timestamp)}</title>
             </circle>
           ))}
           {model.generations.length > 1 && (

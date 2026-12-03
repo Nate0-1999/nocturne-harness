@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react'
 
-import { formatHumanPercent, formatHumanQuantity, formatHumanUsd } from './humanNumbers'
+import { sumUsd } from './humanNumbers'
+import { Count, ExactValue, LocalTime, Money, Percent } from './ExactValue'
 import { SPEND_WINDOWS, spendPolylines, spendSeries, type SpendMetrics, type SpendTableSnapshot, type SpendWindow } from './spendTable'
 import { useRackPlugin } from './rack'
-import { dayDrift, formatDayUsd, type ReconciliationSnapshot } from './vitals'
+import { dayDrift, type ReconciliationSnapshot } from './vitals'
 import './assets/spend-history.css'
 import { Button, Select, TextField } from './kit'
 import { failureMessage } from './requestFailure'
@@ -41,7 +42,7 @@ export function InfrastructureInvoiceForm({ onSaved }: { onSaved: () => void }) 
 
 /** FL-160 / ADR-024: spend per minute, one graph per series on one shared scale. */
 export function SpendLines({ snapshot, window, onWindowChange, lead }: { snapshot: SpendTableSnapshot; window: SpendWindow; onWindowChange: (window: SpendWindow) => void; lead?: ReactNode }) {
-  const { minutes, series, peak } = spendSeries(snapshot, window)
+  const { minutes, series, peak, peakUsd } = spendSeries(snapshot, window)
   const first = minutes[0]
   const last = minutes.at(-1)!
   return <section className="spend-lines" aria-label="Spend per minute">
@@ -50,13 +51,13 @@ export function SpendLines({ snapshot, window, onWindowChange, lead }: { snapsho
       <Select aria-label="Spend window" data-tooltip-detail="How far back the graphs reach; today starts at midnight." value={window} onChange={(event) => onWindowChange(event.target.value as SpendWindow)}>
         {Object.entries(SPEND_WINDOWS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </Select>
-      <small title="Every graph shares this scale.">Top {formatDayUsd(peak)} / min</small>
+      <small title="Every graph shares this scale.">Top <Money value={peakUsd} /> / min</small>
     </div>
     <div className="spend-lines__graphs">
       {series.map((entry) => <figure key={entry.dimension} data-series={entry.dimension}>
         <figcaption title={entry.lines.length > 1 ? entry.lines.map((item) => item.label).join('\n') : undefined}>
           <span>{entry.label}{entry.lines.length > 1 ? ` · ${entry.lines.length}` : ''}</span>
-          <span>{formatDayUsd(entry.sum)}{entry.unpriced > 0 ? ' + unpriced' : ''}</span>
+          <span><Money value={entry.sum} />{entry.unpriced > 0 ? ' + unpriced' : ''}</span>
         </figcaption>
         <svg viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label={`${entry.label}, dollars per minute, ${SPEND_WINDOWS[window].toLowerCase()}`}>
           <line x1="0" y1="22" x2="100" y2="22" className="spend-lines__axis" />
@@ -74,8 +75,8 @@ export function SpendReconciliation({ value, snapshot }: { value: Reconciliation
   function total(rows: SpendMetrics[]) {
     const known = rows.filter((row) => row.total_usd !== null)
     const unpriced = rows.some((row) => row.total_unpriced_lines > 0)
-    const amount = known.reduce((sum, row) => sum + Number(row.total_usd), 0)
-    return `${known.length === 0 && unpriced ? 'Price not reported' : formatHumanUsd(amount.toFixed(12))}${known.length > 0 && unpriced ? ' + unpriced receipts' : ''}`
+    const amount = sumUsd(known.map(row => row.total_usd))
+    return <>{known.length === 0 && unpriced ? 'Price not reported' : <Money value={amount} />}{known.length > 0 && unpriced && ' + unpriced receipts'}</>
   }
   return <section className="spend-history" aria-label="Spend totals">
     <h3>Spend totals</h3>
@@ -106,13 +107,13 @@ function DayReconciliation({ value, canCheck }: { value: ReconciliationSnapshot 
   }
   return <div className={`spend-reconciliation${day?.drifting ? ' spend-reconciliation--drift' : ''}`} data-testid="spend-reconciliation">
     <dl className="spend-history__totals">
-      <div><dt>Ledger today · UTC</dt><dd>{day === null ? 'Not checked' : formatDayUsd(day.ledger)}</dd></div>
-      <div><dt>OpenRouter bill today</dt><dd>{day === null ? 'Not checked' : formatDayUsd(day.broker)}</dd></div>
-      <div><dt>Drift</dt><dd>{day === null ? '—' : day.percent === null ? 'Check now to compare spend.' : `${day.percent > 0 ? '+' : ''}${formatHumanPercent(day.percent)}`}</dd></div>
+      <div><dt>Ledger today · UTC</dt><dd>{day === null ? 'Not checked' : <Money value={shown!.ledger_day_usd!} />}</dd></div>
+      <div><dt>OpenRouter bill today</dt><dd>{day === null ? 'Not checked' : <Money value={shown!.broker_day_usd!} />}</dd></div>
+      <div><dt>Drift</dt><dd>{day === null ? '—' : day.percent === null ? 'Check now to compare spend.' : <>{day.percent > 0 && '+'}<Percent value={day.percent} /></>}</dd></div>
     </dl>
     <p>
       <small title="The key may also pay for other Palaces and apps, and its bill can trail the ledger by a few minutes.">
-        {shown?.checked_at ? `Checked ${new Date(shown.checked_at).toLocaleString()}` : 'Checked once a day'}
+        {shown?.checked_at ? <>Checked <LocalTime value={shown.checked_at} /></> : 'Checked once a day'}
         {shown?.status === 'unavailable' && ' · OpenRouter did not answer'}
       </small>
       {canCheck && <Button action="refresh" type="button" disabled={pending} data-tooltip-detail="Read OpenRouter's bill for today now and compare it with the ledger." onClick={() => void check()}>{pending ? 'Checking…' : 'Check now'}</Button>}
@@ -133,15 +134,15 @@ export function SpendDaily({ snapshot }: { snapshot: SpendTableSnapshot }) {
 
 export function SpendReceipts({ snapshot }: { snapshot: SpendTableSnapshot }) {
   return <details className="spend-history">
-    <summary>Spend receipts · {snapshot.receipts.length} lines</summary>
+    <summary>Spend receipts · <Count value={snapshot.receipts.length} /> lines</summary>
     <p>Oldest first. Each receipt keeps its original ID and amount.</p>
     {snapshot.receipts.length === 0 ? <p>Run a prompt to add spend receipts.</p> : <div className="spend-table__scroll"><table className="spend-receipts" aria-label="Spend receipts">
-      <thead><tr><th>Receipt ID · ULID</th><th>Model / purpose</th><th>Quantity</th><th>USD · basis</th></tr></thead>
-      <tbody>{snapshot.receipts.map((receipt) => <tr key={receipt.event_uid} data-receipt-id={receipt.event_uid}>
-        <th>{receipt.event_uid}<small>{new Date(receipt.ts).toLocaleString()}</small></th>
-        <td title={receipt.ref}>{receipt.model ?? receipt.purpose}<div>{receipt.quantity_type.replaceAll('_', ' ')}</div></td>
-        <td>{formatHumanQuantity(receipt.quantity)} {receipt.unit_of_measure}</td>
-        <td>{receipt.cost_usd === null ? 'Price not reported' : receipt.cost_usd}<div>{receipt.basis}</div></td>
+      <thead><tr><th>Receipt</th><th>Model / purpose</th><th>Quantity</th><th>USD · basis</th></tr></thead>
+      <tbody>{snapshot.receipts.map((receipt, index) => <tr key={receipt.event_uid} data-receipt-id={receipt.event_uid}>
+        <th><ExactValue raw={receipt.event_uid}>#{index + 1}</ExactValue><small><LocalTime value={receipt.ts} /></small></th>
+        <td><ExactValue raw={receipt.ref}>{receipt.model ?? receipt.purpose}</ExactValue><div>{receipt.quantity_type.replaceAll('_', ' ')}</div></td>
+        <td><Count value={receipt.quantity} /> {receipt.unit_of_measure}</td>
+        <td>{receipt.cost_usd === null ? 'Price not reported' : <Money value={receipt.cost_usd} />}<div>{receipt.basis}</div></td>
       </tr>)}</tbody>
     </table></div>}
   </details>
@@ -153,23 +154,23 @@ export function CacheHistory({ snapshot, threadNames }: { snapshot: SpendTableSn
   const thread = threads.includes(selected) ? selected : threads[0] ?? ''
   const messages = snapshot.messages.filter((message) => message.thread_id === thread)
   const priced = messages.filter((message) => message.saved_usd !== null)
-  const saved = priced.reduce((total, message) => total + Number(message.saved_usd), 0)
+  const saved = sumUsd(priced.map(message => message.saved_usd))
   return <section className="spend-history" aria-label="Cache efficiency">
     <h3>Cache efficiency by message</h3>
     {threads.length === 0 ? <p>Send a prompt to record message receipts.</p> : <>
       <Select aria-label="Cache conversation" data-tooltip-detail="Pick the conversation whose cache reads and writes to show." value={thread} onChange={(event) => setSelected(event.target.value)}>
         {threads.map((id) => <option key={id} value={id}>{threadNames.get(id) ?? `Conversation ${id.slice(0, 8)}`}</option>)}
       </Select>
-      {priced.length > 0 && <p data-testid="cache-saved"><strong>Saved {formatHumanUsd(saved.toFixed(12))}</strong> <small title="Cached tokens priced at the model's fresh prompt price minus its cache-read price, from today's model list.">by cache reads{priced.length < messages.length ? ` · ${messages.length - priced.length} unpriced` : ''}</small></p>}
+      {priced.length > 0 && <p data-testid="cache-saved"><strong>Saved <Money value={saved} /></strong> <small title="Cached tokens priced at the model's fresh prompt price minus its cache-read price, from today's model list.">by cache reads{priced.length < messages.length ? ` · ${messages.length - priced.length} unpriced` : ''}</small></p>}
       <table><thead><tr><th>Message</th><th>Fresh</th><th>Cached</th><th>Cache writes</th><th>Reuse</th><th>Saved</th></tr></thead>
         <tbody>{messages.map((message, index) => {
           const denominator = Number(message.fresh_tokens) + Number(message.cached_tokens)
           const percent = denominator > 0 ? Number(message.cached_tokens) / denominator * 100 : null
           return <tr key={`${message.prompt_id ?? 'unattributed'}:${message.model ?? ''}`}>
-            <th title={`${message.prompt_id ?? 'Prompt identity not recorded'}${message.model ? ` · ${message.model}` : ''}`}>{message.prompt_id === null ? 'Unattributed' : index + 1} · {new Date(message.first_request_at).toLocaleTimeString()}</th>
-            <td>{formatHumanQuantity(message.fresh_tokens)}</td><td>{formatHumanQuantity(message.cached_tokens)}</td><td>{formatHumanQuantity(message.cache_write_tokens)}</td>
-            <td>{percent === null ? 'No input' : <><meter min="0" max="100" value={percent} aria-label={`Message ${index + 1} cache reuse`} /> {percent.toFixed(1)}%</>}</td>
-            <td>{message.saved_usd === null ? '—' : formatHumanUsd(message.saved_usd)}</td>
+            <th>{message.prompt_id === null ? 'Unattributed' : <ExactValue raw={`${message.prompt_id}${message.model ? ` · ${message.model}` : ''}`}>{index + 1}</ExactValue>} · <LocalTime value={message.first_request_at} /></th>
+            <td><Count value={message.fresh_tokens} /></td><td><Count value={message.cached_tokens} /></td><td><Count value={message.cache_write_tokens} /></td>
+            <td>{percent === null ? 'No input' : <><meter min="0" max="100" value={percent} aria-label={`Message ${index + 1} cache reuse`} /> <Percent value={percent} /></>}</td>
+            <td>{message.saved_usd === null ? '—' : <Money value={message.saved_usd} />}</td>
           </tr>
         })}</tbody>
       </table>
@@ -178,4 +179,4 @@ export function CacheHistory({ snapshot, threadNames }: { snapshot: SpendTableSn
   </section>
 }
 
-function money(value: string | null) { return value === null ? 'Not recorded' : formatHumanUsd(value) }
+function money(value: string | null) { return value === null ? 'Not recorded' : <Money value={value} /> }

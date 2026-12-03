@@ -85,7 +85,10 @@ export function isRackModuleId(value: unknown): value is RackModuleId {
     value === 'recipe' || value === 'jobs' || value === 'security' || value === 'profiler' || value === 't3'
 }
 
+export const PhoneStageContext = createContext(false)
+
 export interface RackSnapshot {
+  phoneStage?: boolean
   profileRuns: RunningProfile[]
   preferenceScope?: string
   drafts: Record<string, string>

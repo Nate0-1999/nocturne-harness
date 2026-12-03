@@ -1,3 +1,5 @@
+import { sumUsd } from './humanNumbers.ts'
+
 export interface SpendMetrics {
   input_tokens: string
   kv_cache_tokens: string
@@ -87,9 +89,9 @@ const SERIES = [
 export type SpendWindow = '10m' | '1h' | 'today'
 export const SPEND_WINDOWS: Record<SpendWindow, string> = { '10m': '10 min', '1h': '1 hour', today: 'Today' }
 
-export interface MinuteValue { minute: number; cost: number | null; lines: number; unpriced: number }
+export interface MinuteValue { minute: number; cost: string | null; lines: number; unpriced: number }
 export interface SpendLine { key: string; label: string; values: MinuteValue[] }
-export interface SpendSeries { dimension: SpendRateLane['dimension']; label: string; lines: SpendLine[]; sum: number; unpriced: number }
+export interface SpendSeries { dimension: SpendRateLane['dimension']; label: string; lines: SpendLine[]; sum: string; unpriced: number }
 
 /** Minutes of the chosen window; "today" starts at local midnight (the Palace keeps a day of minutes). */
 export function spendWindowMinutes(asOf: string, window: SpendWindow): number[] {
@@ -100,7 +102,7 @@ export function spendWindowMinutes(asOf: string, window: SpendWindow): number[] 
 }
 
 /** ADR-024: a minute whose receipts all lack a price is unknown (a gap), never zero. */
-export function spendSeries(snapshot: SpendTableSnapshot, window: SpendWindow): { minutes: number[]; series: SpendSeries[]; peak: number } {
+export function spendSeries(snapshot: SpendTableSnapshot, window: SpendWindow): { minutes: number[]; series: SpendSeries[]; peak: number; peakUsd: string } {
   const minutes = spendWindowMinutes(snapshot.as_of, window)
   const line = (key: string, label: string, lanes: SpendRateLane[]): SpendLine => {
     const byMinute = new Map<number, MinuteValue>()
@@ -109,12 +111,12 @@ export function spendSeries(snapshot: SpendTableSnapshot, window: SpendWindow): 
       const current = byMinute.get(minute) ?? { minute, cost: null, lines: 0, unpriced: 0 }
       byMinute.set(minute, {
         minute,
-        cost: point.cost_usd === null ? current.cost : (current.cost ?? 0) + Number(point.cost_usd),
+        cost: point.cost_usd === null ? current.cost : current.cost === null ? point.cost_usd : sumUsd([current.cost, point.cost_usd]),
         lines: current.lines + point.receipt_lines,
         unpriced: current.unpriced + point.unpriced_lines,
       })
     }
-    return { key, label, values: minutes.map((minute) => byMinute.get(minute) ?? { minute, cost: 0, lines: 0, unpriced: 0 }) }
+    return { key, label, values: minutes.map((minute) => byMinute.get(minute) ?? { minute, cost: '0', lines: 0, unpriced: 0 }) }
   }
   const series = SERIES.map(([dimension, label]) => {
     const lanes = snapshot.rates.filter((lane) => lane.dimension === dimension)
@@ -125,12 +127,15 @@ export function spendSeries(snapshot: SpendTableSnapshot, window: SpendWindow): 
     const values = lines.flatMap((entry) => entry.values)
     return {
       dimension, label, lines,
-      sum: values.reduce((total, value) => total + (value.cost ?? 0), 0),
+      sum: sumUsd(values.map(value => value.cost)),
       unpriced: values.reduce((total, value) => total + value.unpriced, 0),
     }
   })
-  const peak = Math.max(0, ...series.flatMap((entry) => entry.lines.flatMap((item) => item.values.map((value) => value.cost ?? 0))))
-  return { minutes, series, peak }
+  let peakUsd = '0'
+  for (const entry of series) for (const line of entry.lines) for (const { cost } of line.values) {
+    if (cost !== null && Number(cost) > Number(peakUsd)) peakUsd = cost
+  }
+  return { minutes, series, peak: Number(peakUsd), peakUsd }
 }
 
 /** C.10: an unpriced minute breaks the line; the rack never invents spend history across it. */
@@ -139,7 +144,7 @@ export function spendPolylines(values: MinuteValue[], first: number, last: numbe
   for (const value of values) {
     if (value.cost === null) { segments.push([]); continue }
     const x = last === first ? 100 : (value.minute - first) / (last - first) * 100
-    const y = 22 - (peak > 0 ? value.cost / peak * 20 : 0)
+    const y = 22 - (peak > 0 ? Number(value.cost) / peak * 20 : 0)
     segments.at(-1)!.push(`${x.toFixed(2)},${y.toFixed(2)}`)
   }
   return segments.filter((segment) => segment.length > 0).map((segment) => segment.length === 1 ? `${segment[0]} ${segment[0]}` : segment.join(' '))

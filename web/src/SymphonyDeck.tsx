@@ -17,7 +17,7 @@ import { WorkerContext } from './WorkerContext'
 import { OutLoud } from './OutLoud'
 import { ReplyReader } from './ReplyReader'
 import { Button, ConfirmButton, Select, TextArea, TextField, Toggle } from './kit'
-import { formatHumanUsd } from './humanNumbers'
+import { ExactValue, LocalTime, Money } from './ExactValue'
 import { useSeenProposals } from './deckSeen'
 import { attemptOutcome, deckCount, deckEvidence, record, type PendingLessons } from './deckCards'
 import { agentColor } from './visualization'
@@ -468,7 +468,7 @@ function ProposedResponseCardView({
           <h2>{card.thread_title}</h2>
           {marks !== null && <p className="deck-proposal__marks" data-testid="deck-marks">{marks}</p>}
         </div>
-        <time dateTime={card.created_at}>{new Date(card.created_at).toLocaleTimeString()}</time>
+        <LocalTime value={card.created_at} />
       </header>
       <p className="deck-proposal__answer">{card.assistant_text}</p>
       <ReplyReader id={`deck:${card.proposal_run_id}`} text={card.assistant_text} />
@@ -548,7 +548,7 @@ function SymphonyResult({ id }: { id: string }) {
     </>}
     {(busy || preview || status) && <div ref={answer} className="symphony-result__answer">
       {preview && !preview.message && <>
-        <p>Bring the judged result into {preview.review.branch}? This advances it from <code>{preview.review.head.slice(0, 12)}</code> to <code>{preview.review.commit.slice(0, 12)}</code>.</p>
+        <p>Bring the judged result into {preview.review.branch}? This advances it from <ExactValue raw={preview.review.head}>current commit</ExactValue> to <ExactValue raw={preview.review.commit}>reviewed commit</ExactValue>.</p>
         <Button type="button" disabled={busy} onClick={() => void review(preview.review)}>Yes, bring in result</Button>
         <Button type="button" disabled={busy} onClick={() => {
           setPreview(null)
@@ -625,7 +625,7 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
     <article className="deck-stack" data-state={stack.state}>
       <header>
         <div><span>{stack.state}</span><h2>{stack.launch.objective}</h2></div>
-        <code>{stack.symphony_id}</code>
+        <ExactValue raw={stack.symphony_id}>Run</ExactValue>
       </header>
       {stack.state === 'completed' && <SymphonyResult key={stack.symphony_id} id={stack.symphony_id} />}
       {stack.steering.length > 0 && (
@@ -635,24 +635,24 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
       )}
       {(stack.forked_from !== null || stack.forked_to !== null) && (
         <dl className="deck-lineage">
-          {stack.forked_from !== null && <div><dt>Forked from</dt><dd>{stack.forked_from}</dd></div>}
-          {stack.forked_to !== null && <div><dt>Continue in</dt><dd>{stack.forked_to}</dd></div>}
+          {stack.forked_from !== null && <div><dt>Forked from</dt><dd><ExactValue raw={stack.forked_from}>Parent run</ExactValue></dd></div>}
+          {stack.forked_to !== null && <div><dt>Continue in</dt><dd><ExactValue raw={stack.forked_to}>Child run</ExactValue></dd></div>}
         </dl>
       )}
       {stack.state === 'blocked' && (
         <aside className="deck-demand" role="alert">
           <strong>Owner demand</strong>
           <p>{stack.blocked_reason}</p>
-          {stack.forked_to !== null && <p>The signed parent is append-only. Continue in {stack.forked_to}.</p>}
+          {stack.forked_to !== null && <p>The signed parent is append-only. Continue in <ExactValue raw={stack.forked_to}>the child run</ExactValue>.</p>}
         </aside>
       )}
       <div className="deck-attempts">
-        {stack.attempts.map((attempt) => {
+        {stack.attempts.map((attempt, index) => {
           const outcome = attemptOutcome(attempt, stack.evidence)
           return <div className="deck-attempt" key={attempt.attempt_id} data-state={outcome}>
             <div><Button type="button" onClick={() => setContextAttempt(
               contextAttempt === attempt.attempt_id ? undefined : attempt.attempt_id
-            )}>{attempt.attempt_id}</Button><span>{outcome}</span></div>
+            )}><ExactValue raw={attempt.attempt_id}>Attempt {index + 1}</ExactValue></Button><span>{outcome}</span></div>
             <small>{attempt.partial_evidence.length} evidence mark(s) · {attempt.memories_admitted
               ? <Button type="button" onClick={() => selection.select({
                 kind: 'module', id: 'palace_queue', batch_uid: batches.get(attempt.attempt_id),
@@ -676,7 +676,7 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
       </Button>
       {contextAttempt !== undefined && <WorkerContext
         symphonyId={stack.symphony_id} attemptId={contextAttempt} />}
-      <p>Measured spend: {formatHumanUsd(stack.spend_usd)} / {formatHumanUsd(String(stack.launch.authority.spend_wall_usd))}</p>
+      <p>Measured spend: <Money value={stack.spend_usd} /> / <Money value={stack.launch.authority.spend_wall_usd} /></p>
       <SymphonyFeedback stack={stack} />
       {deckEvidence(stack.evidence).map((entry, index) => (
         typeof entry.worker_id === 'string' && typeof entry.location === 'string' ? <details key={index}>
@@ -685,7 +685,7 @@ function DeckStackCard({ stack }: { stack: DeckStack }) {
             <div><dt>Folder</dt><dd>{entry.location}</dd></div>
             <div><dt>Model policy</dt><dd>{String(entry.model_policy)}</dd></div>
             <div><dt>Process</dt><dd>{String(entry.pid)}</dd></div>
-            <div><dt>Accepted commit</dt><dd>{String(entry.accepted_commit)}</dd></div>
+            <div><dt>Accepted commit</dt><dd><ExactValue raw={String(entry.accepted_commit)}>View commit</ExactValue></dd></div>
           </dl>
         </details> : <details key={index}>
           <summary>{Array.isArray(entry.queue_cards) ? 'Lessons queued for review' : Array.isArray(entry.verdicts) ? 'Judge verdicts' : 'Run evidence'}</summary>

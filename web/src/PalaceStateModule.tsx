@@ -5,6 +5,7 @@ import { type CuratorActivityView, type HealthReportView, curatorActivityFrom } 
 import { CuratorGrowth } from './CuratorGrowth'
 import { scorerConsoleTelemetry, type ScorerConsoleTelemetry } from './learning'
 import { formatHumanQuantity } from './humanNumbers'
+import { Count, ExactValue, LocalTime } from './ExactValue'
 import { useRackPlugin } from './rack'
 import {
   accountingCopy,
@@ -143,7 +144,7 @@ export function PalaceStateModule() {
   return (
     <section className="palace-state" aria-label="Palace State">
       <div className="palace-state__toolbar">
-        <p><span>As of {formatTime(snapshot.as_of)}</span></p>
+        <p><span>As of <LocalTime value={snapshot.as_of} /></span></p>
         <div aria-live="polite">
           {failed && <span role="alert">Palace state couldn’t refresh.</span>}
           {refreshing && <span>Refreshing…</span>}
@@ -220,7 +221,7 @@ export function PalaceStateModule() {
 function HealthReport({ report }: { report: HealthReportView }) {
   return <details className="palace-health-report" data-testid="palace-health-report">
     <summary>Health report · {report.findings.length} findings</summary>
-    <p>Read before the pass at {new Date(report.as_of).toLocaleString()} · version {report.version}</p>
+    <p>Read before the pass at <LocalTime value={report.as_of} /> · version {report.version}</p>
     <p>{report.active_units} active memories · {report.clusters.length} clusters · {report.keyword_coverage_percent}% keyword coverage</p>
     <h3>Changes since the previous pass</h3>
     <dl>{Object.entries(report.stats_delta).map(([name, count]) => <div key={name}>
@@ -255,7 +256,7 @@ function LocalCopy({ copy, onDismiss }: { copy: LocalCopyView; onDismiss: (uid: 
     <div className="palace-state__curators" aria-label="Local copy" data-testid="local-copy">
       <div>
         <span>Local copy</span>
-        <strong>{copy.as_of === null ? 'Not made yet' : `As of ${formatTime(copy.as_of)} · ${copy.memories} memories`}</strong>
+        <strong>{copy.as_of === null ? 'Not made yet' : <>As of <LocalTime value={copy.as_of} /> · <Count value={copy.memories} /> memories</>}</strong>
       </div>
       {copy.waiting.length > 0 && (
         <p data-testid="local-copy-waiting">
@@ -282,11 +283,7 @@ function StateGauge({ label, value, warning = false }: { label: string; value: s
 }
 
 function MeasuredGauge({ metric, status, value, suffix = '' }: { metric: string; status: GaugeStatus; value: number | null; suffix?: string }) {
-  const copy = status === 'measured' && value !== null ? `${formatHumanQuantity(value)}${suffix}` : '—'
+  const copy = status === 'measured' && value !== null ? <ExactValue raw={value}>{formatHumanQuantity(value)}{suffix}</ExactValue> : '—'
   const missing = status === 'placeholder' ? 'Not active yet' : 'Not recorded yet'
   return <div className={`palace-state__gauge palace-state__gauge--${status}`} title={status === 'measured' ? undefined : missing}><span>{METRIC_LABELS[metric] ?? metric.replaceAll('_', ' ')}</span><strong>{copy}</strong></div>
-}
-
-function formatTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }

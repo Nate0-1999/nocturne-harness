@@ -19,7 +19,7 @@ import type {
 } from './protocol'
 import { useContributionMap, useScorerAuditionMap } from './ContributionBars'
 import { MemoryCard, Provenance } from './MemoryCard'
-import { formatHumanScore } from './humanNumbers.ts'
+import { Count, ExactValue, LocalTime, Score } from './ExactValue'
 import { Button, Confirm, TextArea } from './kit'
 import { failureMessage, serverMessage } from './requestFailure'
 import { useRackPlugin, useRackSnapshot } from './rack'
@@ -60,7 +60,7 @@ export function MemoryGate({
 }: MemoryGateProps) {
   const wrongUnit =
     gate.stage === 'wrong_resolution' ? (gate.wrong_removed[0] ?? null) : null
-  const localCopy = gate.local_copy_as_of === undefined ? null : clockTime(gate.local_copy_as_of)
+  const localCopy = gate.local_copy_as_of ?? null
   const dialogRef = useRef<HTMLDialogElement>(null)
   const longPressTimerRef = useRef<number | null>(null)
   const longPressStartRef = useRef<{
@@ -388,7 +388,7 @@ export function MemoryGate({
                 ? 'Wrong memory resolution'
                 : localCopy === null
                   ? 'First-turn memory check'
-                  : `First-turn memory check · from the local copy, as of ${localCopy}`}
+                  : <>First-turn memory check · from the local copy, as of <LocalTime value={localCopy} /></>}
             </p>
             <h2 id="memory-gate-title">
               {gate.stage === 'review'
@@ -413,13 +413,13 @@ export function MemoryGate({
               Stage <code>{gate.stage.replace('_', ' ')}</code>
             </span>
             <span>
-              Injection <code>{gate.injection_id}</code>
+              Injection <ExactValue raw={gate.injection_id}>Current review</ExactValue>
             </span>
             <span>
-              Retrieval recipe <code>{gate.scorer_version}</code>
+              Retrieval recipe <ExactValue raw={gate.scorer_version}>View recipe</ExactValue>
             </span>
             <span>
-              Snapshot <time dateTime={gate.snapshot_ts}>{gate.snapshot_ts}</time>
+              Snapshot <LocalTime value={gate.snapshot_ts} />
             </span>
           </div>
         </header>
@@ -451,7 +451,7 @@ export function MemoryGate({
               >
                 <div className="memory-gate__section-heading">
                   <h3 id="near-misses-title">Near misses</h3>
-                  <p>{addedBack.length} added</p>
+                  <p><Count value={addedBack.length} /> added</p>
                 </div>
                 {gate.near_misses.length === 0 ? (
                   <p className="memory-gate__empty">
@@ -488,7 +488,7 @@ export function MemoryGate({
                   {finalMemoryCount}{' '}
                   {finalMemoryCount === 1 ? 'memory' : 'memories'} will be used
                 </strong>
-                <span>{removedCount} removed{deleted.length > 0 ? ` · ${deleted.length} deleted` : ''} · {addedBack.length} added</span>
+                <span><Count value={removedCount} /> removed{deleted.length > 0 ? ` · ${deleted.length} deleted` : ''} · <Count value={addedBack.length} /> added</span>
               </>
             ) : (
               <>
@@ -842,14 +842,11 @@ function MemoryCardFrame({ card, tone, status, action, prompt }: MemoryCardFrame
       prompt={prompt}
       tone={tone}
     >
-      {audition !== undefined && <p className="scorer-preview-mark">Current {formatHumanScore(audition.incumbent_score)} · Proposed {formatHumanScore(audition.preview_score)} · #{audition.preview_rank} {audition.disposition.replaceAll('_', ' ')}</p>}
+      {audition !== undefined && <p className="scorer-preview-mark">Current <Score value={audition.incumbent_score} /> · Proposed <Score value={audition.preview_score} /> · #{audition.preview_rank} {audition.disposition.replaceAll('_', ' ')}</p>}
     </MemoryCard>
   )
 }
 
-function clockTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
-}
 
 function GateAudition({ injectionId }: { injectionId: string }) {
   const { query, events } = useRackPlugin()

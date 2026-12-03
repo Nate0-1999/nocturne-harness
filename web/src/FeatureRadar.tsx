@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { MemoryFeatures } from './protocol'
-import { formatHumanScore } from './humanNumbers'
+import { Score } from './ExactValue'
+import { DISPLAY_FLOOR } from './humanNumbers'
 
 /** Owner, 2026-09-22: a memory card shows score, name and memory; the relevance
  * features pop up as a spider-web chart on hover, for those who want to look. */
@@ -35,7 +36,7 @@ export function FeatureRadar({ features, contributions }: {
 }) {
   const raw = features == null ? null : RADAR_AXES.map(({ key }) => Number(features[key] ?? 0))
   const weighted = contributions == null ? null : RADAR_AXES.map(({ key }) => Number(contributions[key] ?? 0))
-  const weightedMax = weighted === null ? 1 : Math.max(...weighted.map(Math.abs), 0.001)
+  const weightedMax = weighted === null ? 1 : Math.max(...weighted.map(Math.abs), DISPLAY_FLOOR)
   return (
     <figure className="feature-radar" aria-label="Relevance features">
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label="Raw feature scores on a spider web">
@@ -62,11 +63,11 @@ export function FeatureRadar({ features, contributions }: {
         })}
       </svg>
       <figcaption>
-        {RADAR_AXES.map(({ key, label }, index) => (
+        {RADAR_AXES.map(({ key, label }) => (
           <span key={key}>
             <span>{label}</span>
-            <strong>{raw === null || features?.[key] === null ? '—' : formatHumanScore(raw[index])}</strong>
-            {weighted !== null && <em>{contributions?.[key] === null ? '—' : formatHumanScore(weighted[index])}</em>}
+            <strong>{raw === null || features?.[key] === null ? '—' : <Score value={String(features?.[key] ?? 0)} />}</strong>
+            {weighted !== null && <em>{contributions?.[key] === null ? '—' : <Score value={contributions?.[key] ?? 0} />}</em>}
           </span>
         ))}
         <small>{raw === null ? 'Weighted contribution' : weighted === null ? 'Raw features · not weighted yet' : 'Raw features · weighted contribution'}</small>

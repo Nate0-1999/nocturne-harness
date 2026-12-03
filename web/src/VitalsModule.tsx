@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
-import { formatHumanQuantity, formatHumanUsd } from './humanNumbers'
+import { Count, LocalTime, Money } from './ExactValue'
 import { useRackPlugin, useRackSnapshot } from './rack'
 import { CacheHistory, InfrastructureInvoiceForm, SpendDaily, SpendLines, SpendReceipts, SpendReconciliation } from './SpendHistory'
 import { parseVitalsSnapshot, type ReconciliationSnapshot } from './vitals'
@@ -122,7 +122,7 @@ export function VitalsModule() {
   return (
     <section className="spend-table" aria-label="Spend">
       <div className="spend-table__toolbar">
-        <p><span>As of {formatTime(snapshot.as_of)}</span></p>
+        <p><span>As of <LocalTime value={snapshot.as_of} /></span></p>
         <div aria-live="polite">
           {phase === 'failed' && <span role="alert">Spend couldn’t refresh.</span>}
           {phase === 'refreshing' && <span>Refreshing…</span>}
@@ -216,9 +216,8 @@ function SpendRow({
     <tr className={nested ? 'spend-table__model' : purpose ? 'spend-table__purpose' : undefined}>
       <th scope="row">
         {disclosure === undefined ? <span>{name}</span> : (
-          <Button action={disclosure.expanded ? "collapse" : "expand"} variant="bare" type="button" data-tooltip-detail="Show or hide this conversation's models." aria-expanded={disclosure.expanded} onClick={disclosure.toggle}>
+          <Button action={disclosure.expanded ? "collapse" : "expand"} variant="bare" type="button" data-tooltip-detail={`${name} · ${disclosure.count} ${disclosure.count === 1 ? 'model' : 'models'}. Show or hide models.`} aria-expanded={disclosure.expanded} onClick={disclosure.toggle}>
             <span className="spend-table__name" title={name}>{name}</span>
-            <small>{disclosure.count} {disclosure.count === 1 ? 'model' : 'models'}</small>
           </Button>
         )}
         {purpose && <small>Other work</small>}
@@ -234,13 +233,9 @@ function SpendRow({
 }
 
 function Metric({ value }: { value: string }) {
-  return <td>{formatHumanQuantity(value)}</td>
+  return <td><Count value={value} /></td>
 }
 
-function money(value: string | null, receiptLines: number): string {
-  return value === null ? (receiptLines === 0 ? formatHumanUsd('0') : 'Price not reported') : formatHumanUsd(value)
-}
-
-function formatTime(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+function money(value: string | null, receiptLines: number) {
+  return value === null && receiptLines > 0 ? 'Price not reported' : <Money value={value ?? '0'} />
 }
