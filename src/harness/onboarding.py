@@ -228,12 +228,12 @@ def init_nocturne(
 
     values = os.environ if environ is None else environ
     target_home = (home or osimos_home(values)).expanduser().resolve()
-    if verification and target_home == (Path.home() / ".osimos").resolve():
-        raise OnboardingError("Set OSIMOS_HOME to a disposable folder before verification setup.")
     target = target_home / _CONFIG_FILE
     legacy = Path.home() / ".nocturne" / _CONFIG_FILE
     if legacy.is_file() and not (target_home / "adoption.json").is_file():
         raise OnboardingError("An existing Nocturne home was found. Run `nocturne adopt`.")
+    if verification and target_home == (Path.home() / ".osimos").resolve():
+        raise OnboardingError("Set OSIMOS_HOME to a disposable folder before verification setup.")
     if target.exists():
         if verification and not _config_principal(_parse_config(target)).startswith(
             "nocturne-verification-"

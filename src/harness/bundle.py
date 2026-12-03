@@ -127,7 +127,7 @@ def key_names(root: Path) -> list[str]:
     return names
 
 
-def _summary(tool: Path) -> str:
+def _summary(tool: Path, home: Path) -> str:
     """The first line the tool prints for --help: what the agent reads about it."""
     if not os.access(tool, os.X_OK):
         raise OnboardingError(f"tools/{tool.name} is not executable; run chmod +x on it.")
@@ -138,7 +138,10 @@ def _summary(tool: Path) -> str:
             text=True,
             timeout=30,
             stdin=subprocess.DEVNULL,
-            env={name: os.environ[name] for name in _TOOL_ENVIRONMENT if name in os.environ},
+            env={
+                **{name: os.environ[name] for name in _TOOL_ENVIRONMENT if name in os.environ},
+                "OSIMOS_HOME": str(home),
+            },
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise OnboardingError(f"tools/{tool.name} --help did not run: {exc}") from exc
@@ -151,12 +154,12 @@ def _summary(tool: Path) -> str:
     return lines[0][:200]
 
 
-def bundle_record(root: Path) -> BundleRecord:
+def bundle_record(root: Path, home: Path | None = None) -> BundleRecord:
     tools = root / "tools"
     return BundleRecord(
         digest=digest(root),
         tools=[
-            BundleTool(name=tool.name, summary=_summary(tool))
+            BundleTool(name=tool.name, summary=_summary(tool, (home or osimos_home()).resolve()))
             for tool in (sorted(tools.iterdir()) if tools.is_dir() else [])
             if tool.is_file() and tool.name not in _LITTER
         ],
@@ -167,7 +170,7 @@ def bundle_record(root: Path) -> BundleRecord:
 def check(root: Path, home: Path | None = None) -> tuple[WorkflowDefinition, BundleRecord]:
     """The recipe is valid, every tool runs, and every named key is in the vault."""
     definition = bundle_definition(root)
-    record = bundle_record(root)
+    record = bundle_record(root, home)
     held = read_vault(definition.name, home)
     if missing := [name for name in record.keys if name not in held]:
         raise OnboardingError(

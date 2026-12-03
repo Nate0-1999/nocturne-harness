@@ -41,12 +41,13 @@ def user(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_init_beside_legacy_home_gives_adopt_command_without_writing(user):
+@pytest.mark.parametrize("flags", [[], ["--verification"]])
+def test_init_beside_legacy_home_gives_adopt_command_without_writing(user, flags):
     """A-041: a routine init beside a working Palace must not mint another identity."""
     src = source_home(user)
     before = (src / "env").read_bytes()
     err = io.StringIO()
-    assert cli.main(["init", "--offline"], stderr=err) == 2
+    assert cli.main(["init", "--offline", *flags], stderr=err) == 2
     assert "nocturne adopt" in err.getvalue()
     assert not (user / ".osimos").exists()
     assert (src / "env").read_bytes() == before
