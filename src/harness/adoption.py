@@ -5,16 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shlex
 import shutil
 import stat
 import subprocess
 import tempfile
-from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from harness.lifecycle import _fsync_directory, _wait_for_postgres
+from harness.lifecycle import _POSTGRES_IMAGE, _fsync_directory, _wait_for_postgres
 from harness.onboarding import (
     _LOCAL_STORAGE_KEYS,
     SPINE_URL,
@@ -24,9 +22,12 @@ from harness.onboarding import (
     _compose_project,
     _load_profile,
     _parse_config,
+    _parse_palace_mode,
     _parse_port,
     _parse_postgres_volume,
     _port_available,
+    _resolve_home,
+    adoption_receipt,
     load_config,
     osimos_home,
     selected_home,
@@ -61,12 +62,16 @@ def _local_identity(config: NocturneConfig) -> dict:
         raise OnboardingError(
             f"No original postgres container remains. Run `docker volume inspect {volume}` first. "
             "If it is missing, recover the original volume before continuing. If it exists, "
-            "set OLD_COMPOSE_FILE to the docker-compose.yml in the original installation's "
-            "harness/resources directory. Start only its database: "
-            f"NOCTURNE_POSTGRES_VOLUME={volume} docker compose -p {project} "
-            f'--env-file {shlex.quote(str(config.path))} -f "$OLD_COMPOSE_FILE" '
-            "up -d --wait --no-deps --pull never postgres. "
-            "Leave the old app stopped and run adopt again."
+            "run this command to start only its database, then retry adopt:\n"
+            f"docker compose -p {project} -f - up -d --wait --pull never postgres <<'OSIMOS_DB'\n"
+            "services:\n  postgres:\n"
+            f"    image: {_POSTGRES_IMAGE}\n"
+            "    network_mode: none\n"
+            "    command: [postgres, -c, listen_addresses=127.0.0.1]\n"
+            "    volumes: [retained:/var/lib/postgresql/data]\n"
+            "    healthcheck:\n      test: [CMD, pg_isready, -U, spine, -d, spine]\n"
+            "      interval: 2s\n"
+            f"volumes:\n  retained:\n    external: true\n    name: {volume}\nOSIMOS_DB"
         )
     if len(ids) != 1:
         raise OnboardingError(
@@ -132,14 +137,14 @@ async def _remote_identity(config: NocturneConfig) -> dict:
                 graph = await client.memory_graph(
                     MemoryGraphQuery(principal_id=config.principal_id, memory_ids=None)
                 )
-                if (
-                    graph.nodes
-                    and (memory := graph.nodes[0].get("memory"))
-                    and isinstance(memory, dict)
-                    and memory.get("principal_id") == config.principal_id
-                    and memory.get("memory_id")
-                ):
-                    return {"url": config.spine_url, "row": str(memory["memory_id"])}
+                for node in graph.nodes:
+                    memory = node.get("memory")
+                    if (
+                        isinstance(memory, dict)
+                        and memory.get("principal_id") == config.principal_id
+                        and memory.get("memory_id")
+                    ):
+                        return {"url": config.spine_url, "row": str(memory["memory_id"])}
     except SpineClientError as exc:
         raise OnboardingError(
             "Could not authenticate and read the original remote Palace."
@@ -164,6 +169,11 @@ def _translate(path: Path, source: Path, destination: Path) -> NocturneConfig:
     if translated.get("OSIMOS_PALACE_MODE") == "remote":
         for key in _LOCAL_STORAGE_KEYS:
             translated.pop(key, None)
+        if version in {"1", "2"}:
+            # The historical v3 transition assumes a local DB. Keep the explicit remote route.
+            translated["OSIMOS_CONFIG_VERSION"] = "6"
+            translated.setdefault("OSIMOS_TARGETS", "{}")
+            translated.setdefault("OSIMOS_TRANSCRIPT_BACKUP", "false")
     else:
         project = _compose_project(source, "nocturne")
         default = f"{project}_nocturne_postgres" if version in {"1", "2"} else ""
@@ -173,13 +183,12 @@ def _translate(path: Path, source: Path, destination: Path) -> NocturneConfig:
             OSIMOS_VOLUME_EXTERNAL="true",
             OSIMOS_POSTGRES_VOLUME=volume,
         )
-    # Apply the original v2 volume transition with the source project's default.
-    if version in {"1", "2"}:
-        if "NOCTURNE_POSTGRES_VOLUME" in values:
-            raise OnboardingError("The pre-v3 profile has an ambiguous volume pointer.")
-        if version == "1":
-            translated["OSIMOS_BACKUP_GENERATIONS"] = "5"
-        translated["OSIMOS_CONFIG_VERSION"] = "3"
+        if version in {"1", "2"}:
+            if "NOCTURNE_POSTGRES_VOLUME" in values:
+                raise OnboardingError("The pre-v3 profile has an ambiguous volume pointer.")
+            if version == "1":
+                translated["OSIMOS_BACKUP_GENERATIONS"] = "5"
+            translated["OSIMOS_CONFIG_VERSION"] = "3"
     _atomic_write_config(path, "".join(f"{k}={json.dumps(v)}\n" for k, v in translated.items()))
     return _load_profile(path.parent, {})
 
@@ -215,21 +224,17 @@ def _copy_home(source: Path, staging: Path) -> None:
 
 def adopt(source: Path | None = None) -> NocturneConfig:
     destination = osimos_home()
-    receipt = destination / _RECEIPT
-    if receipt.is_file() and not receipt.is_symlink():
-        config = load_config(home=destination)
-        saved = json.loads(receipt.read_text())
-        if source is not None and str(source.expanduser().resolve()) != saved["source"]:
+    saved = adoption_receipt(destination)
+    if saved is not None:
+        if source is not None and str(_resolve_home(source)) != saved["source"]:
             raise OnboardingError("This home was adopted from a different source.")
-        if saved["destination"] != str(destination):
-            raise OnboardingError("The adoption receipt belongs to another home.")
-        return config
-    source = (source or Path.home() / ".nocturne").expanduser().resolve()
+        return load_config(home=destination)
+    source = _resolve_home(source or Path.home() / ".nocturne")
     if source.is_relative_to(destination) or destination.is_relative_to(source):
         raise OnboardingError("The source and destination must be separate folders.")
     if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
         raise OnboardingError("Move the nonempty destination aside before adopting.")
-    if not (source / "env").is_file() or (source / _RECEIPT).exists():
+    if adoption_receipt(source) is not None or not (source / "env").is_file():
         raise OnboardingError("Choose the original Nocturne home with its private env file.")
     for profile in [source / "env", *source.glob("palaces/*/env")]:
         if profile.is_symlink() or (
@@ -239,26 +244,21 @@ def adopt(source: Path | None = None) -> NocturneConfig:
             raise OnboardingError(
                 "A Palace profile must be its own directory and env file, not a link."
             )
+        if not profile.is_file():
+            raise OnboardingError("Each Palace profile needs a regular env file.")
         if not profile.resolve().is_relative_to(source):
             raise OnboardingError("The source profile points outside its private tree.")
         values = _parse_config(profile)
-        if destination == (Path.home() / ".osimos").resolve() and values.get(
-            "PRINCIPAL_ID", ""
-        ).startswith("nocturne-verification-"):
+        if destination in {
+            (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
+        } and values.get("PRINCIPAL_ID", "").startswith("nocturne-verification-"):
             raise OnboardingError(
                 "Set OSIMOS_HOME to a disposable folder before adopting a verification home."
             )
         if not _port_available(_parse_port(values.get("NOCTURNE_PORT", "8765"), "NOCTURNE_PORT")):
             raise OnboardingError("Stop the old daemon and its launchers before adopting.")
-        if values.get("NOCTURNE_PALACE_MODE", "local") == "local":
-            try:
-                endpoint = urlsplit(values.get("SPINE_URL", SPINE_URL))
-                palace_port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
-            except ValueError as exc:
-                raise OnboardingError(
-                    "The old local Palace SPINE_URL has an invalid port."
-                ) from exc
-            if not _port_available(palace_port):
+        if _parse_palace_mode(values.get("NOCTURNE_PALACE_MODE", "local")) == "local":
+            if not _port_available(urlsplit(SPINE_URL).port):
                 raise OnboardingError(
                     "Stop the old local Palace HTTP service. Keep its postgres container."
                 )
@@ -271,7 +271,7 @@ def adopt(source: Path | None = None) -> NocturneConfig:
             relative = path.parent.relative_to(staging)
             config = _translate(path, source / relative, destination / relative)
             if config.palace_mode == "local":
-                storage = _local_identity(replace(config, home=source / relative))
+                storage = _local_identity(config)
             else:
                 storage = asyncio.run(_remote_identity(config))
             key = relative.as_posix()

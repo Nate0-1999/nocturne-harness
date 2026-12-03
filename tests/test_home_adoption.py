@@ -33,6 +33,16 @@ def source_home(root: Path, *, restored: bool = False) -> Path:
     return source
 
 
+def local_identity(config):
+    return {
+        "project": config.compose_project,
+        "volume": config.active_postgres_volume,
+        "cluster": "1",
+        "schema": "0033",
+        "row": "fixture",
+    }
+
+
 @pytest.fixture
 def user(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -77,7 +87,7 @@ def test_killed_adoption_commits_once(user, monkeypatch, edge):
     def storage(config):
         assert config.compose_project == "nocturne"
         assert config.active_postgres_volume == "nocturne_nocturne_postgres"
-        return {"project": config.compose_project, "volume": config.active_postgres_volume}
+        return local_identity(config)
 
     monkeypatch.setattr(adoption, "_local_identity", storage)
     rename = os.rename
@@ -111,7 +121,7 @@ def test_restored_pointer_required_and_never_taken_from_shell(user, monkeypatch)
     volume = "nocturne_restore_" + "0" * 25 + "1"
     monkeypatch.setenv("OSIMOS_HOME", str(user / "custom"))
     monkeypatch.setenv("OSIMOS_POSTGRES_VOLUME", "foreign")
-    monkeypatch.setattr(adoption, "_local_identity", lambda c: {"project": c.compose_project})
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
     config = adoption.adopt(src)
     assert config.active_postgres_volume == volume
     assert config.compose_project == "nocturne"
@@ -121,6 +131,24 @@ def test_restored_pointer_required_and_never_taken_from_shell(user, monkeypatch)
     with pytest.raises(onboarding.OnboardingError, match="volume is missing"):
         onboarding.up_nocturne()
     assert not (config.home / "transcripts").exists()
+    # Once the volume exists, inspect the actual first Compose invocation from up.
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(onboarding, "_docker_volume_exists", lambda name: name == volume)
+    monkeypatch.setattr(
+        onboarding, "_daemon_preflight", lambda _: SimpleNamespace(existing=False, failures=[])
+    )
+    monkeypatch.setattr(onboarding, "_warn_if_low_disk", lambda *a, **kw: None)
+
+    def observe(command, *, env, **kwargs):
+        assert command[:2] == ["docker", "compose"] and str(config.path) in command
+        assert env is not None and "OSIMOS_POSTGRES_VOLUME" not in env
+        assert "NOCTURNE_HOME" not in env
+        raise InterruptedError("observed Compose environment")
+
+    monkeypatch.setattr(onboarding.subprocess, "run", observe)
+    with pytest.raises(InterruptedError, match="observed Compose environment"):
+        onboarding.up_nocturne()
 
 
 def test_rollback_and_nested_profile_keep_separate_local_writes(user, monkeypatch):
@@ -144,10 +172,10 @@ def test_rollback_and_nested_profile_keep_separate_local_writes(user, monkeypatc
 
     async def verify_remote(c):
         assert c.spine_url == "http://127.0.0.1:41000"
-        return {"url": c.spine_url}
+        return {"url": c.spine_url, "row": "fixture"}
 
     monkeypatch.setattr(adoption, "_remote_identity", verify_remote)
-    monkeypatch.setattr(adoption, "_local_identity", lambda c: {"project": c.compose_project})
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
     config = adoption.adopt()
     assert config.home == user / ".osimos" / "palaces" / "mirror"
     onboarding.set_transcript_backup(config, True)
@@ -201,7 +229,7 @@ def test_verification_source_refused_before_staging(user, monkeypatch):
             'PRINCIPAL_ID="local"', 'PRINCIPAL_ID="nocturne-verification-test"'
         )
     )
-    monkeypatch.setattr(adoption, "_local_identity", lambda c: {"project": c.compose_project})
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
     err = io.StringIO()
     assert cli.main(["adopt"], stderr=err) == 2
     assert "disposable" in err.getvalue() and not (user / ".osimos").exists()
@@ -251,7 +279,7 @@ def test_custom_source_and_root_named_palaces(user, monkeypatch):
     dest = user / "palaces" / "ordinary-home"
     monkeypatch.setenv("OSIMOS_HOME", str(dest))
     project = adoption._compose_project(src, "nocturne")
-    monkeypatch.setattr(adoption, "_local_identity", lambda c: {"project": c.compose_project})
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
     assert cli.main(["adopt", "--source", str(src)]) == 0
     assert onboarding.load_config().active_postgres_volume == f"{project}_nocturne_postgres"
 
@@ -288,7 +316,7 @@ def test_unusable_layout_stops_with_actionable_error(user, monkeypatch, fault):
         (folder / "env").write_bytes((src / "env").read_bytes())
         (folder / "env").chmod(0o600)
         (folder.parent / "alias").symlink_to("mirror")
-    monkeypatch.setattr(adoption, "_local_identity", lambda c: {"project": c.compose_project})
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
     err = io.StringIO()
     assert cli.main(["adopt"], stderr=err) == 2
     assert message in err.getvalue().lower()
@@ -306,8 +334,9 @@ def test_symlinked_home_keeps_default_guard(user, monkeypatch):
     source_home(user)
     monkeypatch.setenv("HOME", str(link))
     monkeypatch.delenv("NOCTURNE_HOME")
+    monkeypatch.setenv("OSIMOS_HOME", str(user / "unrelated-new"))
     with pytest.raises(onboarding.OnboardingError, match="adopt"):
-        onboarding.load_config()
+        onboarding.load_config(home=link / ".osimos")
 
 
 def test_child_environment_resolves_relative_home(user, monkeypatch):
@@ -323,25 +352,37 @@ def test_removed_container_has_recovery_instructions(user, monkeypatch):
 
     config = onboarding.NocturneConfig(user, "", "", "", "test")
     monkeypatch.setattr(adoption, "_docker", lambda *args: "")
-    with pytest.raises(onboarding.OnboardingError, match="docker volume inspect"):
+    with pytest.raises(onboarding.OnboardingError, match="docker volume inspect") as error:
         adoption._local_identity(config)
+    assert "OLD_COMPOSE_FILE" not in str(error.value)
+    assert "external: true" in str(error.value) and "--pull never" in str(error.value)
 
 
-def test_running_local_palace_prevents_adoption(user, monkeypatch):
+@pytest.mark.parametrize("legacy_url", ["", "http://127.0.0.1", "http://127.0.0.1:1"])
+def test_running_local_palace_prevents_adoption(user, monkeypatch, legacy_url):
     """A-041: a local Palace that is still accepting requests can race the cut."""
     import socket
 
     from harness import adoption
 
-    src = source_home(user)
-    monkeypatch.setattr(adoption, "_local_identity", lambda c: {"project": c.compose_project})
+    src = source_home(user, restored=True)
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
+        monkeypatch.setattr(adoption, "SPINE_URL", f"http://127.0.0.1:{listener.getsockname()[1]}")
+        checked = []
+
+        def available(port):
+            checked.append(port)
+            return onboarding._port_available(port) if port == listener.getsockname()[1] else True
+
+        monkeypatch.setattr(adoption, "_port_available", available)
         with (src / "env").open("a") as f:
-            f.write(f'SPINE_URL="http://127.0.0.1:{listener.getsockname()[1]}"\n')
+            f.write(f'SPINE_URL="{legacy_url}"\n')
         err = io.StringIO()
         assert cli.main(["adopt"], stderr=err) == 2
+        assert checked == [48239, listener.getsockname()[1]]
         assert "Stop the old local Palace" in err.getvalue() and not (user / ".osimos").exists()
 
 
@@ -356,49 +397,61 @@ async def test_receipt_error_stops_toolset_cleanly(user):
 
 
 @pytest.mark.asyncio
-async def test_linux_private_paths_cover_both_trees_and_profiles(user, monkeypatch):
-    """A-084: every private configuration and vault must be in the Linux deny inventory."""
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+@pytest.mark.parametrize("adopted", [False, True])
+async def test_private_paths_cover_all_profiles(user, monkeypatch, platform, adopted):
+    """A-084: every file tool and the Linux shell must mask all known profile roots."""
     import json
     import sys
 
     from harness import pydantic_harness_adapter as adapter
     from harness.toolset import ToolsetError, open_standard_toolset
 
-    dest, old = user / "adopted", user / "original"
-    for root in (dest, old):
-        (root / "palaces/nested").mkdir(parents=True)
-        (root / "env").touch()
-        (root / "palaces/nested/env").touch()
-    (dest / "adoption.json").write_text(
-        json.dumps(
-            {
-                "source": str(old),
-                "destination": str(dest),
-                "profiles": {".": {}, "palaces/nested": {}},
-            }
+    dest, old = user / "current", user / "original"
+    roots = [dest, user / ".nocturne"]
+    if adopted:
+        roots.append(old)
+    profiles = [root / rel for root in roots for rel in (".", "palaces/nested", "palaces/sibling")]
+    for profile in profiles:
+        (profile / "vault").mkdir(parents=True)
+        (profile / "env").touch()
+    if adopted:
+        (dest / "adoption.json").write_text(
+            json.dumps(
+                {
+                    "source": str(old),
+                    "destination": str(dest),
+                    "profiles": {
+                        p.relative_to(dest).as_posix(): {
+                            "identity": ["m", "p"],
+                            "storage": {"url": "http://127.0.0.1:48919", "row": "fixture"},
+                        }
+                        for p in profiles
+                        if p.is_relative_to(dest)
+                    },
+                }
+            )
         )
-    )
+    (dest / "palace-selection").write_text("nested")
+    monkeypatch.setattr(sys, "platform", platform)
+    if platform == "linux":
+        monkeypatch.setattr(adapter.shutil, "which", lambda _: sys.executable)
+        monkeypatch.setattr(adapter, "network_filter", lambda path: path.touch())
     for selected in (dest, dest / "palaces/nested"):
-        profiles = {root / rel for root in (old, dest) for rel in (".", "palaces/nested")}
-        for profile in profiles:
-            (profile / "vault").mkdir(exist_ok=True)
-        with monkeypatch.context() as linux:
-            # Inspect the generated mount plan without starting a shell or reading private files.
-            linux.setattr(sys, "platform", "linux")
-            linux.setattr(adapter.shutil, "which", lambda _: sys.executable)
-            linux.setattr(adapter, "network_filter", lambda path: path.touch())
-            tools = await open_standard_toolset(home=selected, cwd=user, workspace_root=user)
-            try:
+        tools = await open_standard_toolset(home=selected, cwd=user, workspace_root=user)
+        try:
+            if platform == "linux":
                 _, _, command = tools._shell_command({"command": "true"})
-                for profile in profiles:
+            for profile in profiles:
+                with pytest.raises(ToolsetError, match="The Palace env holds private credentials."):
+                    tools._preflight("read", str(profile / "env"))
+                with pytest.raises(ToolsetError, match="vault"):
+                    tools._preflight("read", str(profile / "vault" / "empty-marker"))
+                if platform == "linux":
                     assert f"{profile / 'env'} " in command
                     assert f"--tmpfs {profile / 'vault'} " in command
-                    with pytest.raises(
-                        ToolsetError, match="The Palace env holds private credentials."
-                    ):
-                        tools._preflight("read", str(profile / "env"))
-            finally:
-                await tools.close()
+        finally:
+            await tools.close()
 
 
 def test_bundle_uses_selected_home(user, monkeypatch):
@@ -441,3 +494,161 @@ def test_compose_child_uses_only_recorded_settings(user, monkeypatch):
             and "OSIMOS_POSTGRES_VOLUME" not in environment
             and "NOCTURNE_HOME" not in environment
         )
+
+
+@pytest.mark.parametrize("version", ["1", "2", "6"])
+def test_early_remote_profile_preserves_its_owned_graph_node(user, monkeypatch, version):
+    """A-041: remote ownership evidence can follow a different principal's node."""
+    from types import SimpleNamespace
+
+    from harness import adoption
+
+    source = source_home(user)
+    profile = source / "env"
+    text = profile.read_text().replace('VERSION="2"', f'VERSION="{version}"')
+    profile.write_text(
+        text
+        + 'NOCTURNE_PALACE_MODE="remote"\nNOCTURNE_POSTGRES_VOLUME="unrelated"\nSPINE_URL="http://127.0.0.1:48153"\n'
+    )
+
+    async def transcripts(self, principal):
+        return SimpleNamespace(principal_id=principal, records=[])
+
+    async def graph(self, query):
+        return SimpleNamespace(
+            nodes=[
+                {"memory": {"principal_id": "other", "memory_id": "first"}},
+                {"memory": {"principal_id": query.principal_id, "memory_id": "mine"}},
+            ]
+        )
+
+    monkeypatch.setattr(adoption.SpineClient, "transcripts", transcripts)
+    monkeypatch.setattr(adoption.SpineClient, "memory_graph", graph)
+    config = adoption.adopt(source)
+    assert config.palace_mode == "remote" and config.postgres_volume is None
+    assert onboarding.adoption_receipt(config.home)["profiles"]["."]["storage"]["row"] == "mine"
+
+
+def test_fresh_remote_home_loads_without_a_receipt(user, monkeypatch):
+    """A-041: fresh remote installs must reopen without a local database project receipt."""
+    monkeypatch.setattr(onboarding, "_ensure_tool_runtimes", lambda *a, **kw: None)
+    root = user / "remote"
+    onboarding.init_nocturne(
+        home=root,
+        remote="http://127.0.0.1:48153",
+        verification=True,
+        environ={"SPINE_TOKEN": "fixture", "OPENROUTER_API_KEY": "fixture"},
+        prompt=lambda _: "n",
+    )
+    config = onboarding.load_config(home=root)
+    assert config.palace_mode == "remote" and config.home == root
+    assert config.postgres_volume is None and onboarding.adoption_receipt(root) is None
+
+
+@pytest.mark.parametrize(
+    "command", [["init", "--offline"], ["workflow", "new", "recipe"], ["adopt"]]
+)
+@pytest.mark.parametrize("kind", ["malformed", "link", "dangling"])
+def test_invalid_receipt_precedes_dispatch(user, monkeypatch, command, kind):
+    """A-041: every command must stop before acting on a damaged or linked receipt."""
+    target = user / ".osimos"
+    target.mkdir()
+    receipt = target / "adoption.json"
+    if kind == "malformed":
+        receipt.write_text("{}")
+    else:
+        receipt.symlink_to(user / "copy")
+        if kind == "link":
+            (user / "copy").write_text("{}")
+    monkeypatch.chdir(user)
+    err = io.StringIO()
+    assert cli.main(command, stderr=err) == 2
+    assert "adoption receipt" in err.getvalue()
+    assert not (user / "recipe").exists() and not (target / "env").exists()
+
+
+def test_parent_receipt_must_record_the_nested_profile(user):
+    """A-041: an unrelated parent installation cannot claim a fresh custom root."""
+    import json
+
+    root = user / "installation"
+    fresh = root / "palaces" / "independent"
+    fresh.mkdir(parents=True)
+    (root / "env").touch()
+    assert onboarding.installation_root(fresh) == fresh
+    receipt = root / "adoption.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "destination": str(root),
+                "source": str(user / "old"),
+                "profiles": {
+                    ".": {
+                        "identity": ["m", "p"],
+                        "storage": {"url": "http://127.0.0.1:48919", "row": "fixture"},
+                    }
+                },
+            }
+        )
+    )
+    assert onboarding.installation_root(fresh) == fresh
+    receipt.unlink()
+    receipt.symlink_to(user / "missing")
+    with pytest.raises(onboarding.OnboardingError, match="adoption receipt"):
+        onboarding.installation_root(fresh)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "source-loop",
+        "override-loop",
+        "selection",
+        "directory-env",
+        "verification-old-default",
+        "empty-mode",
+    ],
+)
+def test_invalid_paths_and_profile_modes_stop_before_commit(user, monkeypatch, case):
+    """A-041: ambiguous sources and unsafe destinations cannot commit an adoption."""
+    from harness import adoption
+
+    source = source_home(user, restored=True).rename(user / "original")
+    target = user / ".osimos"
+    args = ["adopt", "--source", str(source)]
+    monkeypatch.setattr(adoption, "_local_identity", local_identity)
+    if case.endswith("loop"):
+        loop = user / "cycle"
+        loop.symlink_to(loop)
+        monkeypatch.setenv("NOCTURNE_HOME", str(loop))
+        args = ["adopt", "--source", str(loop)] if case == "source-loop" else ["doctor"]
+        expected = "link"
+    elif case == "selection":
+        target.mkdir()
+        (target / "palace-selection").symlink_to("missing")
+        with pytest.raises(onboarding.OnboardingError, match="palace-selection"):
+            onboarding.selected_home(target)
+        return
+    elif case == "directory-env":
+        (source / "palaces/bad/env").mkdir(parents=True)
+        expected = "file"
+    elif case == "verification-old-default":
+        path = source / "env"
+        path.write_text(
+            path.read_text().replace(
+                'PRINCIPAL_ID="local"', 'PRINCIPAL_ID="nocturne-verification-test"'
+            )
+        )
+        target = user / ".nocturne"
+        monkeypatch.setenv("OSIMOS_HOME", str(target))
+        expected = "disposable"
+    else:
+        path = source / "env"
+        path.write_text(path.read_text().replace('MODE="local"', 'MODE=""'))
+        monkeypatch.setattr(
+            adoption, "_copy_home", lambda *args: pytest.fail("invalid mode reached copy")
+        )
+        expected = "must be local or remote"
+    err = io.StringIO()
+    assert cli.main(args, stderr=err) == 2
+    assert expected in err.getvalue() and not target.exists()

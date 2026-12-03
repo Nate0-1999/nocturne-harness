@@ -78,7 +78,7 @@ from pydantic_core import to_jsonable_python
 from spine.tokens import cl100k_token_count
 
 from harness.envelope import generate_ulid
-from harness.onboarding import adoption_receipt, installation_root, osimos_home
+from harness.onboarding import _home_and_receipt, osimos_home, selected_home
 from harness.progressive_prompt import rendered_location
 from harness.project_path import project_environment, repository_root
 from harness.shell_fence import deny_paths, linux_fence, network_filter
@@ -398,19 +398,24 @@ def _unique_ending(original: str) -> str:
 
 def _private_profile_homes(home: Path, *, all_profiles: bool = True) -> set[Path]:
     roots = {home, Path.home() / ".nocturne"}
-    base = installation_root(home)
-    receipt = adoption_receipt(base)
+    base, receipt = _home_and_receipt(home)
     if receipt:
         source = Path(receipt["source"])
         roots.update((base, source, source / home.relative_to(base)))
     if all_profiles:
-        for root in (base, source) if receipt else (base,):
-            roots.add(root)
+        roots.add(base)
+        if (
+            not receipt
+            and home.parent.name == "palaces"
+            and selected_home(home.parent.parent) == home
+        ):
+            roots.add(home.parent.parent)
+        for root in tuple(roots):
             roots.update(p for p in (root / "palaces").glob("*") if p.is_dir())
     return roots
 
 
-def _linux_private_paths(home: Path) -> set[Path]:
+def _private_paths(home: Path) -> set[Path]:
     return {
         (root / name).resolve()
         for root in _private_profile_homes(home)
@@ -718,16 +723,13 @@ class PydanticHarnessToolset:
 
     def _preflight(self, tool_name: str, raw_path: object, *, default: str | None = None) -> Path:
         target = self._target(raw_path, default=default)
-        if tool_name in _READ_TOOLS:
-            private = _linux_private_paths(self._home) if sys.platform == "linux" else self._vaults
-            # WALL credentials / A-084: copied and retained profiles both need their env masked.
-            if target.name == "env" and target in private:
-                raise ToolsetError("The Palace env holds private credentials.")
-            # WALL credentials / A-084: only a bundle's tools read its vault.
-            if any(target.is_relative_to(path) for path in private):
-                raise ToolsetError(
-                    "The vault holds workflow keys; only a bundle's own tools read it."
-                )
+        private = _private_paths(self._home)
+        # WALL credentials / A-084: copied and retained profiles both need their env masked.
+        if target.name == "env" and target in private:
+            raise ToolsetError("The Palace env holds private credentials.")
+        # WALL credentials / A-084: only a bundle's tools read its vault.
+        if any(target.is_relative_to(path) for path in private):
+            raise ToolsetError("The vault holds workflow keys; only a bundle's own tools read it.")
         if (
             tool_name in _READ_TOOLS
             and _credential_path(target)
@@ -912,6 +914,7 @@ class PydanticHarnessToolset:
             raise ValueError(f"Invalid regex pattern: {exc}") from exc
         results = []
         truncated = False
+        private = _private_paths(self._home)
         for path in [target] if target.is_file() else sorted(target.rglob("*")):
             relative = path.relative_to(target)
             if any(part.startswith(".") for part in relative.parts):
@@ -919,7 +922,11 @@ class PydanticHarnessToolset:
             if glob and not fnmatch.fnmatch(str(relative), glob):
                 continue
             resolved = path.resolve()
-            if not _inside(target, resolved) or not resolved.is_file():
+            if (
+                not _inside(target, resolved)
+                or any(resolved.is_relative_to(p) for p in private)
+                or not resolved.is_file()
+            ):
                 continue
             try:
                 raw = resolved.read_bytes()
@@ -1218,7 +1225,7 @@ class PydanticHarnessToolset:
             if environment_target is not None:
                 writable.append(environment_target)
             arguments = linux_fence(writable=writable, remote=remote)
-            credentials = _linux_private_paths(self._home)
+            credentials = _private_paths(self._home)
             credentials.update(Path.home() / name for name in _CREDENTIAL_SEGMENTS)
             credentials.add(Path.home() / ".config/gcloud")
             # F217: a command assembled at runtime cannot bypass the credential-path wall.

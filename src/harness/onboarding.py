@@ -211,7 +211,12 @@ def _resolve_home(path: Path) -> Path:
         raise OnboardingError(
             "The default Osimos home is a symlink. Move it aside before continuing."
         )
-    path = path.resolve()
+    try:
+        path = path.resolve(strict=True)
+    except FileNotFoundError:
+        path = path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise OnboardingError("Cannot resolve the home path. Check for a circular link.") from exc
     if path.exists() and not path.is_dir():
         raise OnboardingError("The Osimos home must be a directory. Move the file aside.")
     return path
@@ -220,19 +225,20 @@ def _resolve_home(path: Path) -> Path:
 def require_adoption(home: Path | None = None, environ: Mapping[str, str] | None = None) -> Path:
     values = os.environ if environ is None else environ
     target = _resolve_home(home) if home is not None else osimos_home(values)
+    _, receipt = _home_and_receipt(target)
     default_source = Path.home() / ".nocturne"
     profile = target / _CONFIG_FILE
     if profile.is_file() and any(k.startswith("NOCTURNE_") for k in _parse_config(profile)):
         source = target
     elif (
-        (target / "adoption.json").is_file()
+        receipt is not None
         or (home is not None and target != (Path.home() / ".osimos").resolve())
-        or values.get("OSIMOS_HOME", "").strip()
+        or (home is None and values.get("OSIMOS_HOME", "").strip())
     ):
         return target
     else:
         old = values.get("NOCTURNE_HOME", "").strip()
-        source = Path(old).expanduser() if old else default_source
+        source = _resolve_home(Path(old)) if old else default_source
         if (
             old
             and not (source / _CONFIG_FILE).is_file()
@@ -253,7 +259,7 @@ def selected_home(root: Path) -> Path:
     from harness.palaces import palace_home
 
     selection = root / "palace-selection"
-    if selection.exists() and not selection.is_file():
+    if (selection.exists() or selection.is_symlink()) and not selection.is_file():
         raise OnboardingError(
             "palace-selection must be a file containing the selected Palace name."
         )
@@ -261,12 +267,17 @@ def selected_home(root: Path) -> Path:
 
 
 def installation_root(home: Path) -> Path:
-    parent = home.parent.parent
-    if (home / "adoption.json").exists() or home.parent.name != "palaces":
-        return home
-    return (
-        parent if (parent / "adoption.json").exists() or (parent / _CONFIG_FILE).is_file() else home
-    )
+    return _home_and_receipt(home)[0]
+
+
+def _home_and_receipt(home: Path) -> tuple[Path, dict | None]:
+    receipt = adoption_receipt(home)
+    if receipt is None and home.parent.name == "palaces":
+        parent = home.parent.parent
+        parent_receipt = adoption_receipt(parent)
+        if parent_receipt and home.relative_to(parent).as_posix() in parent_receipt["profiles"]:
+            return parent, parent_receipt
+    return home, receipt
 
 
 def adoption_receipt(root: Path) -> dict | None:
@@ -281,8 +292,27 @@ def adoption_receipt(root: Path) -> dict | None:
             saved["destination"] != str(root)
             or not Path(saved["source"]).is_absolute()
             or not isinstance(saved["profiles"], dict)
+            or "." not in saved["profiles"]
         ):
             raise ValueError
+        for name, profile in saved["profiles"].items():
+            if name != "." and not re.fullmatch(r"palaces/[a-z][a-z0-9-]{0,29}", name):
+                raise ValueError
+            identity, storage = profile["identity"], profile["storage"]
+            if (
+                not isinstance(identity, list)
+                or len(identity) != 2
+                or not all(isinstance(value, str) and value for value in identity)
+                or not isinstance(storage, dict)
+            ):
+                raise ValueError
+            fields = (
+                ("url", "row")
+                if "url" in storage
+                else ("project", "volume", "cluster", "schema", "row")
+            )
+            if not all(isinstance(storage.get(key), str) and storage[key] for key in fields):
+                raise ValueError
         return saved
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise OnboardingError(
@@ -426,8 +456,7 @@ def load_config(*, home: Path | None = None) -> NocturneConfig:
 
     target_home = selected_home(require_adoption(home))
     config = _load_profile(target_home, os.environ)
-    root = installation_root(target_home)
-    saved = adoption_receipt(root)
+    root, saved = _home_and_receipt(target_home)
     if saved or config.compose_project.startswith("nocturne"):
         try:
             if not saved:
