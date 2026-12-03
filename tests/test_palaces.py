@@ -146,3 +146,42 @@ def test_remote_init_against_a_named_palace_carries_its_name(tmp_path, monkeypat
         config = load_config(home=home)
         assert config.palace_name == name
         assert config.process_environment({})["OSIMOS_PALACE_NAME"] == name
+
+
+@pytest.mark.parametrize("brand", ["nocturne", "osimos"])
+def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
+    tmp_path, monkeypatch, brand
+):
+    """SPEC D.2 166: duplicate advice must lead to the recorded service and its own custody."""
+    from harness.deploy import CLOUD_RUN_SERVICE
+
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
+    config = NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    _write_config(config)
+    cloud = PalaceCloud(config)
+    name = "staging"
+    resource = f"{brand}-palace-{name}"
+    row = {
+        "metadata": {"name": resource, "labels": {f"{brand}-palace": name}},
+        "spec": {"template": {"spec": {"containers": [{"env": []}]}}},
+        "status": {"url": "http://127.0.0.1:8001"},
+    }
+    main = {"metadata": {"name": CLOUD_RUN_SERVICE}, "status": {"url": config.spine_url}}
+    monkeypatch.setattr(cloud, "_json_list", lambda _: [main, row])
+    keys = []
+    monkeypatch.setattr(cloud, "_access_secret", lambda key: keys.append(key) or "token")
+    with pytest.raises(OnboardingError, match="nocturne palace use staging"):
+        palace_nocturne("new", name, cloud=cloud)
+    palace_nocturne("use", name, cloud=cloud)
+    assert keys == [resource + "-token"]
+    output = io.StringIO()
+    palace_nocturne("list", None, cloud=cloud, stdout=output)
+    assert "* staging" in output.getvalue()
+    palace_nocturne("use", "main", cloud=cloud)
+    receipts = []
+    monkeypatch.setattr(cloud, "memory_count", lambda record: 0)
+    monkeypatch.setattr(cloud, "drop", lambda _, record: receipts.append(record))
+    palace_nocturne("drop", name, cloud=cloud, prompt=lambda _: name)
+    assert receipts[0]["service"] == resource
+    assert receipts[0]["database"] == resource.replace("-", "_")
+    assert not palace_home(tmp_path, name).exists()

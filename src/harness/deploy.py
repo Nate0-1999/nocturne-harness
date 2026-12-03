@@ -3212,7 +3212,8 @@ class GcloudDeployBackend:
             (
                 str(backup.get("id", "")) == backup_id,
                 backup.get("instance") == SQL_INSTANCE,
-                backup.get("description") == description,
+                backup.get("description")
+                in (description, f"nocturne-{description_reason}-{receipt_id.lower()}"),
                 backup.get("status") == "SUCCESSFUL",
                 backup.get("type") == "ON_DEMAND",
                 backup.get("location") == REGION,
@@ -3232,7 +3233,7 @@ class GcloudDeployBackend:
             "database": DATABASE_NAME,
             "operation_id": operation_id,
             "backup_id": backup_id,
-            "description": description,
+            "description": backup["description"],
             "status": "SUCCESSFUL",
             "type": "ON_DEMAND",
             "location": REGION,

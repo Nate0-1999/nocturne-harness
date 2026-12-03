@@ -12,7 +12,8 @@ from harness.spine_client import ListMemoriesParams, MemoryGraphQuery, SpineClie
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("feed", ["graph", "spend"])
-async def test_active_projection_scopes_reuse_validated_bodies(feed):
+@pytest.mark.parametrize("brand", ["Nocturne", "Osimos"])
+async def test_active_projection_scopes_reuse_validated_bodies(feed, brand):
     """A-035 / ADR-024: nine scopes retain separate validators and serialize overlapping reads."""
     sent = []
     active = 0
@@ -30,9 +31,9 @@ async def test_active_projection_scopes_reuse_validated_bodies(feed):
             await asyncio.sleep(0)
             key = req.content.decode() if feed == "graph" else str(req.url)
             tag = str(uuid5(NAMESPACE_URL, key))
-            sent.append(req.headers["X-Osimos-Revision"])
+            sent.append(req.headers[f"X-{brand}-Revision"])
             if sent[-1] == tag:
-                return httpx.Response(204, headers={"X-Osimos-As-Of": later})
+                return httpx.Response(204, headers={f"X-{brand}-As-Of": later})
             payload = (
                 {
                     "graph_edge_sim": 0.5,
@@ -44,7 +45,7 @@ async def test_active_projection_scopes_reuse_validated_bodies(feed):
                 else {"window_minutes": 60, "threads": [], "purposes": []}
             )
             return httpx.Response(
-                200, json={"as_of": first, **payload}, headers={"X-Osimos-Revision": tag}
+                200, json={"as_of": first, **payload}, headers={f"X-{brand}-Revision": tag}
             )
         finally:
             active -= 1
@@ -75,10 +76,8 @@ async def test_palace_without_revision_header_receives_full_reads():
 
     def handle(request):
         sent.append(request.headers["X-Osimos-Revision"])
-        assert "X-Nocturne-Revision" not in request.headers
         return httpx.Response(
             200,
-            headers={"X-Nocturne-Revision": "legacy-only"},
             json={
                 "as_of": "2026-01-01T00:00:00Z",
                 "graph_edge_sim": 0.5,

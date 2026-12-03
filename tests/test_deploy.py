@@ -1396,16 +1396,27 @@ def exact_cloud_run_service(backend: GcloudDeployBackend) -> dict[str, object]:
     }
 
 
-def test_cloud_run_is_exact_only_with_sole_unconditional_public_invoker() -> None:
+@pytest.mark.parametrize("brand", ["nocturne", "osimos"])
+def test_cloud_run_is_exact_only_with_sole_unconditional_public_invoker(brand) -> None:
     """ADR-019 is defended by verifying that cloud run is exact only with sole unconditional
     public invoker; this prevents drift in the fixed-project deploy and drift-safety
     contract.
     """
     backend = GcloudDeployBackend(image_tag="0.1.0", openrouter_key="fixture")
     service = exact_cloud_run_service(backend)
+    service["metadata"]["labels"] = {
+        f"{brand}-image": backend._verification_receipt,
+        f"{brand}-verified": backend._verification_receipt,
+    }
+    backend._spine_token = "fixture"
+    backend._health_probe = lambda *_: True
     exact_policy = {"bindings": [{"role": "roles/run.invoker", "members": ["allUsers"]}]}
 
     assert backend._cloud_run_state(service, exact_policy) is ResourceState.EXACT
+    assert (
+        backend._remote_state(service, ResourceState.EXACT, ResourceState.EXACT)
+        is ResourceState.EXACT
+    )
     assert backend._cloud_run_state(service, {"bindings": []}) is ResourceState.UPDATABLE
     assert backend._cloud_run_state(service, None) is ResourceState.DRIFTED
 
@@ -2301,8 +2312,9 @@ def test_missing_command_is_normalized_without_leaking_os_error() -> None:
     assert "sensitive host path" not in str(error.value)
 
 
+@pytest.mark.parametrize("brand", ["osimos", "nocturne"])
 def test_cloud_migration_waits_for_verified_private_backup_receipt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, brand: str
 ) -> None:
     """A-046 prevents owner-cloud Alembic from outrunning completed recovery evidence."""
 
@@ -2310,7 +2322,7 @@ def test_cloud_migration_waits_for_verified_private_backup_receipt(
     receipt_id = "01J00000000000000000000000"
     backup_id = "1785900000000"
     operation_id = "backup-operation-1"
-    description = f"osimos-pre-migration-{receipt_id.lower()}"
+    description = f"{brand}-pre-migration-{receipt_id.lower()}"
 
     def runner(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
@@ -2370,6 +2382,7 @@ def test_cloud_migration_waits_for_verified_private_backup_receipt(
 
     receipt_path = tmp_path / "cloud-backups" / f"{receipt_id}.json"
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert receipt["description"] == description
     assert receipt["backup_id"] == backup_id
     assert receipt["operation_id"] == operation_id
     assert receipt["status"] == "SUCCESSFUL"

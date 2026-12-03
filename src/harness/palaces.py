@@ -98,9 +98,14 @@ class PalaceCloud(GcloudDeployBackend):
             name = labels.get("osimos-palace", labels.get("nocturne-palace"))
             if metadata["name"] == CLOUD_RUN_SERVICE:
                 name = "main"
-            elif creating and metadata["name"] in (
-                _SERVICE_PREFIX + creating,
-                _PREVIOUS_PREFIX + creating,
+            elif (
+                not name
+                and creating
+                and metadata["name"]
+                in (
+                    _SERVICE_PREFIX + creating,
+                    _PREVIOUS_PREFIX + creating,
+                )
             ):
                 raise OnboardingError(
                     f"Palace {creating} already exists. Check its recorded service."

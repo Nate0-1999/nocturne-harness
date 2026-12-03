@@ -1521,7 +1521,10 @@ class SpineClient:
             path,
             params=params,
             json_body=json_body,
-            headers={"X-Osimos-Revision": cached[0] if cached else ""},
+            headers={
+                name: cached[0] if cached else ""
+                for name in ("X-Osimos-Revision", "X-Nocturne-Revision")
+            },
         )
         if response.status_code == 204:
             # A-035: an empty response can only renew a scoped body already in hand.
@@ -1549,7 +1552,9 @@ class SpineClient:
                 if method == "GET"
                 else _expect_success(response, status=200, adapter=adapter)
             )
-            revision = response.headers.get("X-Osimos-Revision")
+            revision = response.headers.get(
+                "X-Osimos-Revision", response.headers.get("X-Nocturne-Revision")
+            )
         if cached is not None:
             cached[2].cancel()
         if revision is None:

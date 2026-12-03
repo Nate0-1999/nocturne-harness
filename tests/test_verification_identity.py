@@ -210,24 +210,33 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
         assert client.get("/v1/model-policies").json()["policy_errors"] == {}
 
 
-@pytest.mark.parametrize("default_name", [".nocturne", ".osimos"])
-@pytest.mark.parametrize("prefix", ["nocturne", "osimos"])
-def test_verification_init_refuses_default_or_existing_owner_home(
-    tmp_path, monkeypatch, default_name, prefix
-):
-    """SPEC D.2 113b / M3VI: verification must never adopt or modify an owner's home."""
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    with pytest.raises(onboarding.OnboardingError, match="disposable folder"):
-        onboarding.init_nocturne(verification=True, environ={})
-    assert not (tmp_path / default_name).exists()
+def test_verification_init_refuses_existing_owner_home(tmp_path, monkeypatch):
+    """SPEC D.2 113b: verification setup cannot replace an owner's identity."""
     owner = initialize(tmp_path / "owner", monkeypatch, verification=False)
     before = owner.path.read_bytes()
     with pytest.raises(onboarding.OnboardingError, match="fresh folder"):
         initialize(owner.home, monkeypatch)
     assert owner.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("default_name", [".nocturne", ".osimos"])
+@pytest.mark.parametrize(
+    "scope",
+    [
+        "nocturne-verification-",
+        "osimos-verification-",
+        "nocturne-deploy-verify-",
+        "osimos-deploy-verify-",
+    ],
+)
+def test_verification_scope_stays_out_of_default_homes(tmp_path, monkeypatch, default_name, scope):
+    """SPEC D.2 113b: historical and current deploy probes belong in disposable homes."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    with pytest.raises(onboarding.OnboardingError, match="disposable folder"):
+        onboarding.init_nocturne(home=tmp_path / default_name, verification=True, environ={})
     settings = HarnessSettings(
         _env_file=None,
-        principal_id=f"{prefix}-verification-test",
+        principal_id=scope + "test",
         osimos_home=tmp_path / default_name,
     )
     with pytest.raises(ValueError, match="disposable folder"):

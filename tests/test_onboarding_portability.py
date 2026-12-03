@@ -80,3 +80,107 @@ def test_update_selects_latest_complete_pair_and_repairs_a_partial_install(tmp_p
     monkeypatch.setattr(onboarding, "load_config", lambda: replace(config, local_model="local"))
     assert onboarding.update_nocturne(prompt=lambda _: "yes", stdout=io.StringIO()) is False
     assert len(commands) == 1
+
+
+_ARCHIVE = {
+    "format": "nocturne-memories-v1",
+    "principal_id": "local",
+    "memories": [],
+    "revisions": [],
+    "edges": [],
+    "queue": [],
+    "decisions": [],
+}
+
+
+def test_archive_cli_posts_both_formats_byte_for_byte(tmp_path, monkeypatch):
+    """A-071: a previous Palace must receive the original file, with actionable local refusals."""
+
+    from harness import cli
+
+    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    file = tmp_path / "archive.json"
+    sent = []
+
+    class Response(io.BytesIO):
+        headers = {}
+
+    def submit(req, **kwargs):
+        sent.append(req.data)
+        return Response(b'{"memories":0}')
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", submit)
+    for name in ("nocturne-memories-v1", "osimos-memories-v1"):
+        file.write_text(json.dumps({**_ARCHIVE, "format": name}, indent=3) + "\n")
+        cli.memory_archive_nocturne("import", file)
+        assert sent[-1] == file.read_bytes()
+    assert len(sent) == 2
+
+
+def test_readable_archive_reports_the_failed_validation(tmp_path, monkeypatch):
+    """A-071: identify malformed input, foreign principals and missing lineage."""
+    import pytest
+
+    from harness import cli
+
+    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    file = tmp_path / "archive.json"
+    for data, why in [
+        (b"{", "JSON"),
+        (json.dumps({**_ARCHIVE, "format": "unknown"}).encode(), "format"),
+        (json.dumps({**_ARCHIVE, "principal_id": "other"}).encode(), "different principal"),
+        (
+            json.dumps(
+                {**_ARCHIVE, "queue": [{"principal_id": "local", "candidate_memory_id": "missing"}]}
+            ).encode(),
+            "incomplete review lineage",
+        ),
+    ]:
+        file.write_bytes(data)
+        with pytest.raises(onboarding.OnboardingError, match=why):
+            cli.memory_archive_nocturne("import", file)
+
+
+def test_archive_export_keeps_omission_warnings_from_either_peer(tmp_path, monkeypatch):
+    """A-071: both peers' omission counts reach the owner and a 422 cannot identify a release."""
+    from harness import cli
+
+    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    for brand in ("Nocturne", "Osimos"):
+
+        class Response(io.BytesIO):
+            headers = {f"X-{brand}-Omitted-Curator-Cards": "3"}
+
+        def fetch(req, **kw):
+            return Response(json.dumps(_ARCHIVE).encode())
+
+        monkeypatch.setattr(cli.urllib.request, "urlopen", fetch)
+        path = tmp_path / brand
+        output = io.StringIO()
+        cli.memory_archive_nocturne("export", path, stdout=output)
+        assert json.loads(path.read_bytes())["format"] == "nocturne-memories-v1"
+        assert "incomplete review history: 3" in output.getvalue()
+
+
+def test_matching_palace_422_does_not_prescribe_an_upgrade(tmp_path, monkeypatch):
+    """A-071: an HTTP validation error has no peer-version information."""
+    import urllib.error
+
+    import pytest
+
+    from harness import cli
+
+    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    path = tmp_path / "archive"
+    path.write_text(json.dumps(_ARCHIVE))
+
+    def refuse(req, **kwargs):
+        raise urllib.error.HTTPError(req.full_url, 422, "Unprocessable", {}, None)
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", refuse)
+    with pytest.raises(onboarding.OnboardingError, match=r"request \(HTTP 422\)"):
+        cli.memory_archive_nocturne("import", path)

@@ -327,8 +327,6 @@ def main(
 
 def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.stdout) -> int:
     """FL-172: one private portable file, using the configured Palace identity."""
-    from spine.portability import MemoryArchive, PortabilityService
-
     config = load_config()
     if action == "export" and not path.parent.is_dir():
         raise OnboardingError(f"There is no folder at {path.parent}; create it or choose another.")
@@ -336,12 +334,10 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
         raise OnboardingError(f"{path} already exists; choose a new file name.")
     try:
         data = path.read_bytes() if action == "import" else None
-        if data is not None:
-            archive = MemoryArchive.model_validate_json(data)
-            PortabilityService.validate_archive(config.principal_id, archive)
-            data = archive.model_dump_json().encode()
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
         raise OnboardingError(f"Could not read the memory archive at {path}.") from exc
+    if data is not None:
+        _validated_archive(data, config.principal_id)
     query = urlencode({"principal_id": config.principal_id})
     request = urllib.request.Request(
         f"{config.spine_url}/v1/memories/{action}?{query}",
@@ -354,41 +350,53 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
     )
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
-            result = json.loads(response.read())
+            payload = response.read()
             omitted = response.headers.get(
                 "X-Osimos-Omitted-Curator-Cards",
                 response.headers.get("X-Nocturne-Omitted-Curator-Cards", "0"),
             )
-        if action == "export":
-            archive = MemoryArchive.model_validate(result)
-            PortabilityService.validate_archive(config.principal_id, archive)
+    except urllib.error.HTTPError as exc:
+        raise OnboardingError(
+            f"The Palace rejected the memory {action} request (HTTP {exc.code})."
+        ) from exc
+    except OSError as exc:
+        raise OnboardingError(f"Could not reach the Palace for memory {action}.") from exc
+    if action == "export":
+        archive = _validated_archive(payload, config.principal_id)
+        try:
             with os.fdopen(
                 os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
             ) as handle:
                 json.dump(archive.model_dump(mode="json"), handle, ensure_ascii=False, indent=2)
                 handle.write("\n")
-            print(f"Saved {len(result['memories'])} memories with lineage to {path}.", file=stdout)
-            if omitted != "0":
-                print(
-                    f"Curator cards left out with incomplete review history: {omitted}.",
-                    file=stdout,
-                )
-        else:
-            print(f"Imported {result['memories']} memories with lineage.", file=stdout)
-    except urllib.error.HTTPError as exc:
-        if action == "import" and exc.code == 422:
-            raise OnboardingError(
-                "The Palace refused the archive format. Upgrade a 0.1.117 Palace before importing."
-            ) from exc
-        raise OnboardingError(
-            f"Memory {action} failed (HTTP {exc.code}); "
-            "check Palace compatibility and archive identity."
-        ) from exc
-    except (OSError, ValueError) as exc:
-        raise OnboardingError(
-            f"Memory {action} could not read or write its file or Palace."
-        ) from exc
+        except OSError as exc:
+            raise OnboardingError(f"Could not write the memory archive at {path}.") from exc
+        print(f"Saved {len(archive.memories)} memories with lineage to {path}.", file=stdout)
+        if omitted != "0":
+            print(f"Curator cards left out with incomplete review history: {omitted}.", file=stdout)
+    else:
+        try:
+            count = json.loads(payload)["memories"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise OnboardingError("The Palace returned an invalid memory import receipt.") from exc
+        print(f"Imported {count} memories with lineage.", file=stdout)
     return 0
+
+
+def _validated_archive(data: bytes, principal_id: str):
+    from pydantic import ValidationError
+    from spine.portability import MemoryArchive, PortabilityService
+
+    try:
+        archive = MemoryArchive.model_validate_json(data)
+        PortabilityService.validate_archive(principal_id, archive)
+    except ValidationError as exc:
+        error = exc.errors(include_input=False)[0]
+        field = ".".join(map(str, error["loc"])) or "JSON"
+        raise OnboardingError(f"Invalid memory archive ({field}): {error['msg']}") from exc
+    except ValueError as exc:
+        raise OnboardingError(str(exc)) from exc
+    return archive
 
 
 if __name__ == "__main__":  # pragma: no cover

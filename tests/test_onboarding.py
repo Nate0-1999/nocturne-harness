@@ -617,9 +617,8 @@ def test_up_orders_container_migration_services_and_browser(
     assert events[-1] == ("stop", 2)
 
 
-@pytest.mark.parametrize("contract", ["0.1.113", onboarding.API_CONTRACT_VERSION])
 def test_remote_up_starts_only_the_daemon_and_opens_the_browser(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contract: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ADR-019, A-056, M2Z9, and SPEC B.6 rule 12 keep a same-minor Palace
     prompt-free while remote mode starts only the Rack.
@@ -636,7 +635,7 @@ def test_remote_up_starts_only_the_daemon_and_opens_the_browser(
     monkeypatch.setattr(
         onboarding,
         "_remote_api_contract_version",
-        lambda service_url, token, **kwargs: contract,
+        lambda service_url, token, **kwargs: onboarding.API_CONTRACT_VERSION,
     )
     monkeypatch.setattr(onboarding, "_daemon_preflight", lambda config: _ready_preflight())
 
@@ -785,11 +784,13 @@ def test_doctor_reports_observed_breaker_or_unverified(
     assert unrelated.getvalue() == ""
 
 
+@pytest.mark.parametrize(("contract", "relation"), [("0.0.9", "older"), ("0.1.113", "compatible")])
 def test_remote_up_automatically_updates_a_behind_palace_without_prompting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contract, relation
 ) -> None:
     """SPEC B.6 / M3FR makes the guarded, backup-first Palace update automatic."""
 
+    monkeypatch.setattr(onboarding, "API_CONTRACT_VERSION", "0.1.115")
     config = onboarding.NocturneConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
@@ -814,7 +815,7 @@ def test_remote_up_automatically_updates_a_behind_palace_without_prompting(
     ) -> tuple[str, str]:
         assert output.getvalue() == f"{onboarding.PALACE_CHECKING_LINE}\n"
         probes.append("health")
-        return "0.0.9", "older"
+        return contract, relation
 
     def release_guard(**kwargs: object) -> object:
         assert output.getvalue() == f"{onboarding.PALACE_CHECKING_LINE}\n"
