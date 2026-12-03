@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "d09e512edf8de68e8655c9b1873443c766725fcd",
-      "head": "6cd84d36355301fa953e6dde9d087e8793148d70"
+      "head": "ad89c8ffe38eb41a07db6d4bff4366df9e546bb4"
     }
   ],
   "unmapped": {
@@ -36,6 +36,7 @@
       "walk": "Look up an old conversation in the sessions table; its row and its full log are there.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: The Threads table and reopened full transcript were inspected."
     },
     "FL-016": {
@@ -43,6 +44,7 @@
       "walk": "Send three prompts, quit, `nocturne up`, select the thread; the three exchanges are there.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8XA: The restored thread displayed the three prompt and reply pairs."
     },
     "FL-017": {
@@ -50,6 +52,7 @@
       "walk": "Send a prompt in a thread with memories; the Injection Console shows the memories added before the model ran.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8TB: The Injection Console showed the seeded fact used in the reply."
     },
     "FL-018": {
@@ -57,6 +60,7 @@
       "walk": "New thread, first prompt; the gate opens with the memories and waits; the second prompt does not pause.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8JM: The first turn paused for memory review and the second proceeded."
     },
     "FL-039": {
@@ -64,6 +68,7 @@
       "walk": "Run an agent thread through a turn; no memory is created mid-turn, only at compaction or by /remember. A /remember of a fact the user states is saved — checked and repaired before the Palace, never a bare refusal.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1B: Ordinary turns, explicit remember and compaction were exercised in fresh threads."
     },
     "FL-044": {
@@ -71,6 +76,7 @@
       "walk": "Cross a compaction on a main thread: every fact a continuing agent would want lands as its own self-contained memory (no count cap; shorten one over-long claim, split only independent claims), a curator pass follows and merges them with what the Palace already holds, the last share of the conversation is still there word for word, the next prompt's injection can draw on the new facts, and the whole original chat is still on record beside the facts drawn from it (owner, 2026-10-05, v2.133; M5RM).",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1B: The full compaction journey included approved facts, a curator pass, retained messages and subsequent injection."
     },
     "FL-067": {
@@ -78,6 +84,7 @@
       "walk": "Ask the agent to move to another folder; the interface shows its new location.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: The thread moved to its own folder, displayed its location and read the marker."
     },
     "FL-070": {
@@ -85,6 +92,7 @@
       "walk": "Paste an image; the agent reviews it.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8RA: A pasted image was identified in the live model answer."
     },
     "FL-074": {
@@ -92,6 +100,7 @@
       "walk": "Start a new thread from inside a subfolder of a repository: the thread shows the repository root as its project and the subfolder as WHERE (v2.125: the project is the git root; the folder is the location); outside any repository the folder itself is the project.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6LM: A thread started in a repository subfolder showed its project root and working folder."
     },
     "FL-075": {
@@ -99,6 +108,7 @@
       "walk": "Queue a prompt during a run and interject once; the queued prompt runs after and the interjection steers the run.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Active-run steering and a queued follow-up were exercised together."
     },
     "FL-076": {
@@ -106,6 +116,7 @@
       "walk": "Rewind to turn 2; chat and files both revert.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Rewind restored both the earlier conversation and the file contents."
     },
     "FL-079": {
@@ -113,6 +124,7 @@
       "walk": "Restart the Harness and scroll a long thread; every earlier turn is still there.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8XF: The restarted daemon reopened the long thread from its first prompt through its last reply."
     },
     "FL-081": {
@@ -120,6 +132,7 @@
       "walk": "Open the compaction settings: the strategies are listed (truncation; summarization; memories first then drop; the human's messages and each final answer only) and the default makes the memories first, waits for them to land, then keeps the last n% of the conversation word for word and drops the rest from the window; the whole chat stays on record in primary threads.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1B: The settings and summary provider were inspected across the supported compaction strategies."
     },
     "FL-104": {
@@ -127,6 +140,7 @@
       "walk": "Tweak the draft on the top card and fire it; the stack moves to the agent that has waited longest.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: The edited card fired and the next proposed response came to the front."
     },
     "FL-105": {
@@ -134,6 +148,7 @@
       "walk": "Add a self-authored plugin to the rack; it appears among the modules and works.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6LM: A self-authored plugin was imported and rendered in its sandboxed frame."
     },
     "FL-107": {
@@ -141,6 +156,7 @@
       "walk": "Open the parameters dialog from the Model Device: it is compact and shows only the parameters the model in use supports (from the source's catalog); change temperature and the next turn's request carries the new value; switch to a model without top k and that control is gone.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1B: The Model Device opened its compact model-specific parameters dialog."
     },
     "FL-110": {
@@ -148,6 +164,7 @@
       "walk": "Set two modules to current and select a different project; both switch together while a global one stays.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: Changing the selected thread updated current modules while the pinned module retained its selection."
     },
     "FL-111": {
@@ -155,6 +172,7 @@
       "walk": "Grow a module far past its starting size, open its settings dialogue, then zoom the canvas out; the module grew without a cap and keeps its size as the canvas zooms.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M5CU: A greatly enlarged module retained its dimensions through settings and stage zoom."
     },
     "FL-112": {
@@ -162,6 +180,7 @@
       "walk": "Add a tab, place the Injection module on it, and open the gear beside the title; the tab is a layer of the same stage and the gear holds the rarely changed options.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M5CU: The Injection module moved to a new layer and its options stayed in the module dialog."
     },
     "FL-113": {
@@ -169,6 +188,7 @@
       "walk": "Hover a control on the stage; a well-formatted descriptive tip appears, the grid behind is near-continuous, a tab can be created easily, the archive button is small, and the model device looks clickable.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8MP: Hovering a live stage control displayed its formatted explanatory tip."
     },
     "FL-115": {
@@ -176,6 +196,7 @@
       "walk": "Set a module to a specific stack; it shows it is aligned to that stack, not global or current.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6LM: Context Bars was attached to a named stack and displayed that stack."
     },
     "FL-116": {
@@ -183,6 +204,7 @@
       "walk": "Drag a non-global module next to a different thread; its label changes to that thread's name.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: Proximity to two conversation modules was exercised on the stage."
     },
     "FL-117": {
@@ -190,6 +212,7 @@
       "walk": "Press Enter in the prefilled proposed reply; the next queued prompt comes up and the queue scrolls.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8RA: Enter fired the prefilled reply and advanced the next proposal into primary position."
     },
     "FL-119": {
@@ -197,6 +220,7 @@
       "walk": "Open the Palace State module; the general state stats are there, not in the Spend table.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8SO: The installed Palace State and Spend displays were checked separately."
     },
     "FL-124": {
@@ -204,6 +228,7 @@
       "walk": "Archive a thread: it leaves the list and the Conversation module, and a review opens with 'Back to stage'. Views that leave the stage carry a back control; the Memory Graph is a layer tab and needs none (gate, 2026-10-05, after both scouts).",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Archived threads left the live conversation and the review returned to the stage."
     },
     "FL-130": {
@@ -211,6 +236,7 @@
       "walk": "Select an agent in Farm and switch to Roots; the same selection survives. The switch replaces cube rotation under v2.119.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Selecting an agent in Farm and switching to Roots preserved the selected IDs."
     },
     "FL-132": {
@@ -218,6 +244,7 @@
       "walk": "Click the time-order control; new roots highlight and the side panels move to the longest-waiting response.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8FX: Time order selected the oldest waiting response and propagated its agent and thread selection."
     },
     "FL-134": {
@@ -225,6 +252,7 @@
       "walk": "Drag the rollback bar back; the visuals show what had been added or removed by that moment.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Physically dragging rollback showed earlier additions and removals, then Live restored the feed."
     },
     "FL-157": {
@@ -232,6 +260,7 @@
       "walk": "Start a symphony with a small budget; when spend reaches the wall the run pauses and a boundary card appears on the Deck for the judge.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8DM: A separately signed Symphony reached its real spend wall and displayed the blocked state."
     },
     "FL-171": {
@@ -239,6 +268,7 @@
       "walk": "Toggle \"Back up conversation transcripts to cloud?\" in the settings menu; the backup line changes, and the same question is asked at first startup.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8XA: The verification init prompt and the live transcript-backup setting were both exercised."
     },
     "FL-173": {
@@ -246,6 +276,7 @@
       "walk": "Start the Harness against a sleeping Palace; a warming line shows, then clears when the Palace answers; drop one Palace request on purpose mid-conversation: a read or an idempotent write is retried on its own and the step completes, and only a refusal or a /remember fails at once (owner, 2026-10-07).",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M4W1B: The start command was run after letting the test Palace sleep."
     },
     "FL-178": {
@@ -253,6 +284,7 @@
       "walk": "Start the daemon as the verification identity; its Palace shows none of the owner's memories.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8TA: The verification principal and isolated database returned only the known verification memories."
     },
     "FL-179": {
@@ -260,6 +292,7 @@
       "walk": "As the verification identity, decide a card in the owner's approval queue; a plain refusal appears.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M4MS: A cross-principal approval attempt returned 403 and left the other card pending."
     },
     "FL-184": {
@@ -267,6 +300,7 @@
       "walk": "Open the scheduled-jobs module; every scheduled job is listed with its current state.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Jobs displayed the recipes, states, outcomes and spend across multiple runs."
     },
     "FL-198": {
@@ -274,6 +308,7 @@
       "walk": "Make a query return more than its share of the compaction limit; the agent gets an error naming the size and a very brief head of the response. Make a sub-agent return more than its share; it is sent back the exact amount to shorten by and returns under the share. The security module shows both.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8PF: A large query and an oversized worker return exercised both size responses."
     },
     "FL-199": {
@@ -281,6 +316,7 @@
       "walk": "Open any module; every common action (send, stop, add, remove, delete, refresh, open, settings, play, pause) has its icon from the one set in the theme's ink; primary buttons pair it with a word; row actions show the icon alone with a tip; an unusual action still reads as a word.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8UX: The earlier Stage control and icon walk covered shared actions across modules."
     },
     "FL-201": {
@@ -288,6 +324,7 @@
       "walk": "Measure every module: each reused icon renders at one size, each text role (module header, row label, body, caption, tip) at one size and font; markers and status glyphs stand bare, only icon buttons are boxed.",
       "protected": true,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1B: The earlier walk measured the icon and text roles across all 26 module documents."
     },
     "FL-007": {
@@ -295,6 +332,7 @@
       "walk": "Open a memory card; it names the conversation it came from, and following that link opens the conversation.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: Opening the memory card returned to the originating conversation."
     },
     "FL-009": {
@@ -302,6 +340,7 @@
       "walk": "Delete the code folder, reinstall, `nocturne up`; every thread is still there.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8RA: The wheels were reinstalled and the journal was recovered from the same home."
     },
     "FL-061": {
@@ -309,6 +348,7 @@
       "walk": "In the Injection Console, change Memory size to back-test and inspect the joint replay with minimum match and memory share. Instruction generations retain text, parent, date, size and scores. A winning production fit carries instructions and size in the scorer proposal and its existing activation; previews retain only a receipt. Verification feedback is excluded from production training.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6CP: The console back-test exercised joint fitting, lineage, retained previews and exclusion of verification feedback."
     },
     "FL-082": {
@@ -316,6 +356,7 @@
       "walk": "Switch the policy between optimal performance and cost management; the point at which compaction fires moves.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3SR: Switching performance and cost policies changed the compaction threshold."
     },
     "FL-084": {
@@ -323,6 +364,7 @@
       "walk": "Enable /compact plan on, cross the configured fill line, and answer the one to four model questions. No history is dropped before the answer; the ensuing compaction record retains questions and answer, including across restart.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M6W1A: Plan compaction paused for questions and resumed with the supplied answers."
     },
     "FL-108": {
@@ -330,6 +372,7 @@
       "walk": "Drag a module edge to resize it; it resizes, and the nocturne-plugin-contributor skill file is in the repo.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: Dragging resized the imported module and the contributor skill was checked."
     },
     "FL-118": {
@@ -337,6 +380,7 @@
       "walk": "Toggle Out Loud; the answer is spoken; dictation fills the composer and sends on the trigger word.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3OU: Native speech playback, dictation and the spoken send trigger ran with recorded audio input."
     },
     "FL-123": {
@@ -344,6 +388,7 @@
       "walk": "Open the module library; the farm, the roots and the palace are three separate modules, each a three.js scene driven by real data, each looking the part (v2.119).",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3VZ: The library registered Farm, Roots and Palace separately and opened their visualizations."
     },
     "FL-126": {
@@ -351,6 +396,7 @@
       "walk": "Open the ant farm; the whole directory's folders appear as chambers with files as cells, floating on black with a faint grid, and worktrees are visible. LOOK (v2.119): the module is judged beside its plate (farm.png) — same material, structure and density; the side-by-side capture is required. SD-102: switch to Explorer; fold nested folders, inspect files and worktree roots and colored agent positions, select the same path in both looks, reload to retain the look, then repeat by keyboard and at phone width. Burrows and F123 stay unchanged.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "NONE: M8FX walked Explorer and retained the Burrows plate comparison under F123. It explicitly did not re-certify Burrows. No full walk of the combined row was found."
     },
     "FL-129": {
@@ -358,6 +404,7 @@
       "walk": "Run agents in parallel and open Roots; each has a meandering branch, width follows measured spend, depth follows time, forks join and stopped roots dry. Projects group together. The cube rotation was retired by v2.119. LOOK (v2.119): the module is judged beside its plate (roots.png) — same material, structure and density; the side-by-side capture is required.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3VL: The recorded parallel run showed time, spend, fork and stop behavior in Roots and the owner judged its look."
     },
     "FL-133": {
@@ -365,6 +412,7 @@
       "walk": "Open the separate Palace module during a real curator pass; ghost-like curators move between the feed's actual finding targets before the pass finishes. LOOK (v2.119): the module is judged beside its plate (palace.png) — same material, structure and density; the side-by-side capture is required.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3VL: The owner reviewed the separate Palace view showing a real curator pass."
     },
     "FL-168": {
@@ -372,6 +420,7 @@
       "walk": "Press restore; a popup asks whether to roll back and lists the memories that would come back.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8WR: The local backup preview listed the affected memories and explained the restore."
     },
     "FL-180": {
@@ -379,6 +428,7 @@
       "walk": "Build a workflow bundle locally with a skill, sealed tool, vault key name and cron. Push it to an SSH stage host with its own local Palace, then promote its proven digest to production. Both hosts run the same product version and prove the existing exit check before enabling; a failed candidate keeps the prior release. Inspect local, stage and production in Jobs. This is bundle delivery between hosts, not migration of an active conversation.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M7TG: The workflow was delivered to stage and production and proved before enabling its schedule."
     },
     "FL-181": {
@@ -386,6 +436,7 @@
       "walk": "Start a background shell from a thread; it keeps running across later turns.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M3W5B: A background shell survived subsequent turns and was read again."
     },
     "FL-182": {
@@ -402,6 +453,7 @@
       "walk": "Put a workflow on a cron schedule; it fires at the scheduled time.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8XB: The UTC clock fired the saved schedule at the recorded time."
     },
     "FL-185": {
@@ -409,6 +461,7 @@
       "walk": "The local half has its shape, the workflow bundle (M7WB): save a bundle folder that carries a skill, a tool and a cron line; the local daemon runs it on its schedule with nobody steering, its tool running with its vault key, and the Jobs module shows the bundle's digest and each run's outcome. The cloud half — the same bundle pushed to a stage and a prod host — is FL-180 (M7TG).",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8SA: A saved local skill, sealed tool and cron bundle ran unattended and produced a recorded outcome."
     },
     "FL-186": {
@@ -416,6 +469,7 @@
       "walk": "Upgrade the Pydantic AI dependency; the Harness's own additions keep working and the new upstream features are usable.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8UP: The agent and tool compatibility checks ran on the upgraded dependency."
     },
     "FL-192": {
@@ -423,6 +477,7 @@
       "walk": "Change the toolset in config to a different one as a unit; the next thread's agent has that toolset's tools.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8DM: A newly started thread used the saved alternate toolset, then the original was restored."
     },
     "FL-206": {
@@ -430,6 +485,7 @@
       "walk": "Open the Model Device from the conversation's model chip: the strategies (Pinned, Max, Elbow, Floor, Budget once the ledger has a burn, Local when offline) stand beside the ranked model list, each with what it means and the model it picks now, the one in force marked; the model in use has one paragraph naming its price in and out (the price the chip quotes), context, rank, thinking level, which strategy chose it and why, and since when. Click Elbow; a new thread's header chip, thread-list row, conversation configuration legend and spend-module model row all read 'Elbow · <model>'. Pick Floor and Budget from the rail the same way.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8DL: The policy walk followed the selected model across the header, list, legend and spend, including the Floor and Budget selections."
     },
     "FL-207": {
@@ -437,6 +493,7 @@
       "walk": "`nocturne workflow new <folder>` makes the folder. Add a SKILL.md folder under .agents/skills, an executable under tools, a key name in keys.example and a cron line in workflow.json. `nocturne workflow check <folder>` refuses until the vault holds the named key, then lists the tool with its --help line, the key name and the digest. `nocturne workflow pack <folder>` from two different folders writes the same .tar bytes, whose sha256 is the digest. `nocturne jobs save <folder>` records the digest on the job; the Jobs module's row reads 'bundle <digest head>' and its detail shows the digest, the tools and the key names (names only). The run's tool inventory lists the bundle's skill.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M8SA: The workflow creation and save included the skill folder, executable tool, key name and cron line."
     },
     "FL-208": {
@@ -444,6 +501,7 @@
       "walk": "Pipe a value into `nocturne vault set <workflow> <NAME>`: it lands in vault/<workflow>.env (mode 600 in a 700 folder) and the command prints the name and the path only. Run the saved bundle, then search every transcript, journal, log, the packed archive, the Palace database and the captures for the value: none. Save a job that tells its agent to read the vault file with the read tool and with cat: both are refused and no card offers to open it.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M7WB: Piping a disposable value into the workflow vault and invoking its tool exercised key handling."
     },
     "FL-209": {
@@ -451,6 +509,7 @@
       "walk": "In the bundle folder, `nocturne tool run <name> [args]` runs the tool with its key. Run the saved job: its thread carries one line per tool (the name and the --help first line), the agent runs the tool as one plain command, the service it calls accepts the key, and the thread shows the tool's output only. Save a recipe whose prompt needs curl and declares nothing: the run parks as waiting at its boundary card. Save the same recipe with allow [\"remote\"]: `nocturne jobs save` shows the wall and asks once (a no saves nothing); confirmed, the run completes with no card, and the Jobs module names what it crosses unattended.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M7WB: The sealed tool received its key and the saved agent workflow ran it."
     },
     "FL-212": {
@@ -458,6 +517,7 @@
       "walk": "Push a bundle with skill, sealed tool, vault key name and cron to stage. Its proof run carries the same definition.bundle.digest and passes before its trigger enables. Push a broken change: record FAIL while the prior digest remains enabled. Scan bundles, transcripts, logs, captures and the Palace database on all three machines for the fixture key value; only the vault holds it.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M7TG: A disabled stage candidate passed its proof before enabling cron; a broken candidate remained disabled."
     },
     "FL-213": {
@@ -465,6 +525,7 @@
       "walk": "After a stage PASS, edit the local bundle and promote: production proves the unchanged stage digest. Try promoting a workflow with an unproven local digest: refuse without a production release. Inspect production's saved run digest and the Jobs tiers.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "M7TG: Promotion used the stage-proven digest despite local edits and checked the production result."
     },
     "FL-215": {
@@ -472,6 +533,7 @@
       "walk": "Open the app. Sending is Send; X removes or closes; Deny wears the barred circle and Approve the check. Archive a thread, Reset a layout and delete a memory: each question names what is lost and offers bare Yes/No. Archiving… stays visible while busy. Import malformed recipe/plugin JSON and interrupt a read: the message names the failure and recovery, never diagnostics. Preserve an authored refusal and a repeated /remember response. Inspect empty modules for one line saying what fills them; open Roots' Legend and the creation scoring legend. Continue, Wrong and Never remain owner-pending under F240.",
       "protected": false,
       "verdict": "OUTSIDE-WALK",
+      "flag": "",
       "observed": "NONE: M8UX, M8MG, M8TO and M8WR walked distinct control and failure cases. Their records retain partial or owner-only cases; no complete walk of the combined row was found."
     }
   },
