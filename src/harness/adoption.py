@@ -5,14 +5,19 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from harness.lifecycle import _fsync_directory, _wait_for_postgres
 from harness.onboarding import (
+    _LOCAL_STORAGE_KEYS,
+    SPINE_URL,
     NocturneConfig,
     OnboardingError,
     _atomic_write_config,
@@ -24,6 +29,7 @@ from harness.onboarding import (
     _port_available,
     load_config,
     osimos_home,
+    selected_home,
 )
 from harness.spine_client import MemoryGraphQuery, SpineClient, SpineClientError
 
@@ -51,8 +57,20 @@ def _local_identity(config: NocturneConfig) -> dict:
         "--filter",
         "label=com.docker.compose.service=postgres",
     ).splitlines()
+    if not ids:
+        raise OnboardingError(
+            f"No original postgres container remains. Run `docker volume inspect {volume}` first. "
+            "If it is missing, recover the original volume before continuing. If it exists, "
+            "set OLD_COMPOSE_FILE to the docker-compose.yml in the original installation's "
+            "harness/resources directory. Start only its database: "
+            f"NOCTURNE_POSTGRES_VOLUME={volume} docker compose -p {project} "
+            f'--env-file {shlex.quote(str(config.path))} -f "$OLD_COMPOSE_FILE" up -d --wait --no-deps --pull never postgres. '
+            "Leave the old app stopped and run adopt again."
+        )
     if len(ids) != 1:
-        raise OnboardingError("Keep the original Compose postgres container for adoption.")
+        raise OnboardingError(
+            "More than one postgres container has the original Palace project label."
+        )
     container = ids[0]
     mounted = _docker(
         "inspect",
@@ -137,24 +155,30 @@ def _translate(path: Path, source: Path, destination: Path) -> NocturneConfig:
         k.startswith("OSIMOS_") for k in values
     ):
         raise OnboardingError("Expected a single legacy configuration in every Palace profile.")
-    project = _compose_project(source, "nocturne")
-    default = f"{project}_nocturne_postgres"
-    volume = values.get("NOCTURNE_POSTGRES_VOLUME", default if version in {"1", "2"} else "")
-    _parse_postgres_volume(volume, project)
     translated = {
         k.replace("NOCTURNE_", "OSIMOS_", 1) if k.startswith("NOCTURNE_") else k: v
         for k, v in values.items()
     }
-    translated.update(
-        OSIMOS_HOME=str(destination), OSIMOS_COMPOSE_PROJECT=project, OSIMOS_VOLUME_EXTERNAL="true"
-    )
+    translated["OSIMOS_HOME"] = str(destination)
+    if translated.get("OSIMOS_PALACE_MODE") == "remote":
+        for key in _LOCAL_STORAGE_KEYS:
+            translated.pop(key, None)
+    else:
+        project = _compose_project(source, "nocturne")
+        default = f"{project}_nocturne_postgres" if version in {"1", "2"} else ""
+        volume = _parse_postgres_volume(values.get("NOCTURNE_POSTGRES_VOLUME", default), project)
+        translated.update(
+            OSIMOS_COMPOSE_PROJECT=project,
+            OSIMOS_VOLUME_EXTERNAL="true",
+            OSIMOS_POSTGRES_VOLUME=volume,
+        )
     # Apply the original v2 volume transition with the source project's default.
     if version in {"1", "2"}:
         if "NOCTURNE_POSTGRES_VOLUME" in values:
             raise OnboardingError("The pre-v3 profile has an ambiguous volume pointer.")
         if version == "1":
             translated["OSIMOS_BACKUP_GENERATIONS"] = "5"
-        translated.update(OSIMOS_CONFIG_VERSION="3", OSIMOS_POSTGRES_VOLUME=volume)
+        translated["OSIMOS_CONFIG_VERSION"] = "3"
     _atomic_write_config(path, "".join(f"{k}={json.dumps(v)}\n" for k, v in translated.items()))
     return _load_profile(path.parent, {})
 
@@ -164,8 +188,17 @@ def _copy_home(source: Path, staging: Path) -> None:
     for directory, folders, files in os.walk(source):
         for name in (*folders, *files):
             entry = Path(directory) / name
-            if entry.is_symlink() and not entry.resolve().is_relative_to(source):
-                raise OnboardingError("The source home contains a link outside its private tree.")
+            if entry.is_symlink():
+                try:
+                    resolved = entry.resolve(strict=True)
+                except (RuntimeError, OSError) as exc:
+                    raise OnboardingError(
+                        "The source home contains a broken or circular link."
+                    ) from exc
+                if not resolved.is_relative_to(source):
+                    raise OnboardingError(
+                        "The source home contains a link outside its private tree."
+                    )
     shutil.copytree(source, staging, symlinks=True, dirs_exist_ok=True)
     staging.chmod(0o700)
     for directory, folders, files in os.walk(staging):
@@ -198,11 +231,34 @@ def adopt(source: Path | None = None) -> NocturneConfig:
     if not (source / "env").is_file() or (source / _RECEIPT).exists():
         raise OnboardingError("Choose the original Nocturne home with its private env file.")
     for profile in [source / "env", *source.glob("palaces/*/env")]:
+        if profile.is_symlink() or (
+            profile.parent != source
+            and (profile.parent.is_symlink() or profile.parent.parent.is_symlink())
+        ):
+            raise OnboardingError(
+                "A Palace profile must be its own directory and env file, not a link."
+            )
         if not profile.resolve().is_relative_to(source):
             raise OnboardingError("The source profile points outside its private tree.")
         values = _parse_config(profile)
+        if destination == (Path.home() / ".osimos").resolve() and values.get(
+            "PRINCIPAL_ID", ""
+        ).startswith("nocturne-verification-"):
+            raise OnboardingError(
+                "Set OSIMOS_HOME to a disposable folder before adopting a verification home."
+            )
         if not _port_available(_parse_port(values.get("NOCTURNE_PORT", "8765"), "NOCTURNE_PORT")):
             raise OnboardingError("Stop the old daemon and its launchers before adopting.")
+        if values.get("NOCTURNE_PALACE_MODE", "local") == "local":
+            try:
+                endpoint = urlsplit(values.get("SPINE_URL", SPINE_URL))
+                palace_port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
+            except ValueError as exc:
+                raise OnboardingError("The old local Palace SPINE_URL has an invalid port.") from exc
+            if not _port_available(palace_port):
+                raise OnboardingError(
+                    "Stop the old local Palace HTTP service before adopting. Keep its postgres container."
+                )
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".osimos-adopt-") as temp:
         staging = Path(temp) / "home"
@@ -212,7 +268,7 @@ def adopt(source: Path | None = None) -> NocturneConfig:
             relative = path.parent.relative_to(staging)
             config = _translate(path, source / relative, destination / relative)
             if config.palace_mode == "local":
-                storage = _local_identity(config)
+                storage = _local_identity(replace(config, home=source / relative))
             else:
                 storage = asyncio.run(_remote_identity(config))
             key = relative.as_posix()
@@ -220,12 +276,7 @@ def adopt(source: Path | None = None) -> NocturneConfig:
                 "identity": [config.machine_id, config.principal_id],
                 "storage": storage,
             }
-        from harness.palaces import palace_home
-
-        selection = staging / "palace-selection"
-        profile = (
-            palace_home(staging, selection.read_text().strip()) if selection.exists() else staging
-        )
+        profile = selected_home(staging)
         selected = _load_profile(profile, {})
         if selected.home.relative_to(staging).as_posix() not in profiles:
             raise OnboardingError("The selected Palace has no verified profile.")

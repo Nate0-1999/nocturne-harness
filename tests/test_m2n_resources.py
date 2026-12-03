@@ -78,7 +78,7 @@ def test_startup_warns_early_without_prompting_or_stopping(
 def test_directory_size_ignores_symlinked_content(
     tmp_path: Path,
 ) -> None:
-    """A-044 keeps resource measurement inside OSIMOS_HOME instead of following links."""
+    """A-044 keeps resource measurement inside NOCTURNE_HOME instead of following links."""
     owned = tmp_path / "owned"
     owned.mkdir()
     (owned / "history.jsonl").write_bytes(b"owned")

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -62,6 +63,13 @@ LOCAL_URL = "http://127.0.0.1:8765"
 SPINE_URL = "http://127.0.0.1:8000"
 _CONFIG_FILE = "env"
 _CONFIG_VERSION = "6"
+_LOCAL_STORAGE_KEYS = {
+    "OSIMOS_DB_PASSWORD",
+    "OSIMOS_POSTGRES_PORT",
+    "OSIMOS_POSTGRES_VOLUME",
+    "OSIMOS_COMPOSE_PROJECT",
+    "OSIMOS_VOLUME_EXTERNAL",
+}
 _DEFAULT_BACKUP_GENERATIONS = 5
 _LOWER_ULID_PATTERN = re.compile(r"[0-7][0-9a-hjkmnp-tv-z]{25}\Z")
 _API_CONTRACT_SEMVER_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
@@ -137,7 +145,6 @@ class NocturneConfig:
                 "SPINE_TOKEN": self.spine_token,
                 "SPINE_URL": self.spine_url,
                 "OSIMOS_PALACE_NAME": self.palace_name,
-                "OSIMOS_HOME": str(self.home),
                 "OSIMOS_PORT": str(self.daemon_port),
                 "PRINCIPAL_ID": self.principal_id,
                 "MACHINE_ID": self.machine_id,
@@ -191,7 +198,96 @@ def osimos_home(environ: Mapping[str, str] | None = None) -> Path:
 
     values = os.environ if environ is None else environ
     override = values.get("OSIMOS_HOME", "").strip()
-    return (Path(override).expanduser() if override else Path.home() / ".osimos").resolve()
+    return _resolve_home(Path(override) if override else Path.home() / ".osimos")
+
+
+def _resolve_home(path: Path) -> Path:
+    path = path.expanduser()
+    if (
+        path.is_symlink()
+        and path.parent.resolve() == Path.home().resolve()
+        and path.name == ".osimos"
+    ):
+        raise OnboardingError(
+            "The default Osimos home is a symlink. Move it aside before continuing."
+        )
+    path = path.resolve()
+    if path.exists() and not path.is_dir():
+        raise OnboardingError("The Osimos home must be a directory. Move the file aside.")
+    return path
+
+
+def require_adoption(home: Path | None = None, environ: Mapping[str, str] | None = None) -> Path:
+    values = os.environ if environ is None else environ
+    target = _resolve_home(home) if home is not None else osimos_home(values)
+    default_source = Path.home() / ".nocturne"
+    profile = target / _CONFIG_FILE
+    if profile.is_file() and any(k.startswith("NOCTURNE_") for k in _parse_config(profile)):
+        source = target
+    elif (
+        (target / "adoption.json").is_file()
+        or (home is not None and target != (Path.home() / ".osimos").resolve())
+        or values.get("OSIMOS_HOME", "").strip()
+    ):
+        return target
+    else:
+        old = values.get("NOCTURNE_HOME", "").strip()
+        source = Path(old).expanduser() if old else default_source
+        if (
+            old
+            and not (source / _CONFIG_FILE).is_file()
+            and (default_source / _CONFIG_FILE).is_file()
+        ):
+            source = default_source
+        if not old and not (source / _CONFIG_FILE).is_file():
+            return target
+    command = "nocturne adopt"
+    if source.resolve() != default_source.resolve():
+        command += " --source " + shlex.quote(str(source.resolve()))
+    raise OnboardingError(
+        f"An existing Nocturne home was selected. Run `{command}` with a separate Osimos destination."
+    )
+
+
+def selected_home(root: Path) -> Path:
+    from harness.palaces import palace_home
+
+    selection = root / "palace-selection"
+    if selection.exists() and not selection.is_file():
+        raise OnboardingError(
+            "palace-selection must be a file containing the selected Palace name."
+        )
+    return palace_home(root, selection.read_text().strip()) if selection.is_file() else root
+
+
+def installation_root(home: Path) -> Path:
+    parent = home.parent.parent
+    if (home / "adoption.json").exists() or home.parent.name != "palaces":
+        return home
+    return (
+        parent if (parent / "adoption.json").exists() or (parent / _CONFIG_FILE).is_file() else home
+    )
+
+
+def adoption_receipt(root: Path) -> dict | None:
+    receipt = root / "adoption.json"
+    if not receipt.exists() and not receipt.is_symlink():
+        return None
+    try:
+        if receipt.is_symlink():
+            raise ValueError
+        saved = json.loads(receipt.read_text())
+        if (
+            saved["destination"] != str(root)
+            or not Path(saved["source"]).is_absolute()
+            or not isinstance(saved["profiles"], dict)
+        ):
+            raise ValueError
+        return saved
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise OnboardingError(
+            "Invalid adoption receipt. Restore the completed receipt before continuing."
+        ) from exc
 
 
 # The shipped heartbeat fixture imports this Python name. Both callers resolve only OSIMOS_HOME.
@@ -231,11 +327,8 @@ def init_nocturne(
     """Create one private config for a local or remote Palace."""
 
     values = os.environ if environ is None else environ
-    target_home = (home or osimos_home(values)).expanduser().resolve()
+    target_home = require_adoption(home, values)
     target = target_home / _CONFIG_FILE
-    legacy = Path.home() / ".nocturne" / _CONFIG_FILE
-    if legacy.is_file() and not (target_home / "adoption.json").is_file():
-        raise OnboardingError("An existing Nocturne home was found. Run `nocturne adopt`.")
     if verification and target_home == (Path.home() / ".osimos").resolve():
         raise OnboardingError("Set OSIMOS_HOME to a disposable folder before verification setup.")
     if target.exists():
@@ -331,29 +424,15 @@ def _ensure_tool_runtimes(home: Path, *, stdout: TextIO) -> None:
 def load_config(*, home: Path | None = None) -> NocturneConfig:
     """Load, preserve-upgrade, and validate the generated local config."""
 
-    target_home = (home or osimos_home()).expanduser().resolve()
-    if (
-        target_home == Path.home() / ".osimos"
-        and (Path.home() / ".nocturne" / "env").is_file()
-        and not (target_home / "adoption.json").is_file()
-    ):
-        raise OnboardingError("Run `nocturne adopt` before opening this home.")
-    selection = target_home / "palace-selection"
-    if selection.is_file():
-        from harness.palaces import palace_home
-
-        target_home = palace_home(target_home, selection.read_text().strip())
+    target_home = selected_home(require_adoption(home))
     config = _load_profile(target_home, os.environ)
-    root = target_home.parent.parent if target_home.parent.name == "palaces" else target_home
-    receipt = root / "adoption.json"
-    if receipt.exists() or config.compose_project.startswith("nocturne"):
+    root = installation_root(target_home)
+    saved = adoption_receipt(root)
+    if saved or config.compose_project.startswith("nocturne"):
         try:
-            if receipt.is_symlink():
+            if not saved:
                 raise ValueError
-            saved = json.loads(receipt.read_text())
             profile = saved["profiles"].get(target_home.relative_to(root).as_posix())
-            if saved["destination"] != str(root) or not isinstance(saved["source"], str):
-                raise ValueError
             if profile:
                 if profile["identity"] != [config.machine_id, config.principal_id]:
                     raise ValueError
@@ -423,25 +502,30 @@ def _load_profile(target_home: Path, environment: Mapping[str, str]) -> Nocturne
     ):
         if key in environment:
             values[key] = environment[key]
-    project = values.get("OSIMOS_COMPOSE_PROJECT", _compose_project(target_home))
-    if not re.fullmatch(r"(osimos|nocturne)(-[0-9a-f]{8})?", project):
-        raise OnboardingError("Invalid database project in the home configuration.")
-    if project.startswith("nocturne") and values.get("OSIMOS_VOLUME_EXTERNAL") != "true":
-        raise OnboardingError("An adopted Palace requires its recorded external volume.")
-    port = _parse_port(values.get("OSIMOS_POSTGRES_PORT", "5432"))
+    palace_mode = _parse_palace_mode(values.get("OSIMOS_PALACE_MODE", ""))
+    project = postgres_volume = None
+    port = 5432
+    if palace_mode == "local":
+        project = values.get("OSIMOS_COMPOSE_PROJECT", _compose_project(target_home))
+        if not re.fullmatch(r"(osimos|nocturne)(-[0-9a-f]{8})?", project):
+            raise OnboardingError("Invalid database project in the home configuration.")
+        if project.startswith("nocturne") and values.get("OSIMOS_VOLUME_EXTERNAL") != "true":
+            raise OnboardingError("An adopted Palace requires its recorded external volume.")
+        port = _parse_port(values.get("OSIMOS_POSTGRES_PORT", "5432"))
+        postgres_volume = _parse_postgres_volume(values.get("OSIMOS_POSTGRES_VOLUME", ""), project)
     backup_generations = _parse_backup_generations(
         values.get("OSIMOS_BACKUP_GENERATIONS", str(_DEFAULT_BACKUP_GENERATIONS))
     )
-    postgres_volume = _parse_postgres_volume(values.get("OSIMOS_POSTGRES_VOLUME", ""), project)
     transcript_backup = _parse_bool(
         values.get("OSIMOS_TRANSCRIPT_BACKUP", "false"),
         "OSIMOS_TRANSCRIPT_BACKUP",
     )
-    palace_mode = _parse_palace_mode(values.get("OSIMOS_PALACE_MODE", ""))
     spine_url = (
         SPINE_URL if palace_mode == "local" else _parse_remote_url(values.get("SPINE_URL", ""))
     )
-    required = ("SPINE_TOKEN", "OSIMOS_DB_PASSWORD", "MACHINE_ID")
+    required = ("SPINE_TOKEN", "MACHINE_ID")
+    if palace_mode == "local":
+        required += ("OSIMOS_DB_PASSWORD",)
     if not values.get("OSIMOS_LOCAL_MODEL"):
         required += ("OPENROUTER_API_KEY",)
     missing = [name for name in required if not values.get(name, "").strip()]
@@ -451,7 +535,7 @@ def _load_profile(target_home: Path, environment: Mapping[str, str]) -> Nocturne
         home=target_home,
         openrouter_api_key=values["OPENROUTER_API_KEY"],
         spine_token=values["SPINE_TOKEN"],
-        database_password=values["OSIMOS_DB_PASSWORD"],
+        database_password=values.get("OSIMOS_DB_PASSWORD", ""),
         machine_id=values["MACHINE_ID"],
         palace_mode=palace_mode,
         spine_url=spine_url,
@@ -1078,22 +1162,25 @@ def _write_config(config: NocturneConfig) -> None:
         "SPINE_URL": config.spine_url,
         "OPENROUTER_API_KEY": config.openrouter_api_key,
         "SPINE_TOKEN": config.spine_token,
-        "OSIMOS_DB_PASSWORD": config.database_password,
-        "OSIMOS_POSTGRES_PORT": str(config.postgres_port),
         "OSIMOS_PORT": str(config.daemon_port),
         "OSIMOS_TARGETS": json.dumps(config.targets),
         "OSIMOS_BACKUP_GENERATIONS": str(config.backup_generations),
-        "OSIMOS_POSTGRES_VOLUME": config.active_postgres_volume,
-        "OSIMOS_COMPOSE_PROJECT": config.compose_project,
-        "OSIMOS_VOLUME_EXTERNAL": "true"
-        if config.compose_project.startswith("nocturne")
-        else "false",
         "OSIMOS_TRANSCRIPT_BACKUP": "true" if config.transcript_backup else "false",
         "MACHINE_ID": config.machine_id,
         "OSIMOS_LOCAL_MODEL": config.local_model,
         "OSIMOS_LOCAL_EMBEDDING_MODEL": config.local_embedding_model,
         "OSIMOS_LOCAL_MODEL_URL": config.local_model_url,
     }
+    if config.palace_mode == "local":
+        values.update(
+            OSIMOS_DB_PASSWORD=config.database_password,
+            OSIMOS_POSTGRES_PORT=str(config.postgres_port),
+            OSIMOS_POSTGRES_VOLUME=config.active_postgres_volume,
+            OSIMOS_COMPOSE_PROJECT=config.compose_project,
+            OSIMOS_VOLUME_EXTERNAL="true"
+            if config.compose_project.startswith("nocturne")
+            else "false",
+        )
     content = "".join(f"{name}={json.dumps(value)}\n" for name, value in values.items())
     _atomic_write_config(config.path, content)
 

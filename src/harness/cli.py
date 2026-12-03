@@ -24,6 +24,7 @@ from harness.onboarding import (
     load_config,
     open_nocturne,
     osimos_home,
+    require_adoption,
     restore_nocturne,
     up_nocturne,
     update_nocturne,
@@ -216,6 +217,8 @@ def main(
 
     args = build_parser().parse_args(argv)
     try:
+        if args.command not in {"init", "adopt"}:
+            require_adoption()
         if args.command == "init":
             init_nocturne(
                 remote=args.remote,

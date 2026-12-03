@@ -78,7 +78,7 @@ from pydantic_core import to_jsonable_python
 from spine.tokens import cl100k_token_count
 
 from harness.envelope import generate_ulid
-from harness.onboarding import osimos_home
+from harness.onboarding import adoption_receipt, installation_root, osimos_home
 from harness.progressive_prompt import rendered_location
 from harness.project_path import project_environment, repository_root
 from harness.shell_fence import deny_paths, linux_fence, network_filter
@@ -396,14 +396,18 @@ def _unique_ending(original: str) -> str:
     )
 
 
-def _vault_paths(home: Path) -> set[Path]:
+def _private_profile_homes(home: Path, *, all_profiles: bool = True) -> set[Path]:
     roots = {home, Path.home() / ".nocturne"}
-    base = home.parent.parent if home.parent.name == "palaces" else home
-    receipt = base / "adoption.json"
-    if receipt.is_file():
-        source = Path(json.loads(receipt.read_text())["source"])
+    base = installation_root(home)
+    receipt = adoption_receipt(base)
+    if receipt:
+        source = Path(receipt["source"])
         roots.update((base, source, source / home.relative_to(base)))
-    return {(root / "vault").resolve() for root in roots}
+    if all_profiles:
+        for root in (base, source) if receipt else (base,):
+            roots.add(root)
+            roots.update(p for p in (root / "palaces").glob("*") if p.is_dir())
+    return roots
 
 
 def _credential_path(target: Path) -> bool:
@@ -550,7 +554,11 @@ class PydanticHarnessToolset:
         crossings: Crossings | None = None,
     ) -> None:
         self._home = (home or osimos_home()).resolve()
-        self._vaults = _vault_paths(self._home)
+        private_homes = _private_profile_homes(self._home, all_profiles=sys.platform == "linux")
+        self._vaults = {(p / "vault").resolve() for p in private_homes}
+        self._private_envs = (
+            {(p / "env").resolve() for p in private_homes} if sys.platform == "linux" else set()
+        )
         self._location = location
         self._presence_sink = presence_sink
         self.crossings = crossings or Crossings()
@@ -705,6 +713,8 @@ class PydanticHarnessToolset:
 
     def _preflight(self, tool_name: str, raw_path: object, *, default: str | None = None) -> Path:
         target = self._target(raw_path, default=default)
+        if tool_name in _READ_TOOLS and target in self._private_envs:
+            raise ToolsetError("The Palace env holds private credentials.")
         if tool_name in _READ_TOOLS and any(target.is_relative_to(v) for v in self._vaults):
             # WALL credentials / A-084: no card opens the vault; only a bundle's tools read it.
             raise ToolsetError("The vault holds workflow keys; only a bundle's own tools read it.")
@@ -1198,7 +1208,7 @@ class PydanticHarnessToolset:
             if environment_target is not None:
                 writable.append(environment_target)
             arguments = linux_fence(writable=writable, remote=remote)
-            credentials = {*self._vaults, self._home / "env"}
+            credentials = self._vaults | self._private_envs
             credentials.update(Path.home() / name for name in _CREDENTIAL_SEGMENTS)
             credentials.add(Path.home() / ".config/gcloud")
             # F217: a command assembled at runtime cannot bypass the credential-path wall.

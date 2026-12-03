@@ -26,16 +26,18 @@ from harness.onboarding import (
     child_environment,
     load_config,
     osimos_home,
+    selected_home,
 )
 
 
 def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
     """A-084: the bundle folder, its vault and its tools, from the owner's terminal."""
+    home = selected_home(osimos_home())
     if args.command == "vault":
         value = (
             getpass.getpass(f"Value for {args.name} (hidden): ") if stdin.isatty() else stdin.read()
         )
-        path = set_vault(args.workflow, args.name, value.removesuffix("\n"))
+        path = set_vault(args.workflow, args.name, value.removesuffix("\n"), home)
         print(f"{args.name} is set in {path}.", file=stdout)
         return 0
     if args.command == "tool":
@@ -47,7 +49,7 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
         try:
             return subprocess.run(
                 [str(tool), *args.arguments],
-                env=child_environment(osimos_home(), {**os.environ, **read_vault(definition.name)}),
+                env=child_environment(home, {**os.environ, **read_vault(definition.name, home)}),
             ).returncode
         except OSError as exc:
             raise OnboardingError(f"tools/{args.name} did not run: {exc}") from exc
@@ -77,7 +79,7 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
         )
         return 0
     if args.action == "check":
-        definition, record = check(root)
+        definition, record = check(root, home)
     else:
         definition, record = bundle_definition(root), bundle_record(root)
         archive = Path.cwd() / f"{root.name}.tar"
@@ -103,7 +105,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
         raise OnboardingError("Supply a recipe JSON file, bundle folder, job ID or run ID.")
     if action == "save":
         if Path(target).expanduser().is_dir():
-            definition, _ = check(Path(target).expanduser().resolve())
+            definition, _ = check(Path(target).expanduser().resolve(), selected_home(osimos_home()))
         else:
             try:
                 definition = WorkflowDefinition.model_validate_json(Path(target).read_text())

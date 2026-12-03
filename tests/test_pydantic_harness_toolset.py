@@ -826,8 +826,12 @@ async def test_commands_the_agent_starts_inherit_the_apps_home(
     monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "parent"))
     toolset = await open_standard_toolset(home=home, cwd=tmp_path, workspace_root=tmp_path)
     try:
-        terminal = await toolset.execute("bash", {"command": 'echo "home=$OSIMOS_HOME"'})
-        started = await toolset.execute("start_shell", {"command": 'echo "bg-home=$OSIMOS_HOME"'})
+        terminal = await toolset.execute(
+            "bash", {"command": 'echo "home=$OSIMOS_HOME;old=${NOCTURNE_HOME+set}"'}
+        )
+        started = await toolset.execute(
+            "start_shell", {"command": 'echo "bg-home=$OSIMOS_HOME;old=${NOCTURNE_HOME+set}"'}
+        )
         command_id = started.content.split("ID: ", 1)[1].split(".", 1)[0]
         for _ in range(100):
             background = await toolset.execute("read_shell", {"command_id": command_id})
@@ -837,8 +841,8 @@ async def test_commands_the_agent_starts_inherit_the_apps_home(
     finally:
         await toolset.close()
 
-    assert f"home={home}" in terminal.content
-    assert f"bg-home={home}" in background.content
+    assert f"home={home};old=" in terminal.content and "old=set" not in terminal.content
+    assert f"bg-home={home};old=" in background.content and "old=set" not in background.content
 
 
 @pytest.mark.asyncio

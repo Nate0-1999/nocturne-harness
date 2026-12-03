@@ -210,12 +210,15 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
         assert client.get("/v1/model-policies").json()["policy_errors"] == {}
 
 
-def test_verification_init_refuses_default_or_existing_owner_home(tmp_path, monkeypatch):
+@pytest.mark.parametrize("default_name", [".nocturne", ".osimos"])
+def test_verification_init_refuses_default_or_existing_owner_home(
+    tmp_path, monkeypatch, default_name
+):
     """SPEC D.2 113b / M3VI: verification must never adopt or modify an owner's home."""
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     with pytest.raises(onboarding.OnboardingError, match="disposable folder"):
         onboarding.init_nocturne(verification=True, environ={})
-    assert not (tmp_path / ".nocturne").exists()
+    assert not (tmp_path / default_name).exists()
     owner = initialize(tmp_path / "owner", monkeypatch, verification=False)
     before = owner.path.read_bytes()
     with pytest.raises(onboarding.OnboardingError, match="fresh folder"):
@@ -224,11 +227,11 @@ def test_verification_init_refuses_default_or_existing_owner_home(tmp_path, monk
     settings = HarnessSettings(
         _env_file=None,
         principal_id="nocturne-verification-test",
-        osimos_home=tmp_path / ".nocturne",
+        osimos_home=tmp_path / default_name,
     )
     with pytest.raises(ValueError, match="disposable folder"):
         create_dev_app(tmp_path, settings=settings)
-    assert not (tmp_path / ".nocturne").exists()
+    assert not (tmp_path / default_name).exists()
 
 
 def test_up_and_doctor_refuse_to_adopt_a_different_running_identity(tmp_path, monkeypatch):
