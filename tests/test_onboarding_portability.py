@@ -104,7 +104,7 @@ _ARCHIVE = {
 @pytest.mark.parametrize("announce", [False, True])
 @pytest.mark.parametrize("error", [PackageNotFoundError("osimos-harness"), PermissionError()])
 def test_update_keeps_running_when_installed_metadata_is_unavailable(monkeypatch, announce, error):
-    """FL-167 lets startup continue with the installed pair when version discovery fails."""
+    """P4.1 / FL-167 lets startup continue with the installed pair when version discovery fails."""
     monkeypatch.setattr(onboarding, "load_config", lambda: SimpleNamespace(local_model=""))
     monkeypatch.setattr(
         onboarding.urllib.request,
