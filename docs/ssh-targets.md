@@ -20,6 +20,12 @@ your OpenRouter API key at the host's setup prompt. If versions differ, update t
 older installation; a newer target is never downgraded. SSH aliases and addresses
 such as `ssh://user@host:2222` work with your usual SSH keys and known hosts.
 
+On an existing Nocturne target, initialization stops and disables `nocturne.service`,
+adopts the old home, then starts `osimos.service`. The previous environment, home and
+unit file stay on the host. To switch back, run `systemctl --user disable --now
+osimos.service` and then `systemctl --user enable --now nocturne.service` on the host.
+Omit `--user` for a root installation.
+
 Build and check your workflow locally. Put only key names in `keys.example`.
 Set the tool keys in each host's vault by piping values through SSH, never by
 putting them in a command argument or recipe. For example, in a shell with `read -s`:

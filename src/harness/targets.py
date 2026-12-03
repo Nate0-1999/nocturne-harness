@@ -416,20 +416,20 @@ def _setup(config):
         raise OnboardingError("Initialize this host with its own local Palace first.")
     system = os.geteuid() == 0
     unit = (
-        Path("/etc/systemd/system/nocturne.service")
+        Path("/etc/systemd/system/osimos.service")
         if system
-        else Path.home() / ".config/systemd/user/nocturne.service"
+        else Path.home() / ".config/systemd/user/osimos.service"
     )
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text(
-        "[Unit]\nDescription=Nocturne\n[Service]\n"
+        "[Unit]\nDescription=Osimos\n[Service]\n"
         f"Environment=OSIMOS_HOME={config.home}\n"
         f"Environment=PATH={Path(sys.executable).parent}:{os.environ.get('PATH', os.defpath)}\n"
         f"WorkingDirectory={config.home}\n"
         f"ExecStart={sys.executable} -m harness.cli up --no-open\n"
         "Restart=on-failure\n[Install]\nWantedBy=default.target\n"
     )
-    for args in (["daemon-reload"], ["enable", "--now", "nocturne.service"]):
+    for args in (["daemon-reload"], ["enable", "--now", "osimos.service"]):
         subprocess.run(["systemctl", *([] if system else ["--user"]), *args], check=True)
     from harness.onboarding import _wait_for_url, doctor_nocturne
 
@@ -551,7 +551,18 @@ fi
 python3.12 -m venv "$HOME/.local/share/osimos/venv"
 python -m pip install --index-url https://pypi.org/simple \\
     osimos-harness=={__version__} osimos-memory=={__version__}
-osimos init
+if test -f "$HOME/.nocturne/env"; then
+    if test "$(id -u)" = 0; then
+        if test -f /etc/systemd/system/nocturne.service; then
+            systemctl disable --now nocturne.service
+        fi
+    elif test -f "$HOME/.config/systemd/user/nocturne.service"; then
+        systemctl --user disable --now nocturne.service
+    fi
+    osimos adopt --source "$HOME/.nocturne"
+else
+    osimos init
+fi
 osimos target setup
 """
         result = subprocess.run(["ssh", "-t", address, "sh -c " + shlex.quote(script)])

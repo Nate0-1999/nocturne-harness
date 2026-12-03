@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import io
+import os
+import shlex
+import subprocess
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -332,6 +335,81 @@ def test_target_preflight_refuses_before_release_mutation(tmp_path, monkeypatch,
     with pytest.raises(OnboardingError):
         targets._preflight(config, sender, "forecast", keys)
     assert not (tmp_path / "releases").exists()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_target_init_adopts_an_installed_host_before_starting_its_new_service(
+    tmp_path, monkeypatch, legacy
+):
+    """ADR-019 keeps the previous home and unit available when an SSH host moves."""
+    from harness import targets
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls"
+    for tool in ("python3.12", "python", "systemctl", "osimos", "id"):
+        shim = bin_dir / tool
+        shim.write_text(
+            '#!/bin/sh\nif [ "${0##*/}" = id ]; then echo 1000; exit; fi\n'
+            'echo "${0##*/} $*" >> "$CALLS"\n'
+        )
+        shim.chmod(0o700)
+    old_home = tmp_path / ".nocturne"
+    old_unit = tmp_path / ".config/systemd/user/nocturne.service"
+    if legacy:
+        old_home.mkdir()
+        (old_home / "env").touch()
+        old_unit.parent.mkdir(parents=True)
+        old_unit.write_text("previous unit")
+    execute = subprocess.run
+
+    def ssh(args):
+        assert args[:3] == ["ssh", "-t", "fixture"]
+        return execute(
+            shlex.split(args[3]),
+            env={
+                "PATH": str(bin_dir) + os.pathsep + os.defpath,
+                "HOME": str(tmp_path),
+                "CALLS": str(log),
+            },
+            check=True,
+        )
+
+    monkeypatch.setattr(
+        targets, "load_config", lambda: SimpleNamespace(targets={"stage": "fixture"})
+    )
+    monkeypatch.setattr(targets.subprocess, "run", ssh)
+    args = SimpleNamespace(command="target", action="init", name="stage")
+    assert targets.targets_nocturne(args, stdout=io.StringIO()) == 0
+    calls = log.read_text().splitlines()
+    if legacy:
+        assert calls[-3:] == [
+            "systemctl --user disable --now nocturne.service",
+            f"osimos adopt --source {old_home}",
+            "osimos target setup",
+        ]
+        assert (old_home / "env").is_file() and old_unit.read_text() == "previous unit"
+    else:
+        assert calls[-2:] == ["osimos init", "osimos target setup"]
+        assert all("nocturne" not in call for call in calls)
+
+
+def test_target_setup_starts_the_osimos_unit(tmp_path, monkeypatch):
+    """ADR-019 names the loopback service after the installation that can start it."""
+    from harness import targets
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(targets.os, "geteuid", lambda: 1000)
+    commands = []
+    monkeypatch.setattr(targets.subprocess, "run", lambda args, **kw: commands.append(args))
+    monkeypatch.setattr(onboarding, "_wait_for_url", lambda *args, **kw: None)
+    monkeypatch.setattr(onboarding, "doctor_nocturne", lambda: 0)
+    config = SimpleNamespace(palace_mode="local", home=tmp_path / ".osimos", local_url="fixture")
+    assert targets._setup(config) == 0
+    unit_dir = tmp_path / ".config/systemd/user"
+    assert [p.name for p in unit_dir.iterdir()] == ["osimos.service"]
+    assert "Description=Osimos\n" in (unit_dir / "osimos.service").read_text()
+    assert commands[-1] == ["systemctl", "--user", "enable", "--now", "osimos.service"]
 
 
 def test_target_rollback_refuses_unproven_or_changed_bytes(tmp_path, monkeypatch):
