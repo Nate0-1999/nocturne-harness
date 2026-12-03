@@ -45,7 +45,7 @@ DATABASE_USER = "spine"
 RUNTIME_SERVICE_ACCOUNT = "spine-runtime"
 ARTIFACT_REPOSITORY = "spine"
 CLOUD_RUN_SERVICE = "n8-memory-palace-spine"
-_DEPLOY_VERIFIER_MACHINE_ID = "nocturne-deploy-verification"
+_DEPLOY_VERIFIER_MACHINE_ID = "osimos-deploy-verification"
 
 DATABASE_URL_SECRET = "spine-database-url"
 SPINE_TOKEN_SECRET = "spine-token"
@@ -1175,8 +1175,8 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
     )
 
     nonce = uuid4().hex
-    principal = f"nocturne-deploy-verify-{nonce}"
-    project = f"nocturne-deploy-verify-{nonce}"
+    principal = f"osimos-deploy-verify-{nonce}"
+    project = f"osimos-deploy-verify-{nonce}"
     label = f"D3 deploy verification {nonce}"
     body = f"Isolated D3 deployment verification memory {nonce}."
     request = CreateMemoryRequest(
@@ -1187,8 +1187,8 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
         keywords=["d3", "deployment", nonce],
         project_key=project,
         thread_origin=None,
-        origin_path="nocturne-deploy",
-        editor="nocturne-deploy",
+        origin_path="osimos-deploy",
+        editor="osimos-deploy",
         machine_id=_DEPLOY_VERIFIER_MACHINE_ID,
     )
     memory_id = None
@@ -1217,7 +1217,7 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
             prepared = await client.prepare_injection(
                 InjectPrepareRequest(
                     thread_id=uuid4(),
-                    agent_id="nocturne-deploy",
+                    agent_id="osimos-deploy",
                     machine_id=_DEPLOY_VERIFIER_MACHINE_ID,
                     principal_id=principal,
                     project_key=project,
@@ -1251,7 +1251,7 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
                     PatchMemoryRequest(
                         expected_revision=current.revision,
                         status=MemoryStatus.TOMBSTONED,
-                        editor="nocturne-deploy",
+                        editor="osimos-deploy",
                         reason="D3 remote verification cleanup",
                         machine_id=_DEPLOY_VERIFIER_MACHINE_ID,
                     ),
@@ -2019,7 +2019,8 @@ class GcloudDeployBackend:
         image_exact = image in expected_images
         image_label_exact = (
             isinstance(labels, Mapping)
-            and labels.get("nocturne-image") == self._verification_receipt
+            and labels.get("osimos-image", labels.get("nocturne-image"))
+            == self._verification_receipt
         )
         public_state = _public_run_policy_state(public_policy)
         if public_state is ResourceState.DRIFTED:
@@ -2045,7 +2046,8 @@ class GcloudDeployBackend:
         labels = _nested(service, "metadata", "labels", default={})
         receipt_exact = (
             isinstance(labels, Mapping)
-            and labels.get("nocturne-verified") == self._verification_receipt
+            and labels.get("osimos-verified", labels.get("nocturne-verified"))
+            == self._verification_receipt
         )
         if not receipt_exact:
             return ResourceState.UPDATABLE
@@ -3061,7 +3063,7 @@ class GcloudDeployBackend:
                     f"SPINE_EMBED_BASE_URL={EMBED_BASE_URL},"
                     f"SPINE_EMBED_MODEL={EMBED_MODEL}"
                 ),
-                f"--labels=nocturne-image={self._verification_receipt}",
+                f"--labels=osimos-image={self._verification_receipt}",
                 "--ingress=all",
                 "--allow-unauthenticated",
                 "--quiet",
@@ -3134,7 +3136,7 @@ class GcloudDeployBackend:
             raise ValueError("Cloud SQL backup reason must be pre_migration or manual")
         receipt_id = generate_ulid()
         description_reason = "pre-migration" if reason == "pre_migration" else "manual"
-        description = f"nocturne-{description_reason}-{receipt_id.lower()}"
+        description = f"osimos-{description_reason}-{receipt_id.lower()}"
         operation = self._json_object(
             (
                 "gcloud",
@@ -3277,7 +3279,7 @@ class GcloudDeployBackend:
                 "services",
                 "update",
                 CLOUD_RUN_SERVICE,
-                f"--update-labels=nocturne-verified={self._verification_receipt}",
+                f"--update-labels=osimos-verified={self._verification_receipt}",
                 f"--region={REGION}",
                 f"--project={PROJECT_ID}",
                 "--quiet",
@@ -3375,7 +3377,7 @@ class GcloudDeployBackend:
                     "service-accounts",
                     "create",
                     RUNTIME_SERVICE_ACCOUNT,
-                    "--display-name=Nocturne Spine runtime",
+                    "--display-name=Osimos Spine runtime",
                     f"--project={PROJECT_ID}",
                     "--quiet",
                 )

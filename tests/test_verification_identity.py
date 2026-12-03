@@ -39,7 +39,7 @@ def initialize(home, monkeypatch, *, verification=True):
 def test_verification_daemon_cannot_list_owner_memories(tmp_path, monkeypatch):
     """PLAN M3VI / SPEC C.4: the daemon, never the browser, supplies principal scope."""
     config = initialize(tmp_path / "verification", monkeypatch)
-    assert config.principal_id.startswith("nocturne-verification-")
+    assert config.principal_id.startswith("osimos-verification-")
     environment = config.process_environment({"PRINCIPAL_ID": "local"})
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
@@ -211,8 +211,9 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
 
 
 @pytest.mark.parametrize("default_name", [".nocturne", ".osimos"])
+@pytest.mark.parametrize("prefix", ["nocturne", "osimos"])
 def test_verification_init_refuses_default_or_existing_owner_home(
-    tmp_path, monkeypatch, default_name
+    tmp_path, monkeypatch, default_name, prefix
 ):
     """SPEC D.2 113b / M3VI: verification must never adopt or modify an owner's home."""
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
@@ -226,7 +227,7 @@ def test_verification_init_refuses_default_or_existing_owner_home(
     assert owner.path.read_bytes() == before
     settings = HarnessSettings(
         _env_file=None,
-        principal_id="nocturne-verification-test",
+        principal_id=f"{prefix}-verification-test",
         osimos_home=tmp_path / default_name,
     )
     with pytest.raises(ValueError, match="disposable folder"):

@@ -27,7 +27,7 @@ def test_offline_init_never_discovers_or_downloads_and_uses_only_local_models(
     )
     config = onboarding.load_config(home=tmp_path)
     assert config.palace_mode == "local"
-    assert config.principal_id.startswith("nocturne-verification-")
+    assert config.principal_id.startswith("osimos-verification-")
     assert config.openrouter_api_key == ""
     environment = config.process_environment({"OPENROUTER_API_KEY": "must-not-be-used"})
     assert environment["OPENROUTER_API_KEY"] == ""

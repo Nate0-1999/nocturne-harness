@@ -113,6 +113,8 @@ def test_palace_for_url_names_owner_services_and_nothing_else():
 
     main = "https://n8-memory-palace-spine-713925718873.us-central1.run.app"
     assert palace_for_url(main) == "main"
+    assert PalaceCloud.resource("test-a") == "osimos-palace-test-a"
+    assert palace_for_url("https://osimos-palace-test-a-123.us-central1.run.app") == "test-a"
     assert palace_for_url("https://n8-memory-palace-spine-7wq3wmgcoq-uc.a.run.app") == "main"
     assert palace_for_url("https://nocturne-palace-test-m3exf2-7wq3wmgcoq-uc.a.run.app") == (
         "test-m3exf2"

@@ -349,7 +349,10 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             result = json.loads(response.read())
-            omitted = response.headers.get("X-Nocturne-Omitted-Curator-Cards", "0")
+            omitted = response.headers.get(
+                "X-Osimos-Omitted-Curator-Cards",
+                response.headers.get("X-Nocturne-Omitted-Curator-Cards", "0"),
+            )
         if action == "export":
             with os.fdopen(
                 os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"

@@ -1521,7 +1521,7 @@ class SpineClient:
             path,
             params=params,
             json_body=json_body,
-            headers={"X-Nocturne-Revision": cached[0] if cached else ""},
+            headers={"X-Osimos-Revision": cached[0] if cached else ""},
         )
         if response.status_code == 204:
             # A-035: an empty response can only renew a scoped body already in hand.
@@ -1530,7 +1530,9 @@ class SpineClient:
                     "Palace returned an unchanged projection without a cached body"
                 )
             try:
-                instant = datetime.fromisoformat(response.headers["X-Nocturne-As-Of"])
+                instant = datetime.fromisoformat(
+                    response.headers.get("X-Osimos-As-Of") or response.headers["X-Nocturne-As-Of"]
+                )
                 # A-035: a naive time cannot date a snapshot.
                 if instant.utcoffset() is None:
                     raise ValueError
@@ -1547,7 +1549,7 @@ class SpineClient:
                 if method == "GET"
                 else _expect_success(response, status=200, adapter=adapter)
             )
-            revision = response.headers.get("X-Nocturne-Revision")
+            revision = response.headers.get("X-Osimos-Revision")
         if cached is not None:
             cached[2].cancel()
         if revision is None:

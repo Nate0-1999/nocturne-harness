@@ -134,7 +134,7 @@ async def test_remote_verifier_uses_distinct_label_for_duplicate_probe_and_clean
     class FakeSpineClient:
         def __init__(self, base_url: str, token: str, *, timeout: float, principal_id: str) -> None:
             assert (base_url, token, timeout) == ("https://spine.invalid", "token", 45.0)
-            assert principal_id.startswith("nocturne-deploy-verify-")
+            assert principal_id.startswith("osimos-deploy-verify-")
 
         async def __aenter__(self) -> FakeSpineClient:
             return self
@@ -235,16 +235,16 @@ async def test_remote_verifier_uses_distinct_label_for_duplicate_probe_and_clean
     assert 0 < len(duplicate.label) <= 64
     assert duplicate.principal_id == source.principal_id
     assert duplicate.body == source.body
-    assert source.principal_id.startswith("nocturne-deploy-verify-")
+    assert source.principal_id.startswith("osimos-deploy-verify-")
     assert source.project_key == source.principal_id
     assert source.machine_id == deploy_module._DEPLOY_VERIFIER_MACHINE_ID
-    assert deploy_module._DEPLOY_VERIFIER_MACHINE_ID == "nocturne-deploy-verification"
+    assert deploy_module._DEPLOY_VERIFIER_MACHINE_ID == "osimos-deploy-verification"
     assert len(prepare_requests) == 1
     prepared = prepare_requests[0]
     assert prepared.machine_id == deploy_module._DEPLOY_VERIFIER_MACHINE_ID
     assert prepared.principal_id == source.principal_id
     assert prepared.project_key == source.project_key
-    assert prepared.agent_id == "nocturne-deploy"
+    assert prepared.agent_id == "osimos-deploy"
     assert prepared.agent_kind == "verification"
     assert len(patch_requests) == 1
     assert patch_requests[0].machine_id == deploy_module._DEPLOY_VERIFIER_MACHINE_ID
@@ -2310,7 +2310,7 @@ def test_cloud_migration_waits_for_verified_private_backup_receipt(
     receipt_id = "01J00000000000000000000000"
     backup_id = "1785900000000"
     operation_id = "backup-operation-1"
-    description = f"nocturne-pre-migration-{receipt_id.lower()}"
+    description = f"osimos-pre-migration-{receipt_id.lower()}"
 
     def runner(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
@@ -2476,7 +2476,7 @@ def test_manual_cloud_backup_receipt_names_manual_on_demand_reason(
     receipt_id = "01J00000000000000000000000"
     backup_id = "1785900000002"
     operation_id = "backup-operation-3"
-    description = f"nocturne-manual-{receipt_id.lower()}"
+    description = f"osimos-manual-{receipt_id.lower()}"
 
     def runner(argv: tuple[str, ...], **kwargs: object) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)

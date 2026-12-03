@@ -63,6 +63,7 @@ LOCAL_URL = "http://127.0.0.1:8765"
 SPINE_URL = "http://127.0.0.1:8000"
 _CONFIG_FILE = "env"
 _CONFIG_VERSION = "6"
+VERIFICATION_PREFIXES = ("osimos-verification-", "nocturne-verification-")
 _LOCAL_STORAGE_KEYS = {
     "OSIMOS_DB_PASSWORD",
     "OSIMOS_POSTGRES_PORT",
@@ -148,7 +149,7 @@ class NocturneConfig:
                 "OSIMOS_PORT": str(self.daemon_port),
                 "PRINCIPAL_ID": self.principal_id,
                 "MACHINE_ID": self.machine_id,
-                "AGENT_ID": "nocturne",
+                "AGENT_ID": "osimos",
                 "OSIMOS_TRANSCRIPT_BACKUP": "true" if self.transcript_backup else "false",
             }
         )
@@ -359,11 +360,13 @@ def init_nocturne(
     values = os.environ if environ is None else environ
     target_home = require_adoption(home, values)
     target = target_home / _CONFIG_FILE
-    if verification and target_home == (Path.home() / ".osimos").resolve():
+    if verification and target_home in {
+        (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
+    }:
         raise OnboardingError("Set OSIMOS_HOME to a disposable folder before verification setup.")
     if target.exists():
         if verification and not _config_principal(_parse_config(target)).startswith(
-            "nocturne-verification-"
+            VERIFICATION_PREFIXES
         ):
             raise OnboardingError("This home is not a verification identity. Use a fresh folder.")
         existing = load_config(home=target_home)
@@ -422,13 +425,13 @@ def init_nocturne(
         openrouter_api_key=openrouter_key,
         spine_token=spine_token,
         database_password=secrets.token_urlsafe(24),
-        machine_id=f"nocturne-{uuid.uuid4()}",
+        machine_id=f"osimos-{uuid.uuid4()}",
         palace_mode=palace_mode,
         spine_url=spine_url,
         postgres_port=postgres_port,
         daemon_port=_parse_port(values.get("OSIMOS_PORT", "8765"), "OSIMOS_PORT"),
         transcript_backup=transcript_backup,
-        principal_id=f"nocturne-verification-{uuid.uuid4()}" if verification else "local",
+        principal_id=f"osimos-verification-{uuid.uuid4()}" if verification else "local",
         local_model=local_model if offline else "",
         local_embedding_model=embedding_model,
         local_model_url=model_url,

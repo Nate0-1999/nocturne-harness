@@ -220,7 +220,8 @@ def test_init_prompts_once_and_generates_private_config(
     ]
     assert config.openrouter_api_key == "one-owner-secret"
     assert config.spine_token != config.database_password
-    assert config.machine_id.startswith("nocturne-")
+    assert config.machine_id.startswith("osimos-")
+    assert config.process_environment()["AGENT_ID"] == "osimos"
     assert config.transcript_backup is False
     assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o700
     assert stat.S_IMODE(path.stat().st_mode) == 0o600

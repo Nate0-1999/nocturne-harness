@@ -69,7 +69,12 @@ from harness.model_policy import (
     parse_model_policy,
 )
 from harness.model_router import CompletionRouter, ModelConfigurationError
-from harness.onboarding import load_config, osimos_home, set_transcript_backup
+from harness.onboarding import (
+    VERIFICATION_PREFIXES,
+    load_config,
+    osimos_home,
+    set_transcript_backup,
+)
 from harness.palace_mirror import LocalCopySnapshot, PalaceMirror
 from harness.parameter_registry import (
     ParameterSnapshot,
@@ -1053,7 +1058,7 @@ def create_dev_app(
         setattr(configured, f"model_policy_{role}", policy)
     discovery_root = Path.cwd() if seed_discovery_root is None else Path(seed_discovery_root)
     principal_id = _required_identity(configured.principal_id, "PRINCIPAL_ID")
-    if principal_id.startswith("nocturne-verification-") and home in {
+    if principal_id.startswith(VERIFICATION_PREFIXES) and home in {
         (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
     }:
         raise ValueError("Verification requires OSIMOS_HOME to name a disposable folder.")

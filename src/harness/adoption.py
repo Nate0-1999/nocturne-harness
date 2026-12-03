@@ -16,6 +16,7 @@ from harness.lifecycle import _POSTGRES_IMAGE, _fsync_directory, _wait_for_postg
 from harness.onboarding import (
     _LOCAL_STORAGE_KEYS,
     SPINE_URL,
+    VERIFICATION_PREFIXES,
     NocturneConfig,
     OnboardingError,
     _atomic_write_config,
@@ -251,7 +252,7 @@ def adopt(source: Path | None = None) -> NocturneConfig:
         values = _parse_config(profile)
         if destination in {
             (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
-        } and values.get("PRINCIPAL_ID", "").startswith("nocturne-verification-"):
+        } and values.get("PRINCIPAL_ID", "").startswith(VERIFICATION_PREFIXES):
             raise OnboardingError(
                 "Set OSIMOS_HOME to a disposable folder before adopting a verification home."
             )
