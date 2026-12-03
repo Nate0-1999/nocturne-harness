@@ -91,12 +91,12 @@ export function SecurityModule() {
                 ? <tr><td colSpan={6} className="security-empty">Run a tool or sub-agent to record any context cuts here.</td></tr>
                 : cuts.map((cut, index) => (
                   <tr key={index} data-action={cut.action}>
-                    <td>{new Date(cut.at).toLocaleTimeString()}</td>
-                    <td>{cut.kind === 'query' ? 'Query' : 'Sub-agent'}</td>
-                    <td title={cut.agent_id}>{cut.source}</td>
-                    <td>{formatHumanCount(cut.size_tokens)}</td>
-                    <td>{formatHumanCount(cut.share.tokens)} · {formatHumanPercent(cut.share.percent)}</td>
-                    <td>
+                    <td data-label="When">{new Date(cut.at).toLocaleTimeString()}</td>
+                    <td data-label="Kind">{cut.kind === 'query' ? 'Query' : 'Sub-agent'}</td>
+                    <td data-label="Source" title={cut.agent_id}>{cut.source}</td>
+                    <td data-label="Size">{formatHumanCount(cut.size_tokens)}</td>
+                    <td data-label="Share">{formatHumanCount(cut.share.tokens)} · {formatHumanPercent(cut.share.percent)}</td>
+                    <td data-label="Action">
                       {cut.action === 'cut'
                         ? 'Cut · head delivered'
                         : `Sent back ×${cut.attempt} · shorten by ${formatHumanCount(cut.shorten_by ?? 0)}`}
