@@ -3,6 +3,10 @@
 import io
 import json
 from dataclasses import replace
+from importlib.metadata import PackageNotFoundError
+from types import SimpleNamespace
+
+import pytest
 
 from harness import onboarding
 
@@ -95,6 +99,28 @@ _ARCHIVE = {
     "queue": [],
     "decisions": [],
 }
+
+
+@pytest.mark.parametrize("announce", [False, True])
+@pytest.mark.parametrize("error", [PackageNotFoundError("osimos-harness"), PermissionError()])
+def test_update_keeps_running_when_installed_metadata_is_unavailable(monkeypatch, announce, error):
+    """FL-167 lets startup continue with the installed pair when version discovery fails."""
+    monkeypatch.setattr(onboarding, "load_config", lambda: SimpleNamespace(local_model=""))
+    monkeypatch.setattr(
+        onboarding.urllib.request,
+        "urlopen",
+        lambda *a, **kw: io.BytesIO(b'{"releases":{"1.0":[{}]}}'),
+    )
+
+    def installed(package):
+        if package == "osimos-harness":
+            raise error
+        return "0.1.117"
+
+    monkeypatch.setattr(onboarding, "distribution_version", installed)
+    output = io.StringIO()
+    assert not onboarding.update_nocturne(announce_current=announce, stdout=output)
+    assert "Could not read the installed version of osimos-harness" in output.getvalue()
 
 
 def test_archive_cli_posts_both_formats_byte_for_byte(tmp_path, monkeypatch):

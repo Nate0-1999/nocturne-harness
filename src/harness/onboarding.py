@@ -25,6 +25,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib import resources
+from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as distribution_version
 from pathlib import Path
 from typing import TextIO
@@ -696,7 +697,17 @@ def update_nocturne(
             )
         return False
     published = []
+    installed = []
     for package in packages:
+        try:
+            current = Version(distribution_version(package))
+        except (PackageNotFoundError, OSError, TypeError, ValueError, KeyError):
+            print(
+                f"Could not read the installed version of {package}. Keeping the installed pair.",
+                file=stdout,
+            )
+            return False
+        installed.append(current)
         try:
             with urllib.request.urlopen(
                 f"https://pypi.org/pypi/{package}/json", timeout=4
@@ -720,7 +731,7 @@ def update_nocturne(
         if announce_current:
             latest_text = str(max(available)) if available else "no published stable release"
             print(
-                f"{package}: installed {distribution_version(package)}, PyPI: {latest_text}.",
+                f"{package}: installed {current}, PyPI: {latest_text}.",
                 file=stdout,
             )
     paired = published[0] & published[1]
@@ -728,7 +739,6 @@ def update_nocturne(
         print("No matching Osimos release is available. Keeping the installed pair.", file=stdout)
         return False
     latest = max(paired)
-    installed = [Version(distribution_version(package)) for package in packages]
     if latest < max(installed) or all(latest == current for current in installed):
         if announce_current:
             print(f"Latest matching release: {latest}. Keeping the installed pair.", file=stdout)
