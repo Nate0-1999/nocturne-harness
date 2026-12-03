@@ -1268,6 +1268,7 @@ class TranscriptJournal:
         thread_id: str | None = None
         latest_messages: dict[str, dict[str, Any]] = {}
         recovered_runs: dict[str, str] = {}
+        run_authors: dict[str, str] = {}
         attachments: dict[str, ImageAttachment] = {}
         message_image_rows: list[tuple[str, object, bool, object]] = []
         tail_message_id: str | None = None
@@ -1394,6 +1395,13 @@ class TranscriptJournal:
                 event = row.get("event")
                 if isinstance(event, dict):
                     resolved_model = self._resolved_model(event, resolved_model)
+                    if event.get("type") == "run.started" and isinstance(
+                        event.get("payload"), dict
+                    ):
+                        run_id = event["payload"].get("run_id")
+                        author = event.get("agent_id")
+                        if isinstance(run_id, str) and isinstance(author, str):
+                            run_authors[run_id] = author
             elif row.get("record_type") == "thread_context":
                 candidate_project = row.get("project_key")
                 try:
@@ -1466,6 +1474,12 @@ class TranscriptJournal:
         if unreadable and thread_id is not None:
             # WALL files / A-121: a missing completed record can hide an entire message.
             raise TranscriptJournalUnavailable("Conversation journal contains an unreadable row.")
+
+        # Published journals carry the author on run.started, keyed by the assistant message ID.
+        for run_id, author in run_authors.items():
+            message = latest_messages.get(run_id)
+            if message and message.get("role") == "assistant":
+                message.setdefault("agent_id", author)
 
         # Validate every immutable message revision, not only the latest one.
         # A later compact snapshot cannot repair an earlier attachment conflict.

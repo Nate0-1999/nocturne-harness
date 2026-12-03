@@ -287,20 +287,40 @@ def test_journal_is_private_append_only_and_path_safe(tmp_path: Path) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
-def test_reopened_journal_projects_old_and_new_turn_authors(tmp_path):
-    """ADR-016 preserves the recorded agent through journal recovery and Palace backup."""
+@pytest.mark.asyncio
+async def test_reopened_journal_projects_old_and_new_turn_authors(tmp_path):
+    """ADR-016 preserves each turn's recorded author in the reopened conversation."""
     journal = TranscriptJournal(tmp_path)
     thread = "mixed-authors"
     ids = Ids()
+    parent = None
     for agent in ("nocturne", "osimos"):
+        prompt, run = ids.next(), ids.next()
+        journal.append_message(
+            thread, {"message_id": prompt, "role": "user", "content": "hello"}, parent_id=parent
+        )
+        journal.append_message(
+            thread,
+            {"message_id": run, "run_id": run, "role": "assistant", "content": "hello back"},
+            parent_id=prompt,
+        )
         event = EnvelopeFactory(machine_id="machine", agent_id=agent, id_factory=ids.next).create(
-            MessageType.ERROR, {"code": "example"}, thread_id=thread
+            MessageType.RUN_STARTED, {"run_id": run, "prompt_id": prompt}, thread_id=thread
         )
         journal.append_event(thread, event)
-    reopened = TranscriptJournal(tmp_path)
-    assert [
-        json.loads(row.journal_line)["event"]["agent_id"] for row in reopened.cloud_records()
-    ] == ["nocturne", "osimos"]
+        parent = run
+    reader = RunLoop(
+        RecordingRunner(), factory(ids), transcript_journal=TranscriptJournal(tmp_path)
+    )
+    sink = Sink()
+    await reader.request_snapshot(thread, sink)
+    await wait_for_type(sink, MessageType.THREAD_SNAPSHOT, 1)
+    messages = sink.messages[0].payload.messages
+    assert [m.get("agent_id") for m in messages if m["role"] == "assistant"] == [
+        "nocturne",
+        "osimos",
+    ]
+    assert all("agent_id" not in m for m in messages if m["role"] == "user")
 
 
 def test_image_attachment_is_exact_once_while_every_message_revision_stays_compact(

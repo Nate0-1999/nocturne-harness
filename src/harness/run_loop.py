@@ -1029,6 +1029,8 @@ class RunLoop:
             "partial": True,
             "location": state.current_location,
         }
+        if self._factory.agent_id is not None:
+            assistant_message["agent_id"] = self._factory.agent_id
         user_index = next(
             index for index, message in enumerate(state.messages) if message is turn.user_message
         )
