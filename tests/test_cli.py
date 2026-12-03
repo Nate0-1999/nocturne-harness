@@ -9,6 +9,11 @@ from harness import cli
 from harness.onboarding import NocturneConfig, OnboardingError
 
 
+@pytest.fixture(autouse=True)
+def disposable_cli_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "cli-home"))
+
+
 def test_parser_exposes_onboarding_and_lifecycle_commands() -> None:
     """ADR-019, A-042, and A-045 keep owner lifecycle commands explicit and inspectable."""
     parser = cli.build_parser()

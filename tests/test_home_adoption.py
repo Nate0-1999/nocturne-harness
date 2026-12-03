@@ -191,7 +191,7 @@ def test_custom_legacy_guidance_precedes_any_write(user, monkeypatch, command, o
 
 
 def test_verification_source_refused_before_staging(user, monkeypatch):
-    """M3VI: the rollback copy must never commit an unusable verification identity at default."""
+    """A-041: the rollback copy must never commit an unusable verification identity at default."""
     from harness import adoption
 
     src = source_home(user)
@@ -362,7 +362,7 @@ async def test_linux_private_paths_cover_both_trees_and_profiles(user, monkeypat
     import sys
 
     from harness import pydantic_harness_adapter as adapter
-    from harness.toolset import open_standard_toolset
+    from harness.toolset import ToolsetError, open_standard_toolset
 
     dest, old = user / "adopted", user / "original"
     for root in (dest, old):
@@ -393,6 +393,10 @@ async def test_linux_private_paths_cover_both_trees_and_profiles(user, monkeypat
                 for profile in profiles:
                     assert f"{profile / 'env'} " in command
                     assert f"--tmpfs {profile / 'vault'} " in command
+                    with pytest.raises(
+                        ToolsetError, match="The Palace env holds private credentials."
+                    ):
+                        tools._preflight("read", str(profile / "env"))
             finally:
                 await tools.close()
 

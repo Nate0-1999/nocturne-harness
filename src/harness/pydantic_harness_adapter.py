@@ -720,9 +720,14 @@ class PydanticHarnessToolset:
         target = self._target(raw_path, default=default)
         if tool_name in _READ_TOOLS:
             private = _linux_private_paths(self._home) if sys.platform == "linux" else self._vaults
-            # WALL credentials / A-084: no card opens the vault; only a bundle's tools read it.
+            # WALL credentials / A-084: copied and retained profiles both need their env masked.
+            if target.name == "env" and target in private:
+                raise ToolsetError("The Palace env holds private credentials.")
+            # WALL credentials / A-084: only a bundle's tools read its vault.
             if any(target.is_relative_to(path) for path in private):
-                raise ToolsetError("The vault and Palace configuration hold private credentials.")
+                raise ToolsetError(
+                    "The vault holds workflow keys; only a bundle's own tools read it."
+                )
         if (
             tool_name in _READ_TOOLS
             and _credential_path(target)
