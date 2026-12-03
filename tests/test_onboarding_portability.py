@@ -179,8 +179,19 @@ def test_matching_palace_422_does_not_prescribe_an_upgrade(tmp_path, monkeypatch
     path.write_text(json.dumps(_ARCHIVE))
 
     def refuse(req, **kwargs):
-        raise urllib.error.HTTPError(req.full_url, 422, "Unprocessable", {}, None)
+        problem = {
+            "title": "Unprocessable Content",
+            "status": 422,
+            "detail": "The request does not match the endpoint contract.",
+            "instance": "/v1/memories/import",
+        }
+        raise urllib.error.HTTPError(
+            req.full_url, 422, "Unprocessable", {}, io.BytesIO(json.dumps(problem).encode())
+        )
 
     monkeypatch.setattr(cli.urllib.request, "urlopen", refuse)
-    with pytest.raises(onboarding.OnboardingError, match=r"request \(HTTP 422\)"):
+    with pytest.raises(
+        onboarding.OnboardingError,
+        match=r"request \(HTTP 422\).*does not match the endpoint contract",
+    ):
         cli.memory_archive_nocturne("import", path)

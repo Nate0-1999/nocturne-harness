@@ -356,9 +356,15 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
                 response.headers.get("X-Nocturne-Omitted-Curator-Cards", "0"),
             )
     except urllib.error.HTTPError as exc:
-        raise OnboardingError(
-            f"The Palace rejected the memory {action} request (HTTP {exc.code})."
-        ) from exc
+        from spine.problems import ProblemDetail
+
+        message = f"The Palace rejected the memory {action} request (HTTP {exc.code})."
+        with exc:
+            try:
+                problem = ProblemDetail.model_validate_json(exc.read())
+            except (OSError, ValueError):
+                raise OnboardingError(message) from exc
+        raise OnboardingError(f"{message} {problem.detail}") from exc
     except OSError as exc:
         raise OnboardingError(f"Could not reach the Palace for memory {action}.") from exc
     if action == "export":
