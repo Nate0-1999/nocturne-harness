@@ -18,7 +18,10 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
+from harness import swarm_trace
+from harness.spine_client import SpineClientError
 from harness.transcript import DamagedConversation
 
 # M3HW: re-walking project trees may use at most this share of one core.
@@ -340,14 +343,44 @@ def _history_worker(history: list, returned: float) -> dict:
     return worker
 
 
+def _profile_run(at, model=None):
+    return {
+        "start": at,
+        "end": None,
+        "last": at,
+        "model": model,
+        "memory_end": None,
+        "memories": None,
+        "calls": {},
+        "workers": {},
+        "symphonies": {},
+    }
+
+
 def _profile_row(fold: dict, row: dict) -> None:
     """SD-098: fold one journal row into the thread's runs. Every record carries its time."""
     at = _seconds(row["captured_at"])
     record = row.get("record_type")
+    if record == "swarm_action":
+        edge = row["edge"]
+        fold.setdefault("swarm", []).append(edge)
+        detail = row["details"]
+        if edge["kind"] == "cut":
+            detail = {"pieces": [p["id"] for p in detail.get("pieces", [])]}
+        if detail:
+            fold.setdefault("swarm_details", {})[edge["action_id"]] = detail
+        return
     if record == "message":
         message = row.get("message") or {}
         if message.get("role") == "user" and message.get("run_id"):
             fold["tasks"][message["run_id"]] = str(message.get("content", ""))
+            edges = fold.get("swarm")
+            if (
+                edges
+                and not edges[0]["loop_run_id"]
+                and not (edges[-1]["kind"] == "request" and edges[-1]["phase"] == "end")
+            ):
+                fold.setdefault("request_turn", message["run_id"])
         run = fold["runs"].get(message.get("run_id"))
         for step in message.get("events") or () if run is not None else ():
             if step.get("event_kind") in {"symphony_started", "symphony_state"}:
@@ -369,17 +402,7 @@ def _profile_row(fold: dict, row: dict) -> None:
     kind = event.get("type")
     if kind == "run.started":
         fold["open"] = payload["run_id"]
-        fold["runs"][payload["run_id"]] = {
-            "start": at,
-            "end": None,
-            "last": at,
-            "model": payload.get("resolved_model"),
-            "memory_end": None,
-            "memories": None,
-            "calls": {},
-            "workers": {},
-            "symphonies": {},
-        }
+        fold["runs"][payload["run_id"]] = _profile_run(at, payload.get("resolved_model"))
         return
     run = fold["runs"].get(payload.get("run_id"))
     if run is None:
@@ -562,7 +585,7 @@ def agent_profile(
         journal.require_available(thread_id)
     except DamagedConversation:
         folds.pop(thread_id, None)
-        return {"now": time.time(), "runs": [], "run": None}
+        return {"now": time.time(), "runs": [], "run": None, "unavailable": True}
     size = path.stat().st_size if path.exists() else 0
     if fold is None or fold["offset"] > size:
         fold = folds[thread_id] = {"offset": 0, "open": None, "runs": {}, "tasks": {}}
@@ -578,8 +601,32 @@ def agent_profile(
                 _profile_row(fold, row)
     now = time.time()
     runs, tasks = fold["runs"], fold["tasks"]
+    edges = fold.get("swarm", [])
+    request_run = next((edge["loop_run_id"] for edge in edges if edge["loop_run_id"]), None)
+    if edges and not request_run:
+        request_run = fold.get("request_turn", edges[0]["request_id"])
+    standalone = bool(edges) and request_run not in runs
+    if standalone:
+        request = _profile_run(edges[0]["at_us"] / 1e6)
+        runs = dict(
+            sorted({**runs, request_run: request}.items(), key=lambda item: item[1]["start"])
+        )
+        tasks = {request_run: "Workflow request", **tasks}
+    if edges and edges[-1]["kind"] == "request" and edges[-1]["phase"] == "end":
+        runs = {**runs, request_run: {**runs[request_run], "end": edges[-1]["at_us"] / 1e6}}
     chosen = run_id if run_id in runs else next(reversed(runs), None)
     return {
+        **(
+            {
+                "swarm": {
+                    **swarm_trace.display(fold["swarm"], fold["offset"]),
+                    "details": fold.get("swarm_details", {}),
+                    "standalone": standalone,
+                }
+            }
+            if edges and chosen == request_run
+            else {}
+        ),
         "now": now,
         "runs": [
             {
@@ -867,6 +914,11 @@ def _fold_trails(trails: dict, ts: str, points: list) -> None:
             trail.append(point)
 
 
+class DrawnRequest(BaseModel):
+    position: int
+    marks: list[dict[str, str | int | None]]
+
+
 def mount_visualization_routes(
     app: FastAPI,
     *,
@@ -876,6 +928,8 @@ def mount_visualization_routes(
     graph_reader,
     curator_reader,
     spend_reader,
+    jobs_reader=None,
+    request_in_flight=lambda run_id: False,
     progress_reader,
     spend_revision=lambda: 0,
     retention: timedelta | None = None,
@@ -1054,11 +1108,82 @@ def mount_visualization_routes(
 
     @app.get("/v1/profile")
     async def profile_snapshot(thread_id: str, run_id: str | None = None):
-        def read():
-            with profile_lock:
-                return agent_profile(journal, home, profiles, thread_id, run_id)
+        def open_request(profile):
+            shown = profile["run"]
+            if shown is None or (run_id is not None and shown["id"] != run_id):
+                return None
+            marks = profile.get("swarm", {}).get("marks", ())
+            return next(
+                (m["request_id"] for m in marks if m["kind"] == "request" and m["end_us"] is None),
+                None,
+            )
 
-        return JSONResponse(await asyncio.to_thread(read))
+        def read(ended=None):
+            with profile_lock:
+                profile = agent_profile(journal, home, profiles, thread_id, run_id)
+                if ended and open_request(profile) == ended["run_id"]:
+                    trace = profile["swarm"]
+                    trace["incomplete_state"] = ended["state"]
+                    last = max(
+                        max(m["start_us"], m["end_us"] or m["start_us"]) for m in trace["marks"]
+                    )
+                    shown = profile["run"]
+                    shown["end"] = max(shown["start"], last / 1e6)
+                    for entry in profile["runs"]:
+                        if entry["id"] == shown["id"]:
+                            entry["end"] = shown["end"]
+                return profile
+
+        profile = await asyncio.to_thread(read)
+        request_id = open_request(profile)
+        missing = not profile["runs"] and not journal.path_for_thread(thread_id).exists()
+        if jobs_reader and (missing or request_id is not None):
+            try:
+                jobs = await jobs_reader()
+            except SpineClientError:
+                pass
+            else:
+                run = next(
+                    (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")),
+                    None,
+                )
+                if missing:
+                    profile["unavailable"] = run is not None
+                elif (
+                    run
+                    and run["run_id"] == request_id
+                    and run["state"] in ("interrupted", "completed", "cancelled", "failed")
+                ):
+                    # Jobs may have settled the journal while the Palace call was in flight.
+                    ended = None if request_in_flight(request_id) else run
+                    profile = await asyncio.to_thread(read, ended)
+        return JSONResponse(profile)
+
+    @app.post("/v1/profile/{thread_id}/proof")
+    async def check_marks(thread_id: str, body: DrawnRequest):
+        if jobs_reader is None:
+            raise HTTPException(503, "Request records are unavailable.")
+        try:
+            jobs = await jobs_reader()
+        except SpineClientError as exc:
+            raise HTTPException(503, "Request records are unavailable.") from exc
+        run = next(
+            (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")), None
+        )
+        if not run:
+            raise HTTPException(404, "Request unavailable.")
+        try:
+            return await asyncio.to_thread(
+                swarm_trace.compare,
+                history._connect,
+                journal,
+                thread_id,
+                run,
+                body.position,
+                body.marks,
+            )
+        except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+            raise HTTPException(409, "Journal unavailable or changed.") from exc
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)

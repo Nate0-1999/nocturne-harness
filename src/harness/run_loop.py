@@ -7,6 +7,7 @@ import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
+from contextvars import copy_context
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -75,6 +76,8 @@ from harness.run_protocol import (
     run_error_message,
 )
 from harness.spend_walls import SpendWalls
+from harness.swarm import SwarmRequest
+from harness.swarm import current as swarm_request
 from harness.symphony_experience import SymphonyExperience
 from harness.transcript import DamagedConversation, HydratedTranscript, TranscriptJournal
 
@@ -100,6 +103,7 @@ class _Turn:
     symphony_intervention: SymphonyInterventionPayload | None = None
     open_symphony_draft_ids: tuple[str, ...] = ()
     accepted_symphony_stack_events: tuple[Mapping[str, object], ...] = ()
+    swarm: SwarmRequest | None = None
     parent_id: str | None = None
 
 
@@ -684,6 +688,7 @@ class RunLoop:
         symphony: SymphonyLaunchPayload | None = None,
         symphony_intervention: SymphonyInterventionPayload | None = None,
         proposed_response: ProposedResponseFirePayload | None = None,
+        swarm: SwarmRequest | None = None,
         sink: EnvelopeSink | None = None,
     ) -> str:
         """Accept a prompt, starting it now or reserving one FIFO run ID."""
@@ -695,7 +700,7 @@ class RunLoop:
             # WALL owner files / D.2 082: capture accepted input before running it.
             raise RuntimeError("a proposed response requires the mandatory transcript journal")
 
-        run_id = self._run_id_factory()
+        run_id = swarm.loop_run_id if swarm else self._run_id_factory()
         model_target = model_command_text(prompt)
         image_view = image.view() if image is not None else None
         binary_image = (
@@ -722,6 +727,7 @@ class RunLoop:
             model_target=model_target,
             symphony=symphony,
             symphony_intervention=symphony_intervention,
+            swarm=swarm,
         )
         async with self._lock:
             self._require_open()
@@ -1061,8 +1067,11 @@ class RunLoop:
                 thread_id=thread_id,
             ),
         )
+        context = copy_context()
+        context.run(swarm_request.set, turn.swarm)
         active.task = asyncio.create_task(
             self._drive(thread_id, active, history, state.model_resolution),
+            context=context,
             name=f"harness-run-{turn.run_id}",
         )
         active.task.add_done_callback(

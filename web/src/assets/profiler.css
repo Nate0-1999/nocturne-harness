@@ -29,6 +29,13 @@
 .profiler-key { white-space: nowrap; }
 .profiler-instrument .kit-module-header__actions { flex-wrap: wrap; justify-content: flex-end; }
 .profiler-key::before { content: ''; width: .625rem; height: .625rem; }
+.profiler-bar[data-kind=request], .profiler-key[data-kind=request]::before { background: var(--surface-raised); border: 1px solid var(--line-strong); }
+.profiler-bar[data-kind=manager], .profiler-key[data-kind=manager]::before { background: var(--muted); }
+.profiler-bar[data-kind=worker_attempt], .profiler-key[data-kind=worker_attempt]::before { background: var(--accent); }
+.profiler-bar[data-kind=cut], .profiler-key[data-kind=cut]::before { background: var(--accent-secondary); }
+.profiler-bar[data-kind=check], .profiler-key[data-kind=check]::before { background: var(--ink); }
+.profiler-bar[data-kind=assembly], .profiler-key[data-kind=assembly]::before { background: var(--accent); }
+.profiler-bar[data-kind=spend_wall], .profiler-key[data-kind=spend_wall]::before { background: var(--danger); }
 [data-running] > .profiler-row .profiler-bar[data-kind=agent] { border-right-style: dashed; }
 
 .profiler-given { flex: 0 1 60%; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); }
