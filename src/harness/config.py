@@ -19,7 +19,7 @@ class HarnessSettings(BaseSettings):
     )
 
     spine_url: str = "http://localhost:8000"
-    nocturne_palace_name: str = "main"
+    osimos_palace_name: str = "main"
     spine_token: SecretStr | None = None
     principal_id: str = Field(default="local", min_length=1)
     machine_id: str = Field(default="local-machine", min_length=1)
@@ -53,8 +53,8 @@ class HarnessSettings(BaseSettings):
     visualization_retention_hours: float = Field(default=24.0, gt=0)
     # M3HW: completed Symphonies whose worktrees stay on disk, newest first.
     symphony_worktrees_kept: int = Field(default=0, ge=0)
-    nocturne_transcript_backup: bool = False
-    nocturne_home: Path | None = None
+    osimos_transcript_backup: bool = False
+    osimos_home: Path | None = None
     toolset_fence_reads: bool = False
     toolset: Literal["pydantic", "none"] = "pydantic"
 
@@ -81,9 +81,9 @@ class HarnessSettings(BaseSettings):
 
     @cached_property
     def model_choices(self) -> HomeModelChoices:
-        from harness.onboarding import nocturne_home
+        from harness.onboarding import osimos_home
 
-        return HomeModelChoices(self.nocturne_home or nocturne_home())
+        return HomeModelChoices(self.osimos_home or osimos_home())
 
     @property
     def model_policy_optimization_enabled(self) -> bool:

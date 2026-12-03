@@ -245,7 +245,7 @@ def test_init_persists_the_a057_transcript_backup_opt_in(
 
     config = onboarding.load_config(home=tmp_path)
     assert config.transcript_backup is True
-    assert config.process_environment({})["NOCTURNE_TRANSCRIPT_BACKUP"] == "true"
+    assert config.process_environment({})["OSIMOS_TRANSCRIPT_BACKUP"] == "true"
 
 
 def test_a057_discovery_accepts_only_one_spine_service(
@@ -500,7 +500,7 @@ def test_remote_init_uses_supplied_access_without_a_third_secret_prompt(
     environment = config.process_environment({})
     assert environment["SPINE_URL"] == config.spine_url
     assert "SPINE_DATABASE_URL" not in environment
-    assert "NOCTURNE_POSTGRES_VOLUME" not in environment
+    assert "OSIMOS_POSTGRES_VOLUME" not in environment
 
 
 @pytest.mark.parametrize(
@@ -540,7 +540,7 @@ def test_process_environment_keeps_services_on_the_initialized_home(
 
     environment = config.process_environment({})
 
-    assert environment["NOCTURNE_HOME"] == str(tmp_path)
+    assert environment["OSIMOS_HOME"] == str(tmp_path)
 
 
 def test_up_orders_container_migration_services_and_browser(
@@ -1333,7 +1333,7 @@ def test_open_requires_reachability_before_launching_browser(tmp_path, monkeypat
     """SPEC D.2 099 opens only a daemon identified as Nocturne."""
     events: list[str] = []
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setenv("NOCTURNE_PORT", "8837")
+    monkeypatch.setenv("OSIMOS_PORT", "8837")
     onboarding.init_nocturne(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
     config = onboarding.load_config(home=tmp_path)
     checked = []

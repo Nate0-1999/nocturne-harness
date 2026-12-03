@@ -26,7 +26,7 @@ OUT_OF_STEP = "Out of step · open in Nocturne · "
 
 class FrontServer(T3Server):
     def _home_environment(self):
-        return {"HOME": str(self.root), "NOCTURNE_HOME": str(self.home)}
+        return {"HOME": str(self.root), "OSIMOS_HOME": str(self.home)}
 
     def __init__(self, home, loop, journal, default_root):
         super().__init__(home)

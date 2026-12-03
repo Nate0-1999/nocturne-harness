@@ -139,14 +139,14 @@ def test_nondefault_home_env_keeps_all_daemon_files_out_of_owner_home(tmp_path, 
     fake_user = tmp_path / "user"
     fake_user.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_user))
-    monkeypatch.delenv("NOCTURNE_HOME", raising=False)
+    monkeypatch.delenv("OSIMOS_HOME", raising=False)
     monkeypatch.delenv("PRINCIPAL_ID", raising=False)
     config = initialize(tmp_path / "verification", monkeypatch)
     settings = HarnessSettings(
         _env_file=config.path, chat_model="openrouter:fixture/chat", model_context_tokens=32_000
     )
-    assert settings.nocturne_home == config.home
-    assert onboarding._parse_config(config.path)["NOCTURNE_HOME"] == str(config.home)
+    assert settings.osimos_home == config.home
+    assert onboarding._parse_config(config.path)["OSIMOS_HOME"] == str(config.home)
 
     async def unused(_messages, _info):
         yield "unused"
@@ -175,7 +175,7 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
     policy_file.write_text(json.dumps(saved))
     settings = HarnessSettings(
         _env_file=None,
-        nocturne_home=tmp_path,
+        osimos_home=tmp_path,
         chat_model="openai:gpt-4o-mini",
         openai_api_key=SecretStr("test-key"),
         openrouter_api_key=None,
@@ -224,7 +224,7 @@ def test_verification_init_refuses_default_or_existing_owner_home(tmp_path, monk
     settings = HarnessSettings(
         _env_file=None,
         principal_id="nocturne-verification-test",
-        nocturne_home=tmp_path / ".nocturne",
+        osimos_home=tmp_path / ".nocturne",
     )
     with pytest.raises(ValueError, match="disposable folder"):
         create_dev_app(tmp_path, settings=settings)
@@ -339,7 +339,7 @@ def test_foreign_queue_http_decision_is_plain_ownership_refusal(tmp_path, monkey
     settings = HarnessSettings(
         _env_file=None,
         principal_id="nocturne-verification-m3st",
-        nocturne_home=tmp_path,
+        osimos_home=tmp_path,
         spine_url="https://palace.example.test",
         spine_token="test-token",
     )

@@ -298,7 +298,7 @@ def test_runtime_config_resolution_keeps_current_defaults_and_environment_preced
             "memory_max_tokens": settings.memory_max_tokens,
             "remember_split_timeout_seconds": settings.remember_split_timeout_seconds,
             "extraction_idle_hours": settings.extraction_idle_hours,
-            "nocturne_transcript_backup": settings.nocturne_transcript_backup,
+            "osimos_transcript_backup": settings.osimos_transcript_backup,
         }
 
     assert {"defaults": projection(defaults), "overrides": projection(overrides)} == {
@@ -317,7 +317,7 @@ def test_runtime_config_resolution_keeps_current_defaults_and_environment_preced
             "memory_max_tokens": 128,
             "remember_split_timeout_seconds": 180.0,
             "extraction_idle_hours": 24.0,
-            "nocturne_transcript_backup": False,
+            "osimos_transcript_backup": False,
         },
         "overrides": {
             "spine_url": "http://localhost:8000",
@@ -334,7 +334,7 @@ def test_runtime_config_resolution_keeps_current_defaults_and_environment_preced
             "memory_max_tokens": 128,
             "remember_split_timeout_seconds": 180.0,
             "extraction_idle_hours": 24.0,
-            "nocturne_transcript_backup": False,
+            "osimos_transcript_backup": False,
         },
     }
 

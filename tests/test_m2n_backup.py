@@ -16,7 +16,7 @@ from harness import lifecycle, onboarding, resources
 
 def _config(tmp_path: Path, *, retention: int = 2) -> onboarding.NocturneConfig:
     path = tmp_path / "env"
-    path.write_text('NOCTURNE_CONFIG_VERSION="2"\n', encoding="utf-8")
+    path.write_text('OSIMOS_CONFIG_VERSION="2"\n', encoding="utf-8")
     path.chmod(0o600)
     return onboarding.NocturneConfig(
         home=tmp_path,

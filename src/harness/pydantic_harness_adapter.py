@@ -78,7 +78,7 @@ from pydantic_core import to_jsonable_python
 from spine.tokens import cl100k_token_count
 
 from harness.envelope import generate_ulid
-from harness.onboarding import nocturne_home
+from harness.onboarding import osimos_home
 from harness.progressive_prompt import rendered_location
 from harness.project_path import project_environment, repository_root
 from harness.shell_fence import deny_paths, linux_fence, network_filter
@@ -396,9 +396,14 @@ def _unique_ending(original: str) -> str:
     )
 
 
-def _vault(target: Path) -> bool:
-    vault = (nocturne_home() / "vault").resolve()
-    return target == vault or vault in target.parents
+def _vault_paths(home: Path) -> set[Path]:
+    roots = {home, Path.home() / ".nocturne"}
+    base = home.parent.parent if home.parent.name == "palaces" else home
+    receipt = base / "adoption.json"
+    if receipt.is_file():
+        source = Path(json.loads(receipt.read_text())["source"])
+        roots.update((base, source, source / home.relative_to(base)))
+    return {(root / "vault").resolve() for root in roots}
 
 
 def _credential_path(target: Path) -> bool:
@@ -540,9 +545,12 @@ class PydanticHarnessToolset:
         self,
         *,
         location: AgentLocation,
+        home: Path | None = None,
         presence_sink: PresenceSink | None,
         crossings: Crossings | None = None,
     ) -> None:
+        self._home = (home or osimos_home()).resolve()
+        self._vaults = _vault_paths(self._home)
         self._location = location
         self._presence_sink = presence_sink
         self.crossings = crossings or Crossings()
@@ -557,6 +565,7 @@ class PydanticHarnessToolset:
         cls,
         *,
         cwd: Path | None = None,
+        home: Path | None = None,
         workspace_root: Path | None = None,
         agent_id: str = "harness-agent",
         machine_id: str = "local-machine",
@@ -571,6 +580,7 @@ class PydanticHarnessToolset:
             # WALL owner files / ADR015: initial presence cannot exceed the granted workspace.
             raise ValueError("cwd must be inside workspace_root")
         return cls(
+            home=home,
             location=AgentLocation(
                 agent_id=agent_id,
                 machine_id=machine_id,
@@ -695,7 +705,7 @@ class PydanticHarnessToolset:
 
     def _preflight(self, tool_name: str, raw_path: object, *, default: str | None = None) -> Path:
         target = self._target(raw_path, default=default)
-        if tool_name in _READ_TOOLS and _vault(target):
+        if tool_name in _READ_TOOLS and any(target.is_relative_to(v) for v in self._vaults):
             # WALL credentials / A-084: no card opens the vault; only a bundle's tools read it.
             raise ToolsetError("The vault holds workflow keys; only a bundle's own tools read it.")
         if (
@@ -1165,7 +1175,7 @@ class PydanticHarnessToolset:
             '(literal "/dev/null"))'
             f" (allow file-write* (subpath {json.dumps(str(self._scratch))}))"
             # WALL credentials / A-084: workflow key values are read by bundle tools only.
-            f" (deny file-read* (subpath {json.dumps(str((nocturne_home() / 'vault').resolve()))}))"
+            + "".join(f" (deny file-read* (subpath {json.dumps(str(v))}))" for v in self._vaults)
             # F198: the owner allowed this thread's remote crossing on its card.
             + (" (allow network*)" if remote else "")
         )
@@ -1188,8 +1198,7 @@ class PydanticHarnessToolset:
             if environment_target is not None:
                 writable.append(environment_target)
             arguments = linux_fence(writable=writable, remote=remote)
-            home = nocturne_home().resolve()
-            credentials = {home / "vault", home / "env"}
+            credentials = {*self._vaults, self._home / "env"}
             credentials.update(Path.home() / name for name in _CREDENTIAL_SEGMENTS)
             credentials.add(Path.home() / ".config/gcloud")
             # F217: a command assembled at runtime cannot bypass the credential-path wall.
@@ -1229,7 +1238,8 @@ class PydanticHarnessToolset:
             "XDG_CACHE_HOME": str(self._scratch / "cache"),
         }
         # F177 (M4AH): code the agent runs reads the app's home, never the owner's ~/.nocturne.
-        for optional in ("LC_ALL", "TERM", "NOCTURNE_HOME"):
+        environment["OSIMOS_HOME"] = str(self._home)
+        for optional in ("LC_ALL", "TERM"):
             if value := os.environ.get(optional):
                 environment[optional] = value
         shell = ShellToolset(

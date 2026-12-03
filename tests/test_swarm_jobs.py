@@ -59,7 +59,7 @@ def scheduler(tmp_path, loop=None):
     return JobScheduler(
         spine=SimpleNamespace(job_write=AsyncMock()),
         settings=SimpleNamespace(
-            nocturne_home=tmp_path, machine_id="machine", spine_url="https://palace.example"
+            osimos_home=tmp_path, machine_id="machine", spine_url="https://palace.example"
         ),
         loop=loop,
         definitions={},

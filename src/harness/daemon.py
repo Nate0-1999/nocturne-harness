@@ -69,7 +69,7 @@ from harness.model_policy import (
     parse_model_policy,
 )
 from harness.model_router import CompletionRouter, ModelConfigurationError
-from harness.onboarding import load_config, nocturne_home, set_transcript_backup
+from harness.onboarding import load_config, osimos_home, set_transcript_backup
 from harness.palace_mirror import LocalCopySnapshot, PalaceMirror
 from harness.parameter_registry import (
     ParameterSnapshot,
@@ -999,7 +999,7 @@ def create_dev_app(
 
     configured = settings or HarnessSettings()
     completion_router = CompletionRouter(configured)
-    home = (configured.nocturne_home or nocturne_home()).expanduser().resolve()
+    home = (configured.osimos_home or osimos_home()).expanduser().resolve()
     t3 = T3Server(home)
     completion_router.subscription_server = t3
     role_policy_path = home / "model-policies.json"
@@ -1053,11 +1053,10 @@ def create_dev_app(
         setattr(configured, f"model_policy_{role}", policy)
     discovery_root = Path.cwd() if seed_discovery_root is None else Path(seed_discovery_root)
     principal_id = _required_identity(configured.principal_id, "PRINCIPAL_ID")
-    if (
-        principal_id.startswith("nocturne-verification-")
-        and home == (Path.home() / ".nocturne").resolve()
-    ):
-        raise ValueError("Verification requires NOCTURNE_HOME to name a disposable folder.")
+    if principal_id.startswith("nocturne-verification-") and home in {
+        (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
+    }:
+        raise ValueError("Verification requires OSIMOS_HOME to name a disposable folder.")
     machine_id = _required_identity(configured.machine_id, "MACHINE_ID")
     agent_id = _required_identity(configured.agent_id, "AGENT_ID")
     owned_spine = spine
@@ -1122,6 +1121,7 @@ def create_dev_app(
                 asyncio.create_task(loop.publish_thread_snapshot(thread_id))
 
         toolset = LazyStandardToolset(
+            home=home,
             cwd=cwd,
             workspace_root=root,
             agent_id=agent_id,
@@ -1332,7 +1332,7 @@ def create_dev_app(
         journal,
         owned_spine,
         principal_id,
-        enabled=configured.nocturne_transcript_backup,
+        enabled=configured.osimos_transcript_backup,
     )
 
     async def read_vitals_snapshot() -> VitalsSnapshot:
@@ -1624,7 +1624,7 @@ def create_dev_app(
                 "principal_id": principal_id,
                 "machine_id": machine_id,
                 "home": str(home),
-                "palace_name": configured.nocturne_palace_name,
+                "palace_name": configured.osimos_palace_name,
                 "pid": os.getpid(),  # M3HW / FL-166: doctor reads this daemon's memory
             }
 
@@ -2205,7 +2205,7 @@ def create_dev_app(
         recipe_graph_reader=owned_symphony_experience.recipe_snapshot,
         tool_inventory_reader=lambda thread_id: inventory(context_factory(thread_id)),
         before_static_mount=configure_visualization_routes,
-        palace_name=configured.nocturne_palace_name,
+        palace_name=configured.osimos_palace_name,
     )
 
     app.router.add_event_handler("startup", transcript_sync.start)

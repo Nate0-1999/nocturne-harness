@@ -194,9 +194,7 @@ async def test_daemon_forwards_progress_cursor_to_the_palace(tmp_path, monkeypat
     monkeypatch.setattr(
         visualization, "mount_visualization_routes", lambda app, **kw: mounted.update(kw)
     )
-    settings = HarnessSettings(
-        nocturne_home=tmp_path, principal_id="p", machine_id="m", agent_id="a"
-    )
+    settings = HarnessSettings(osimos_home=tmp_path, principal_id="p", machine_id="m", agent_id="a")
     async with SpineClient(
         "http://palace.test", "fixture", transport=httpx.MockTransport(handle)
     ) as client:

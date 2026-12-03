@@ -32,6 +32,7 @@ from harness.context_window import bounds_from
 from harness.envelope import generate_ulid
 from harness.judge_panel import FeedbackPacketReceipt, JudgeLaunch, JudgePanel, stopped_verdict
 from harness.memory_bridge import SymphonyMemoryBridge
+from harness.onboarding import osimos_home
 from harness.rounds import AcceptedWork, GraftReceipt, RoundAttemptPlan, SymphonyRounds
 from harness.spine_client import JudgedContext, MemoryKind, MemoryStatus, PatchMemoryRequest
 from harness.supervisor import WorkerSupervisor
@@ -365,6 +366,10 @@ class SymphonyExecution:
                         for charter in stack.launch.judge_charters
                     )
                     conductor = Conductor(
+                        environment={
+                            **os.environ,
+                            "OSIMOS_HOME": str(self.settings.osimos_home or osimos_home()),
+                        },
                         supervisor=supervisor,
                         event_sink=record,
                         policies=ModelPolicyByBlastRadius(

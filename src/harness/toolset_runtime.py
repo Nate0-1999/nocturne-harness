@@ -25,12 +25,14 @@ class LazyStandardToolset:
         self,
         *,
         cwd: Path,
+        home: Path | None = None,
         workspace_root: Path,
         agent_id: str,
         machine_id: str,
         fence_reads: bool = False,
         on_move: Callable[[Path], None] | None = None,
     ) -> None:
+        self._home = home
         self._cwd = cwd.resolve(strict=True)
         self._workspace_root = workspace_root.resolve(strict=True)
         self._agent_id = agent_id
@@ -49,6 +51,7 @@ class LazyStandardToolset:
         async with self._lock:
             if self._toolset is None:
                 self._toolset = await open_standard_toolset(
+                    home=self._home,
                     cwd=self._cwd,
                     workspace_root=self._workspace_root,
                     agent_id=self._agent_id,

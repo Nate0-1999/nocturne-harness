@@ -20,7 +20,7 @@ from harness.bundle import (
     set_vault,
 )
 from harness.envelope import generate_ulid
-from harness.onboarding import OnboardingError, _terminal_prompt
+from harness.onboarding import OnboardingError, _terminal_prompt, child_environment, osimos_home
 
 
 def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
@@ -40,7 +40,8 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
             raise OnboardingError(f"No tool named {args.name} in {root / 'tools'}.")
         try:
             return subprocess.run(
-                [str(tool), *args.arguments], env={**os.environ, **read_vault(definition.name)}
+                [str(tool), *args.arguments],
+                env=child_environment(osimos_home(), {**os.environ, **read_vault(definition.name)}),
             ).returncode
         except OSError as exc:
             raise OnboardingError(f"tools/{args.name} did not run: {exc}") from exc

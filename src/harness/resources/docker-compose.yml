@@ -3,7 +3,7 @@ services:
     image: pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b
     environment:
       POSTGRES_DB: spine
-      POSTGRES_PASSWORD: ${NOCTURNE_DB_PASSWORD:?Nocturne must be initialized}
+      POSTGRES_PASSWORD: ${OSIMOS_DB_PASSWORD:?Nocturne must be initialized}
       POSTGRES_USER: spine
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U spine -d spine"]
@@ -11,12 +11,13 @@ services:
       timeout: 3s
       retries: 30
     labels:
-      io.nocturne.managed: "true"
+      io.osimos.managed: "true"
     ports:
-      - "127.0.0.1:${NOCTURNE_POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${OSIMOS_POSTGRES_PORT:-5432}:5432"
     volumes:
-      - nocturne_postgres:/var/lib/postgresql/data
+      - osimos_postgres:/var/lib/postgresql/data
 
 volumes:
-  nocturne_postgres:
-    name: ${NOCTURNE_POSTGRES_VOLUME:?Nocturne config must select a database volume}
+  osimos_postgres:
+    external: ${OSIMOS_VOLUME_EXTERNAL:?Database ownership must be specified}
+    name: ${OSIMOS_POSTGRES_VOLUME:?Nocturne config must select a database volume}

@@ -21,7 +21,7 @@ echo "key=$SHOW_KEY args=$*"
 
 
 def _bundle(tmp_path: Path, monkeypatch, **recipe) -> Path:
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
     root = tmp_path / "bundle"
     (root / "tools").mkdir(parents=True)
     (root / "tools" / "show").write_text(TOOL)

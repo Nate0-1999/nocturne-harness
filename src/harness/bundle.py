@@ -18,7 +18,7 @@ from pathlib import Path
 
 from spine.jobs import BundleRecord, BundleTool, WorkflowDefinition
 
-from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_home
+from harness.onboarding import OnboardingError, _atomic_write_config, osimos_home
 from harness.toolset import ToolsetError
 
 _PARTS = ("workflow.json", "keys.example", "tools", ".agents/skills")
@@ -33,7 +33,7 @@ def vault_path(workflow: str, home: Path | None = None) -> Path:
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", workflow).strip("-.")
     if not name:
         raise OnboardingError("Name the workflow whose vault this is.")
-    return (home or nocturne_home()) / "vault" / f"{name}.env"
+    return (home or osimos_home()) / "vault" / f"{name}.env"
 
 
 def read_vault(workflow: str, home: Path | None = None) -> dict[str, str]:
@@ -185,9 +185,12 @@ class SealedTools:
     directory: Path
     names: frozenset[str]
     workflow: str
+    home: Path | None = None
 
     @classmethod
-    def seal(cls, root: Path, record: BundleRecord, workflow: str) -> SealedTools:
+    def seal(
+        cls, root: Path, record: BundleRecord, workflow: str, *, home: Path | None = None
+    ) -> SealedTools:
         if digest(root) != record.digest:
             # ADR-015: only what the owner saved runs with the owner's keys.
             raise ValueError(
@@ -197,7 +200,12 @@ class SealedTools:
         directory = Path(tempfile.mkdtemp(prefix="nocturne-tools-"))
         if (root / "tools").is_dir():
             shutil.copytree(root / "tools", directory / "tools")
-        return cls(directory, frozenset(tool.name for tool in record.tools), workflow)
+        return cls(
+            directory,
+            frozenset(tool.name for tool in record.tools),
+            workflow,
+            (home or osimos_home()).resolve(),
+        )
 
     def close(self) -> None:
         shutil.rmtree(self.directory, ignore_errors=True)
@@ -227,7 +235,7 @@ class SealedTools:
 
     async def run(self, call: list[str], *, cwd: Path, timeout: float | None) -> str:
         """Owner's code, outside the agent's fence; the keys exist in this process only."""
-        vault = read_vault(self.workflow)
+        vault = read_vault(self.workflow, self.home)
         process = await asyncio.create_subprocess_exec(
             str(self.directory / "tools" / call[0]),
             *call[1:],
@@ -238,6 +246,7 @@ class SealedTools:
             env={
                 **{name: os.environ[name] for name in _TOOL_ENVIRONMENT if name in os.environ},
                 **vault,
+                "OSIMOS_HOME": str(self.home or osimos_home()),
             },
             start_new_session=True,
         )

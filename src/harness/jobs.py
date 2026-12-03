@@ -16,7 +16,7 @@ from spine.jobs import WorkflowDefinition
 from harness.bundle import SealedTools, bundle_definition, bundle_record
 from harness.envelope import MessageType, generate_ulid
 from harness.model_policy import ModelPolicyResolver, parse_model_policy
-from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_home
+from harness.onboarding import OnboardingError, _atomic_write_config, osimos_home
 from harness.spend_walls import workflow_budget
 from harness.spine_client import MemoryGraphQuery, SpineClientError
 from harness.swarm import SwarmRequest
@@ -88,7 +88,8 @@ class JobScheduler:
         self.definitions, self.toolset_for = definitions, toolset_for
         self.tasks: dict[str, asyncio.Task] = {}
         self.active: dict[str, dict] = {}
-        home = getattr(settings, "nocturne_home", None) or nocturne_home()
+        home = getattr(settings, "osimos_home", None) or osimos_home()
+        self.home = Path(home).resolve()
         scope = [getattr(settings, key, "") for key in ("spine_url", "principal_id", "machine_id")]
         self.results = home / "job-results" / hashlib.sha256(json.dumps(scope).encode()).hexdigest()
         self.check_errors: dict[str, str] = {}
@@ -447,7 +448,7 @@ class JobScheduler:
                 definition.check_request_scope()
             if definition.bundle and not swarm:
                 sealed = SealedTools.seal(
-                    Path(definition.folder), definition.bundle, definition.name
+                    Path(definition.folder), definition.bundle, definition.name, home=self.home
                 )
             if not swarm:
                 await self.loop.request_snapshot(
@@ -490,7 +491,7 @@ class JobScheduler:
             if swarm and result["stop_reason"] == "end_turn" and swarm.answer:
                 state, verdict = "completed", swarm.answer
             elif not swarm and result["stop_reason"] == "end_turn":
-                marker = f"NOCTURNE_JOB_CHECK_{run_id}"
+                marker = f"OSIMOS_JOB_CHECK_{run_id}"
                 await self.toolset_for(thread_id).move(Path(definition.folder))
                 checked = await self.toolset_for(thread_id).execute(
                     "bash",

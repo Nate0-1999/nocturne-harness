@@ -27,7 +27,7 @@ def served(request, tmp_path, monkeypatch):
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("stage")
     (web / "assets" / "module.js").write_text("module")
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("SPINE_TOKEN", "fixture")
     monkeypatch.setenv("MACHINE_ID", "fixture-machine")
     monkeypatch.chdir(tmp_path)

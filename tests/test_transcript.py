@@ -1295,7 +1295,7 @@ async def test_scheduled_job_cannot_resume_damaged_history(tmp_path):
     spine = AsyncMock()
     jobs = JobScheduler(
         spine=spine,
-        settings=SimpleNamespace(nocturne_home=tmp_path, machine_id="test"),
+        settings=SimpleNamespace(osimos_home=tmp_path, machine_id="test"),
         loop=loop,
         definitions={},
         toolset_for=None,

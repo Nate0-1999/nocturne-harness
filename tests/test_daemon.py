@@ -69,7 +69,7 @@ from harness.transcript import TranscriptJournal
 def scratch_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """F170: six dev-app tests opened the owner's ~/.nocturne/visualization.sqlite3; every
     test here starts in a scratch home unless it names its own."""
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "scratch-home"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "scratch-home"))
 
 
 PROMPT_ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
@@ -1019,7 +1019,7 @@ def test_catalog_answers_after_the_launch_folder_moves(tmp_path, monkeypatch) ->
         openai_api_key=None,
         openrouter_api_key=None,
     )
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
     launch = tmp_path / "project"
     launch.mkdir()
     app = create_dev_app(
@@ -1059,7 +1059,7 @@ def test_dev_app_wires_the_owned_spine_into_the_public_rack_query(
         openrouter_api_key=None,
     )
     rss_bytes = 128 * 1024**2
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
     monkeypatch.setattr("harness.resources.current_rss_bytes", lambda: rss_bytes)
     agent = HarnessAgent(settings, model=FunctionModel(stream_function=stream))
     spine = GateSpine()
@@ -1107,7 +1107,7 @@ def test_dev_app_contains_missing_curator_activity_to_palace_state(
         openai_api_key=None,
         openrouter_api_key=None,
     )
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
     agent = HarnessAgent(settings, model=FunctionModel(stream_function=stream))
     app = create_dev_app(
         tmp_path,
@@ -1153,7 +1153,7 @@ def test_dev_app_serves_the_real_symphony_recipe_through_the_live_rack_endpoint(
         openai_api_key=None,
         openrouter_api_key=None,
     )
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "state"))
     agent = HarnessAgent(settings, model=FunctionModel(stream_function=stream))
     app = create_dev_app(
         tmp_path,
@@ -1425,7 +1425,7 @@ def test_restore_preview_discards_candidate_and_refuses_cloud(
 
     settings = HarnessSettings(
         _env_file=None,
-        nocturne_home=tmp_path,
+        osimos_home=tmp_path,
         spine_token="fixture-token",
         principal_id="fixture",
         machine_id="fixture",
@@ -1470,9 +1470,9 @@ def test_dev_app_wires_the_real_streaming_agent_adapter(
     async def stream(_messages, _info):
         yield "wired response"
 
-    # M3W6B-60: set before the settings read it, so an outer NOCTURNE_HOME never wins.
+    # M3W6B-60: set before the settings read it, so an outer OSIMOS_HOME never wins.
     state_home = tmp_path / "state"
-    monkeypatch.setenv("NOCTURNE_HOME", str(state_home))
+    monkeypatch.setenv("OSIMOS_HOME", str(state_home))
     settings = HarnessSettings(
         _env_file=None,
         spine_token="test-token",
@@ -2668,7 +2668,7 @@ def test_model_browser_lists_the_source_and_pins_persist_in_the_home(
     settings = HarnessSettings(
         _env_file=None,
         spine_token="test-token",
-        nocturne_home=tmp_path / "home",
+        osimos_home=tmp_path / "home",
         chat_model="openai:gpt-4.1-mini",
         anthropic_api_key=None,
         openai_api_key="direct-key",
@@ -2703,7 +2703,7 @@ def test_model_browser_without_a_listing_source_is_a_plain_empty_state(tmp_path:
     settings = HarnessSettings(
         _env_file=None,
         spine_token="test-token",
-        nocturne_home=tmp_path / "home",
+        osimos_home=tmp_path / "home",
         chat_model="anthropic:claude-sonnet-4-6",
         anthropic_api_key="direct-key",
         openai_api_key=None,

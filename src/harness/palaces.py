@@ -38,7 +38,7 @@ from harness.onboarding import (
     _atomic_write_config,
     _write_config,
     load_config,
-    nocturne_home,
+    osimos_home,
 )
 
 _SERVICE_PREFIX = "nocturne-palace-"
@@ -215,6 +215,7 @@ class PalaceCloud(GcloudDeployBackend):
                 principal_id=principal,
                 machine_id=f"palace-agent-{uuid.uuid4()}",
                 postgres_volume=None,
+                database_project=None,
                 transcript_backup=False,
             )
         )
@@ -288,7 +289,7 @@ class PalaceCloud(GcloudDeployBackend):
 def palace_nocturne(
     action: str, name: str | None, *, stdout: TextIO = sys.stdout, prompt=input, cloud=None
 ) -> int:
-    root = nocturne_home()
+    root = osimos_home()
     config = load_config(home=root)
     cloud = cloud or PalaceCloud(config)
     if action == "list":
@@ -332,6 +333,7 @@ def palace_nocturne(
                     principal_id=principal,
                     machine_id=f"palace-agent-{uuid.uuid4()}",
                     postgres_volume=None,
+                    database_project=None,
                     transcript_backup=False,
                 )
             )

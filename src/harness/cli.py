@@ -22,8 +22,8 @@ from harness.onboarding import (
     doctor_nocturne,
     init_nocturne,
     load_config,
-    nocturne_home,
     open_nocturne,
+    osimos_home,
     restore_nocturne,
     up_nocturne,
     update_nocturne,
@@ -42,6 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     from harness.targets import add_commands
 
     add_commands(commands)
+    adoption = commands.add_parser("adopt", help="copy an existing Nocturne home into Osimos")
+    adoption.add_argument("--source", type=Path, help="path to the original home")
     init = commands.add_parser("init", help="initialize a local or remote Palace")
     init.add_argument(
         "--verification", action="store_true", help="create a disposable verification identity"
@@ -222,6 +224,11 @@ def main(
                 model_url=args.model_url,
                 stdout=stdout,
             )
+        elif args.command == "adopt":
+            from harness.adoption import adopt
+
+            config = adopt(args.source)
+            print(f"Adopted {osimos_home()}. Selected Palace: {config.palace_name}.", file=stdout)
         elif args.command == "up":
             if update_nocturne(stdout=stdout):
                 os.execv(
@@ -270,7 +277,7 @@ def main(
             from harness.t3_install import InstallError, install
 
             try:
-                folder = install(nocturne_home())
+                folder = install(osimos_home())
             except (InstallError, OSError) as exc:
                 raise OnboardingError(str(exc)) from None
             print(f"T3 installed in {folder}.", file=stdout)

@@ -153,6 +153,7 @@ class StandardToolset(Protocol):
 async def open_standard_toolset(
     *,
     cwd: Path | None = None,
+    home: Path | None = None,
     workspace_root: Path | None = None,
     agent_id: str = "harness-agent",
     machine_id: str = "local-machine",
@@ -166,6 +167,7 @@ async def open_standard_toolset(
     from harness.pydantic_harness_adapter import PydanticHarnessToolset
 
     return await PydanticHarnessToolset.open(
+        home=home,
         cwd=cwd,
         workspace_root=workspace_root,
         agent_id=agent_id,

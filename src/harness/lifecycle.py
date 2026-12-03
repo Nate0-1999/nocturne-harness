@@ -152,6 +152,13 @@ def _compose_command(config: object) -> Iterator[list[str]]:
         ]
 
 
+def compose_environment(command: list[str]) -> dict[str, str] | None:
+    if command[:2] != ["docker", "compose"]:
+        return None
+    # Compose gives the shell precedence over --env-file, including the physical volume.
+    return {k: v for k, v in os.environ.items() if not k.startswith(("OSIMOS_", "NOCTURNE_"))}
+
+
 def _run(
     command: list[str],
     *,
@@ -164,6 +171,7 @@ def _run(
             command,
             check=True,
             stdin=stdin,
+            env=compose_environment(command),
             stdout=stdout,
             stderr=subprocess.PIPE,
             text=text,
@@ -568,9 +576,9 @@ def prepare_local_restore(config: object, backup_id: str) -> PreparedRestore:
                 "volume",
                 "create",
                 "--label",
-                "io.nocturne.managed=true",
+                "io.osimos.managed=true",
                 "--label",
-                f"io.nocturne.restore={restore_id}",
+                f"io.osimos.restore={restore_id}",
                 candidate_volume,
             ],
             stdout=subprocess.DEVNULL,

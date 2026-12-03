@@ -38,7 +38,7 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     current, outside, home = (tmp_path / name for name in ("current", "outside", "home"))
     for path in (current, outside, home / "vault"):
         path.mkdir(parents=True)
-    monkeypatch.setenv("NOCTURNE_HOME", str(home))
+    monkeypatch.setenv("OSIMOS_HOME", str(home))
     (home / "vault/key.env").write_text("VAULT_MARKER_617")
     (current / ".env").write_text("CREDENTIAL_MARKER_617")
     (current / "link").symlink_to(outside, target_is_directory=True)

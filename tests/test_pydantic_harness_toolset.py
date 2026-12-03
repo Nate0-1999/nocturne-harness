@@ -818,15 +818,16 @@ async def test_commands_the_agent_starts_inherit_the_apps_home(
 ) -> None:
     """F177: an agent-written test ran the doctor from the terminal against the owner's
     ~/.nocturne because the terminal was not handed the app's home; the terminal and a
-    background shell now both see NOCTURNE_HOME. [ADR-013, P3]"""
+    background shell now both see OSIMOS_HOME. [ADR-013, P3]"""
     if not Path("/usr/bin/sandbox-exec").is_file():
         pytest.skip("the standing hard shell fence is macOS sandbox-exec")
     home = tmp_path / "app-home"
-    monkeypatch.setenv("NOCTURNE_HOME", str(home))
-    toolset = await open_standard_toolset(cwd=tmp_path, workspace_root=tmp_path)
+    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "retired"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "parent"))
+    toolset = await open_standard_toolset(home=home, cwd=tmp_path, workspace_root=tmp_path)
     try:
-        terminal = await toolset.execute("bash", {"command": 'echo "home=$NOCTURNE_HOME"'})
-        started = await toolset.execute("start_shell", {"command": 'echo "bg-home=$NOCTURNE_HOME"'})
+        terminal = await toolset.execute("bash", {"command": 'echo "home=$OSIMOS_HOME"'})
+        started = await toolset.execute("start_shell", {"command": 'echo "bg-home=$OSIMOS_HOME"'})
         command_id = started.content.split("ID: ", 1)[1].split(".", 1)[0]
         for _ in range(100):
             background = await toolset.execute("read_shell", {"command_id": command_id})

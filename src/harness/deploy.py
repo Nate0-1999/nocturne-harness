@@ -3459,9 +3459,9 @@ def run_cloud_deploy(
     """CLI integration seam: discover and reconcile the one authorized target."""
 
     if home is None:
-        from harness.onboarding import nocturne_home
+        from harness.onboarding import osimos_home
 
-        home = nocturne_home()
+        home = osimos_home()
     from spine import __version__ as spine_version
 
     image_tag = spine_version.replace("+", ".")

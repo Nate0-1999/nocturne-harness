@@ -423,7 +423,7 @@ def _setup(config):
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text(
         "[Unit]\nDescription=Nocturne\n[Service]\n"
-        f"Environment=NOCTURNE_HOME={config.home}\n"
+        f"Environment=OSIMOS_HOME={config.home}\n"
         f"Environment=PATH={Path(sys.executable).parent}:{os.environ.get('PATH', os.defpath)}\n"
         f"WorkingDirectory={config.home}\n"
         f"ExecStart={sys.executable} -m harness.cli up --no-open\n"
@@ -526,7 +526,7 @@ def targets_nocturne(args, *, stdout):
         _atomic_write_config(
             config.path,
             "".join(
-                f"NOCTURNE_TARGETS={value}\n" if line.startswith("NOCTURNE_TARGETS=") else line
+                f"OSIMOS_TARGETS={value}\n" if line.startswith("OSIMOS_TARGETS=") else line
                 for line in lines
             ),
         )

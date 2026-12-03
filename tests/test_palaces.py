@@ -26,7 +26,7 @@ def test_palace_name_reaches_sandboxed_modules_without_credentials():
 
 def test_selection_preserves_main_identity_and_separates_journals(tmp_path, monkeypatch):
     """SPEC D.2 166: selecting another Palace never reuses main's local journal or identity."""
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
     main = NocturneConfig(tmp_path, "broker", "main-token", "db", "main-machine")
     _write_config(main)
     original = (tmp_path / "env").read_bytes()
@@ -49,7 +49,7 @@ def test_selection_preserves_main_identity_and_separates_journals(tmp_path, monk
     selected = load_config()
     assert selected.home == other
     assert selected.principal_id == "other-owner"
-    assert selected.process_environment()["NOCTURNE_PALACE_NAME"] == "test-learning"
+    assert selected.process_environment()["OSIMOS_PALACE_NAME"] == "test-learning"
     palace_nocturne("use", "main", cloud=Cloud(), stdout=io.StringIO())
     assert load_config().home == tmp_path
     assert (tmp_path / "env").read_bytes() == original
@@ -64,7 +64,7 @@ def test_main_and_invalid_names_refuse_before_cloud_mutation(tmp_path):
 
 def test_drop_names_count_and_cancel_preserves_everything(tmp_path, monkeypatch):
     """SPEC D.2 166: destructive confirmation identifies the Palace and its memory count."""
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
     _write_config(NocturneConfig(tmp_path, "broker", "token", "db", "machine"))
     home = palace_home(tmp_path, "test-learning")
     home.mkdir(parents=True)
@@ -143,4 +143,4 @@ def test_remote_init_against_a_named_palace_carries_its_name(tmp_path, monkeypat
         )
         config = load_config(home=home)
         assert config.palace_name == name
-        assert config.process_environment({})["NOCTURNE_PALACE_NAME"] == name
+        assert config.process_environment({})["OSIMOS_PALACE_NAME"] == name
