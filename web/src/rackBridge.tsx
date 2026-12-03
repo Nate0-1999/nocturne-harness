@@ -94,7 +94,6 @@ export function RackPluginIframe({
   const frameRef = useRef<HTMLIFrameElement>(null)
   const channelRef = useRef<MessageChannel | null>(null)
   const connectName = useRef<ConnectMessage['type']>(CONNECT_MESSAGE)
-  const previousTheme = useRef(theme)
   const spatialLayerId = spatialContext?.layer_id ?? null
   const spatialFrameId = spatialContext?.frame_id ?? null
   const spatialScope = spatialContext?.scope ?? null
@@ -260,12 +259,6 @@ export function RackPluginIframe({
     }
 
     globalThis.addEventListener('message', onWindowMessage)
-    // A saved plugin keeps its document across theme changes. Appearance travels in connect.
-    if (frameOrigin === 'null' && previousTheme.current !== theme) {
-      channelRef.current?.port1.close()
-      channelRef.current = null
-    }
-    previousTheme.current = theme
     connect()
     return () => {
       globalThis.removeEventListener('message', onWindowMessage)
