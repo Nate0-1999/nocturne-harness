@@ -79,7 +79,7 @@ class PalaceCloud(GcloudDeployBackend):
     def command(self, *args: str):
         return self._json_document(("gcloud", *args, f"--project={PROJECT_ID}", "--format=json"))
 
-    def services(self, *, creating: str | None = None) -> dict[str, dict]:
+    def services(self, *, checking: str | None = None) -> dict[str, dict]:
         rows = self._json_list(
             (
                 "gcloud",
@@ -100,15 +100,15 @@ class PalaceCloud(GcloudDeployBackend):
                 name = "main"
             elif (
                 not name
-                and creating
+                and checking
                 and metadata["name"]
                 in (
-                    _SERVICE_PREFIX + creating,
-                    _PREVIOUS_PREFIX + creating,
+                    _SERVICE_PREFIX + checking,
+                    _PREVIOUS_PREFIX + checking,
                 )
             ):
                 raise OnboardingError(
-                    f"Palace {creating} already exists. Check its recorded service."
+                    f"Palace {checking} already exists. Check its recorded service."
                 )
             if name:
                 if name != "main" and metadata["name"] not in (
@@ -147,7 +147,7 @@ class PalaceCloud(GcloudDeployBackend):
 
     def create(self, name: str, config: NocturneConfig, home: Path) -> dict:
         resource = self.resource(name)
-        services = self.services(creating=name)
+        services = self.services(checking=name)
         if name in services:
             raise OnboardingError(f"Palace {name} already exists. Use `osimos palace use {name}`.")
         main = services.get("main")
@@ -266,7 +266,7 @@ class PalaceCloud(GcloudDeployBackend):
 
     def drop(self, name: str, record: dict) -> None:
         resource = _recorded_service(name, record)
-        service = self.services().get(name)
+        service = self.services(checking=name).get(name)
         if service:
             if service["metadata"]["name"] != resource:
                 raise OnboardingError("The listed service differs from the Palace custody record.")

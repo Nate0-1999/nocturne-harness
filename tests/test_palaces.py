@@ -199,6 +199,11 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
             else [main, row]
         ),
     )
+    labels = row["metadata"].pop("labels")
+    with pytest.raises(OnboardingError, match="Check its recorded service"):
+        palace_nocturne("drop", name, cloud=cloud, prompt=lambda _: name)
+    assert commands == []
+    row["metadata"]["labels"] = labels
     palace_nocturne("drop", name, cloud=cloud, prompt=lambda _: name)
     database = resource.replace("-", "_")
     assert [command[:3] for command in commands] == [
@@ -212,4 +217,4 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     assert not palace_home(tmp_path, name).exists()
     row["metadata"].pop("labels")
     with pytest.raises(OnboardingError, match="Check its recorded service"):
-        cloud.services(creating=name)
+        palace_nocturne("new", name, cloud=cloud)
