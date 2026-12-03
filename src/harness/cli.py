@@ -114,7 +114,7 @@ example:
     jobs.add_argument("target", nargs="?", help="recipe JSON file, bundle folder, job ID or run ID")
     jobs.add_argument("--job-id", help="update this saved recipe when using save")
     jobs.add_argument("--yes", action="store_true", help="confirm the recipe's declared grants")
-    jobs.add_argument("--daemon-url", default="http://127.0.0.1:8765")
+    jobs.add_argument("--daemon-url", help="override the selected home’s daemon URL")
     workflow = commands.add_parser(
         "workflow",
         help="make, check and pack a workflow bundle folder",
@@ -174,6 +174,8 @@ def seed_nocturne(paths: Sequence[str], *, stdout: TextIO = sys.stdout) -> int:
     for path in files:
         if path.suffix.lower() not in {".md", ".markdown"}:
             raise OnboardingError(f"{path.name} is not a Markdown file.")
+    daemon_url = load_config().local_url
+    for path in files:
         markdown = path.read_text(encoding="utf-8")
         if not markdown.strip():
             raise OnboardingError(f"{path.name} is empty.")
@@ -187,7 +189,7 @@ def seed_nocturne(paths: Sequence[str], *, stdout: TextIO = sys.stdout) -> int:
             }
         ).encode("utf-8")
         request = urllib.request.Request(
-            "http://127.0.0.1:8765/v1/seeds",
+            f"{daemon_url}/v1/seeds",
             data=body,
             headers={"Content-Type": "application/json"},
             method="POST",

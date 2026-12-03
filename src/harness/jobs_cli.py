@@ -20,7 +20,13 @@ from harness.bundle import (
     set_vault,
 )
 from harness.envelope import generate_ulid
-from harness.onboarding import OnboardingError, _terminal_prompt, child_environment, osimos_home
+from harness.onboarding import (
+    OnboardingError,
+    _terminal_prompt,
+    child_environment,
+    load_config,
+    osimos_home,
+)
 
 
 def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
@@ -92,6 +98,7 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
 def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
     action, target = args.action, args.target
     method, path, body = "GET", "/v1/jobs", None
+    daemon_url = args.daemon_url or load_config().local_url
     if action != "list" and not target:
         raise OnboardingError("Supply a recipe JSON file, bundle folder, job ID or run ID.")
     if action == "save":
@@ -125,7 +132,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
                 raise OnboardingError("Not saved: the declared grants were not confirmed.")
             body["grants_confirmed"] = True
         if args.job_id:
-            snapshot = _request(args.daemon_url, "GET", "/v1/jobs", None)
+            snapshot = _request(daemon_url, "GET", "/v1/jobs", None)
             job = next((job for job in snapshot["jobs"] if job["job_id"] == job_id), None)
             if job is None:
                 raise OnboardingError("Saved workflow not found.")
@@ -134,7 +141,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
         method, path = "POST", f"/v1/jobs/{target}/run"
     elif action == "stop":
         method, path = "POST", f"/v1/job-runs/{target}/stop"
-    result = _request(args.daemon_url, method, path, body)
+    result = _request(daemon_url, method, path, body)
     if action == "list":
         _print_jobs(result, stdout)
         return 0

@@ -123,6 +123,9 @@ def test_seed_command_posts_each_markdown_file_to_the_running_owner_pipeline(
 ) -> None:
     """PLAN M2CI/P4 and B.6 rule 12 keep seed order independent of host glob order."""
 
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_PORT", "45837")
+    cli.init_nocturne(verification=True, offline=True)
     first = tmp_path / "first.md"
     second = tmp_path / "second.markdown"
     first.write_text("# First\n\nOne durable claim.")
@@ -140,6 +143,7 @@ def test_seed_command_posts_each_markdown_file_to_the_running_owner_pipeline(
             return b'{"cards":[{},{}]}'
 
     def open_request(request, timeout):
+        assert request.full_url == "http://127.0.0.1:45837/v1/seeds"
         assert timeout == 120.0
         requests.append(json.loads(request.data))
         return Response()
@@ -239,7 +243,7 @@ def test_update_says_when_already_current(monkeypatch: pytest.MonkeyPatch) -> No
     assert calls[0]["announce_current"] is True
 
 
-def test_jobs_list_prints_one_line_per_job(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_jobs_list_prints_one_line_per_job(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """M3EX-25 / A-069: `nocturne jobs list` reads like the Jobs module, not raw JSON."""
     from harness import jobs_cli
 
@@ -267,7 +271,15 @@ def test_jobs_list_prints_one_line_per_job(monkeypatch: pytest.MonkeyPatch) -> N
         ],
         "scheduler_error": None,
     }
-    monkeypatch.setattr(jobs_cli, "_request", lambda *_args: snapshot)
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_PORT", "45837")
+    cli.init_nocturne(verification=True, offline=True)
+
+    def request(url, *_args):
+        assert url == "http://127.0.0.1:45837"
+        return snapshot
+
+    monkeypatch.setattr(jobs_cli, "_request", request)
     output = io.StringIO()
 
     assert cli.main(["jobs", "list"], stdout=output, stderr=io.StringIO()) == 0
