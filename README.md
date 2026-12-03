@@ -16,7 +16,8 @@ osimos up
 If you already use Nocturne, keep its pipx installation and run `osimos adopt`
 instead of init. pipx gives each distribution its own environment. Installing both
 pairs into one Python environment overwrites shared modules. If that happened,
-recreate the environment with a single pair.
+recreate the environment with a single pair. Both packages also expose the developer
+command `harness`. pipx may keep its existing link and report that overlap.
 
 `osimos init` asks for one value: an OpenRouter API key. It generates the
 database password, Spine bearer token, and local identity, then stores them in
