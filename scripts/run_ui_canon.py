@@ -116,7 +116,7 @@ def _run_canon(
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
     environment = base_environment.copy()
-    environment["NOCTURNE_HOME"] = str(output_root / "nocturne-home")
+    environment["OSIMOS_HOME"] = str(output_root / "osimos-home")
     output_root.mkdir(parents=True, exist_ok=True)
     log_path = output_root / "fixture.log"
     with log_path.open("w", encoding="utf-8") as fixture_log:

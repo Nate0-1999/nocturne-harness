@@ -194,6 +194,10 @@ def osimos_home(environ: Mapping[str, str] | None = None) -> Path:
     return (Path(override).expanduser() if override else Path.home() / ".osimos").resolve()
 
 
+# The shipped heartbeat fixture imports this Python name. Both callers resolve only OSIMOS_HOME.
+nocturne_home = osimos_home
+
+
 def child_environment(home: Path, environment: Mapping[str, str]) -> dict[str, str]:
     return {
         **{k: v for k, v in environment.items() if not k.startswith("NOCTURNE_")},

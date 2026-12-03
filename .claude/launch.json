@@ -5,7 +5,7 @@
       "name": "nocturne",
       "runtimeExecutable": "env",
       "runtimeArgs": [
-        "NOCTURNE_HOME=/private/tmp/nocturne-preview/home",
+        "OSIMOS_HOME=/private/tmp/osimos-preview/home",
         "uv",
         "run",
         "nocturne",
