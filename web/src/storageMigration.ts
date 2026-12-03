@@ -30,5 +30,7 @@ export function migrateStorage(storage: Storage) {
 
 // Run before the rack registry reads installed plugins during module initialization.
 if (typeof window !== 'undefined') {
-  try { migrateStorage(window.localStorage) } catch { /* Retry when storage is writable. */ }
+  for (const store of ['localStorage', 'sessionStorage'] as const) {
+    try { migrateStorage(window[store]) } catch { /* Retry when storage is writable. */ }
+  }
 }

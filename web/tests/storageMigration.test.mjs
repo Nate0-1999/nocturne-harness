@@ -41,3 +41,20 @@ test('an interrupted storage migration resumes without overwriting a new setting
   assert.equal(storage.getItem('osimos.theme.v1'), 'chosen')
   assert.equal(storage.getItem('osimos.out-loud:project'), 'on')
 })
+
+/** SPEC B.6 / M8ON: Injection Console reads the published tab's session storage. */
+test('startup migrates the active tab even when local storage already migrated', async () => {
+  const localStorage = new BrowserStorage()
+  const sessionStorage = new BrowserStorage()
+  localStorage.setItem('osimos.storage-migration.v1', '1')
+  sessionStorage.setItem('nocturne.injection.thread.project', 'published-thread')
+  try {
+    globalThis.window = { localStorage, sessionStorage }
+    await import('../src/storageMigration.ts?active-tab')
+    assert.equal(sessionStorage.getItem('osimos.injection.thread.project'), 'published-thread')
+    assert.equal(sessionStorage.getItem('nocturne.injection.thread.project'), 'published-thread')
+    assert.equal(localStorage.getItem('osimos.injection.thread.project'), null)
+  } finally {
+    delete globalThis.window
+  }
+})

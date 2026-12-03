@@ -93,6 +93,8 @@ export function RackPluginIframe({
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const channelRef = useRef<MessageChannel | null>(null)
+  const connectName = useRef<ConnectMessage['type']>(CONNECT_MESSAGE)
+  const previousTheme = useRef(theme)
   const spatialLayerId = spatialContext?.layer_id ?? null
   const spatialFrameId = spatialContext?.frame_id ?? null
   const spatialScope = spatialContext?.scope ?? null
@@ -134,7 +136,7 @@ export function RackPluginIframe({
       unsubscribe = []
     }
 
-    const connect = (type: ConnectMessage['type'] = CONNECT_MESSAGE) => {
+    const connect = () => {
       const target = frameRef.current?.contentWindow
       if (target === null || target === undefined) {
         return
@@ -205,7 +207,7 @@ export function RackPluginIframe({
       ]
 
       const message: ConnectMessage = {
-        type,
+        type: connectName.current,
         version: BRIDGE_VERSION,
         manifest,
         snapshot: withReceiptRevision(rackSnapshotForIframe(api.events.getSnapshot())),
@@ -248,17 +250,22 @@ export function RackPluginIframe({
       }
       if (
         (event.data?.type === READY_MESSAGE || event.data?.type === 'nocturne.rack.ready') &&
-        (event.data.version === undefined || event.data.version === BRIDGE_VERSION) &&
         event.data.module_id === manifest.id
       ) {
+        connectName.current = event.data.type === READY_MESSAGE ? CONNECT_MESSAGE : PREVIOUS_CONNECT
         channelRef.current?.port1.close()
         channelRef.current = null
-        connect(event.data.type === READY_MESSAGE ? CONNECT_MESSAGE : PREVIOUS_CONNECT)
+        connect()
       }
     }
 
     globalThis.addEventListener('message', onWindowMessage)
-    // Refresh context immediately; only a newly loaded frame needs a handshake.
+    // A saved plugin keeps its document across theme changes. Appearance travels in connect.
+    if (frameOrigin === 'null' && previousTheme.current !== theme) {
+      channelRef.current?.port1.close()
+      channelRef.current = null
+    }
+    previousTheme.current = theme
     connect()
     return () => {
       globalThis.removeEventListener('message', onWindowMessage)
