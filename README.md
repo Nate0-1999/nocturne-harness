@@ -13,8 +13,11 @@ osimos init
 osimos up
 ```
 
-If you already use Nocturne, keep its pipx installation and run `osimos adopt`
-instead of init. Stop the old program first. pipx gives each distribution its own environment. Installing both
+If you already use Nocturne, keep its pipx installation and stop the old program.
+Run `osimos adopt` instead of init. For a custom old home, run
+`osimos adopt --source PATH`, then `osimos up`.
+
+pipx gives each distribution its own environment. Installing both
 pairs into one Python environment overwrites shared modules. If that happened,
 recreate the environment with a single pair. Both packages also expose the developer
 command `harness`. pipx may keep its existing link and report that overlap.

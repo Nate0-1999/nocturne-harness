@@ -7,7 +7,7 @@ class BrowserStorage {
   setItem(key, value) { this[key] = value }
 }
 
-// M8ON: the old browser profile remains usable after the first Osimos load.
+/** SPEC B.6 / M8ON: the published browser profile remains usable after the first Osimos load. */
 test('only known settings migrate and a removed preference stays removed on reload', () => {
   const storage = new BrowserStorage()
   for (const suffix of ['stage.layout.v5', 'rack.plugins.v1', 'reading-rate:machine', 'foreign']) {
@@ -25,6 +25,7 @@ test('only known settings migrate and a removed preference stays removed on relo
   assert.equal(storage.getItem('nocturne.stage.layout.v5'), 'original')
 })
 
+/** SPEC B.6 / M8ON: a full browser store can interrupt copying before the final marker. */
 test('an interrupted storage migration resumes without overwriting a new setting', () => {
   const storage = new BrowserStorage()
   storage.setItem('nocturne.theme.v1', 'old')
