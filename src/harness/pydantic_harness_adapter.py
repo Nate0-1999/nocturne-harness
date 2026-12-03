@@ -410,6 +410,14 @@ def _private_profile_homes(home: Path, *, all_profiles: bool = True) -> set[Path
     return roots
 
 
+def _linux_private_paths(home: Path) -> set[Path]:
+    return {
+        (root / name).resolve()
+        for root in _private_profile_homes(home)
+        for name in ("env", "vault")
+    }
+
+
 def _credential_path(target: Path) -> bool:
     lowered = [part.lower() for part in target.parts]
     name = target.name.lower()
@@ -554,11 +562,8 @@ class PydanticHarnessToolset:
         crossings: Crossings | None = None,
     ) -> None:
         self._home = (home or osimos_home()).resolve()
-        private_homes = _private_profile_homes(self._home, all_profiles=sys.platform == "linux")
+        private_homes = _private_profile_homes(self._home, all_profiles=False)
         self._vaults = {(p / "vault").resolve() for p in private_homes}
-        self._private_envs = (
-            {(p / "env").resolve() for p in private_homes} if sys.platform == "linux" else set()
-        )
         self._location = location
         self._presence_sink = presence_sink
         self.crossings = crossings or Crossings()
@@ -713,11 +718,11 @@ class PydanticHarnessToolset:
 
     def _preflight(self, tool_name: str, raw_path: object, *, default: str | None = None) -> Path:
         target = self._target(raw_path, default=default)
-        if tool_name in _READ_TOOLS and target in self._private_envs:
-            raise ToolsetError("The Palace env holds private credentials.")
-        if tool_name in _READ_TOOLS and any(target.is_relative_to(v) for v in self._vaults):
+        if tool_name in _READ_TOOLS:
+            private = _linux_private_paths(self._home) if sys.platform == "linux" else self._vaults
             # WALL credentials / A-084: no card opens the vault; only a bundle's tools read it.
-            raise ToolsetError("The vault holds workflow keys; only a bundle's own tools read it.")
+            if any(target.is_relative_to(path) for path in private):
+                raise ToolsetError("The vault and Palace configuration hold private credentials.")
         if (
             tool_name in _READ_TOOLS
             and _credential_path(target)
@@ -1208,7 +1213,7 @@ class PydanticHarnessToolset:
             if environment_target is not None:
                 writable.append(environment_target)
             arguments = linux_fence(writable=writable, remote=remote)
-            credentials = self._vaults | self._private_envs
+            credentials = _linux_private_paths(self._home)
             credentials.update(Path.home() / name for name in _CREDENTIAL_SEGMENTS)
             credentials.add(Path.home() / ".config/gcloud")
             # F217: a command assembled at runtime cannot bypass the credential-path wall.

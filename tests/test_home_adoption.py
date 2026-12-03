@@ -258,7 +258,7 @@ def test_custom_source_and_root_named_palaces(user, monkeypatch):
 
 @pytest.mark.parametrize("fault", ["file", "live", "dangling", "selection", "cycle", "alias"])
 def test_unusable_layout_stops_with_actionable_error(user, monkeypatch, fault):
-    """A-041: invalid filesystem layouts must be refused before committing or editing either home."""
+    """A-041: refuse invalid layouts before committing or editing either home."""
     from harness import adoption
 
     src = source_home(user)
@@ -389,7 +389,7 @@ async def test_linux_private_paths_cover_both_trees_and_profiles(user, monkeypat
             linux.setattr(adapter, "network_filter", lambda path: path.touch())
             tools = await open_standard_toolset(home=selected, cwd=user, workspace_root=user)
             try:
-                _, _, command = tools._shell_command({"command":"true"})
+                _, _, command = tools._shell_command({"command": "true"})
                 for profile in profiles:
                     assert f"{profile / 'env'} " in command
                     assert f"--tmpfs {profile / 'vault'} " in command

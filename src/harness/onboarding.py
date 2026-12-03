@@ -245,7 +245,7 @@ def require_adoption(home: Path | None = None, environ: Mapping[str, str] | None
     if source.resolve() != default_source.resolve():
         command += " --source " + shlex.quote(str(source.resolve()))
     raise OnboardingError(
-        f"An existing Nocturne home was selected. Run `{command}` with a separate Osimos destination."
+        f"Run `{command}` with a separate Osimos destination to adopt this Nocturne home."
     )
 
 

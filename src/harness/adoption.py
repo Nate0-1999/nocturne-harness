@@ -64,7 +64,8 @@ def _local_identity(config: NocturneConfig) -> dict:
             "set OLD_COMPOSE_FILE to the docker-compose.yml in the original installation's "
             "harness/resources directory. Start only its database: "
             f"NOCTURNE_POSTGRES_VOLUME={volume} docker compose -p {project} "
-            f'--env-file {shlex.quote(str(config.path))} -f "$OLD_COMPOSE_FILE" up -d --wait --no-deps --pull never postgres. '
+            f'--env-file {shlex.quote(str(config.path))} -f "$OLD_COMPOSE_FILE" '
+            "up -d --wait --no-deps --pull never postgres. "
             "Leave the old app stopped and run adopt again."
         )
     if len(ids) != 1:
@@ -254,10 +255,12 @@ def adopt(source: Path | None = None) -> NocturneConfig:
                 endpoint = urlsplit(values.get("SPINE_URL", SPINE_URL))
                 palace_port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
             except ValueError as exc:
-                raise OnboardingError("The old local Palace SPINE_URL has an invalid port.") from exc
+                raise OnboardingError(
+                    "The old local Palace SPINE_URL has an invalid port."
+                ) from exc
             if not _port_available(palace_port):
                 raise OnboardingError(
-                    "Stop the old local Palace HTTP service before adopting. Keep its postgres container."
+                    "Stop the old local Palace HTTP service. Keep its postgres container."
                 )
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".osimos-adopt-") as temp:
