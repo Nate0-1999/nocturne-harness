@@ -741,11 +741,7 @@ def _up_remote(
     if relation == "newer":
         raise OnboardingError(_app_older_refusal())
     if config.palace_name == "main" and (
-        relation == "older"
-        or (
-            remote_contract
-            and _api_contract_semver(remote_contract) < _api_contract_semver(API_CONTRACT_VERSION)
-        )
+        relation == "older" or (remote_contract and _palace_needs_contract_update(remote_contract))
     ):
         from harness.deploy import DeployError, preflight_release_guard
 
@@ -875,6 +871,14 @@ def _api_contract_relation(remote_contract: str | None) -> str:
     if remote < minimum:
         return "older"
     return "compatible" if remote < maximum else "newer"
+
+
+def _palace_needs_contract_update(remote_contract: str) -> bool:
+    # Published 0.1.117 serves 0.1.113. Full projection reads and archive translation
+    # let it keep serving while its owner schedules the separate Palace deployment.
+    return remote_contract != "0.1.113" and _api_contract_semver(
+        remote_contract
+    ) < _api_contract_semver(API_CONTRACT_VERSION)
 
 
 def _remote_palace_status(
@@ -1057,8 +1061,7 @@ def _doctor_remote(
         remote_contract, relation = _remote_palace_status(config, stdout=stdout)
         contract_display = remote_contract or "not reported"
         if relation == "older" or (
-            remote_contract
-            and _api_contract_semver(remote_contract) < _api_contract_semver(API_CONTRACT_VERSION)
+            remote_contract and _palace_needs_contract_update(remote_contract)
         ):
             contract_warning = (
                 f"Remote Palace API contract {remote_contract or 'not reported'} is older than "

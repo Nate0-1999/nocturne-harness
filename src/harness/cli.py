@@ -327,6 +327,8 @@ def main(
 
 def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.stdout) -> int:
     """FL-172: one private portable file, using the configured Palace identity."""
+    from spine.portability import MemoryArchive, PortabilityService
+
     config = load_config()
     if action == "export" and not path.parent.is_dir():
         raise OnboardingError(f"There is no folder at {path.parent}; create it or choose another.")
@@ -334,7 +336,11 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
         raise OnboardingError(f"{path} already exists; choose a new file name.")
     try:
         data = path.read_bytes() if action == "import" else None
-    except OSError as exc:
+        if data is not None:
+            archive = MemoryArchive.model_validate_json(data)
+            PortabilityService.validate_archive(config.principal_id, archive)
+            data = archive.model_dump_json().encode()
+    except (OSError, ValueError) as exc:
         raise OnboardingError(f"Could not read the memory archive at {path}.") from exc
     query = urlencode({"principal_id": config.principal_id})
     request = urllib.request.Request(
@@ -354,10 +360,12 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
                 response.headers.get("X-Nocturne-Omitted-Curator-Cards", "0"),
             )
         if action == "export":
+            archive = MemoryArchive.model_validate(result)
+            PortabilityService.validate_archive(config.principal_id, archive)
             with os.fdopen(
                 os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
             ) as handle:
-                json.dump(result, handle, ensure_ascii=False, indent=2)
+                json.dump(archive.model_dump(mode="json"), handle, ensure_ascii=False, indent=2)
                 handle.write("\n")
             print(f"Saved {len(result['memories'])} memories with lineage to {path}.", file=stdout)
             if omitted != "0":
@@ -368,6 +376,10 @@ def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.std
         else:
             print(f"Imported {result['memories']} memories with lineage.", file=stdout)
     except urllib.error.HTTPError as exc:
+        if action == "import" and exc.code == 422:
+            raise OnboardingError(
+                "The Palace refused the archive format. Upgrade a 0.1.117 Palace before importing."
+            ) from exc
         raise OnboardingError(
             f"Memory {action} failed (HTTP {exc.code}); "
             "check Palace compatibility and archive identity."

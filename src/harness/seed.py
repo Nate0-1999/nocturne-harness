@@ -47,7 +47,10 @@ class SeedIngestionService:
 
     async def ingest(self, upload: SeedUploadRequest) -> SeedResponse:
         _validate_upload(upload)
-        if upload.batch_uid == seed_batch_uid(upload.source_name, upload.markdown):
+        if upload.batch_uid in (
+            seed_batch_uid(upload.source_name, upload.markdown),
+            seed_batch_uid(upload.source_name, upload.markdown, legacy=True),
+        ):
             upload = upload.model_copy(
                 update={
                     "batch_uid": seed_batch_uid(

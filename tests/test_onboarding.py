@@ -617,8 +617,9 @@ def test_up_orders_container_migration_services_and_browser(
     assert events[-1] == ("stop", 2)
 
 
+@pytest.mark.parametrize("contract", ["0.1.113", onboarding.API_CONTRACT_VERSION])
 def test_remote_up_starts_only_the_daemon_and_opens_the_browser(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contract: str
 ) -> None:
     """ADR-019, A-056, M2Z9, and SPEC B.6 rule 12 keep a same-minor Palace
     prompt-free while remote mode starts only the Rack.
@@ -635,7 +636,7 @@ def test_remote_up_starts_only_the_daemon_and_opens_the_browser(
     monkeypatch.setattr(
         onboarding,
         "_remote_api_contract_version",
-        lambda service_url, token, **kwargs: onboarding.API_CONTRACT_VERSION,
+        lambda service_url, token, **kwargs: contract,
     )
     monkeypatch.setattr(onboarding, "_daemon_preflight", lambda config: _ready_preflight())
 
