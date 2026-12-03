@@ -40,7 +40,7 @@ def main() -> None:
         with TestClient(create_app(web_directory)) as client:
             response = client.get("/")
     assert response.status_code == 200
-    assert "NOCTURNE" in response.text
+    assert "OSIMOS" in response.text
 
     print("osimos-harness installed-wheel smoke passed")
 

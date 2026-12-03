@@ -291,7 +291,7 @@ test('create layer appends one active empty tab without disturbing existing laye
 /** PLAN M3OM / P2: v4 Chat and Deck instances migrate in place into one module with durable postures. */
 test('v4 Chat and Deck layouts migrate cleanly into focused and stack Conversation instances', () => {
   const storage = memoryStorage()
-  storage.setItem('nocturne.stage.layout.v4', JSON.stringify({
+  storage.setItem('osimos.stage.layout.v4', JSON.stringify({
     version: 4,
     active_layer_id: 'work',
     scopes: { chat: 'ATTUNED', deck: 'GLOBAL' },
@@ -328,7 +328,7 @@ test('v4 Chat and Deck layouts migrate cleanly into focused and stack Conversati
 /** PLAN M2SP / P2 enlarges and recenters the Stage without moving an owner's saved v2 layout on screen. */
 test('v2 layouts migrate into the centered fine coordinate space with screen geometry preserved', () => {
   const storage = memoryStorage()
-  storage.setItem('nocturne.stage.layout.v2', JSON.stringify({
+  storage.setItem('osimos.stage.layout.v2', JSON.stringify({
     version: 2,
     active_layer_id: 'work',
     scopes: {},

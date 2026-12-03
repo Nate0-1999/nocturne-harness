@@ -133,7 +133,7 @@ class ToolExecutionResult:
 
 
 class StandardToolset(Protocol):
-    """Nocturne's current toolset seam; extend only when a packet first uses more."""
+    """Osimos's current toolset seam; extend only when a packet first uses more."""
 
     def location(self) -> AgentLocation: ...
 

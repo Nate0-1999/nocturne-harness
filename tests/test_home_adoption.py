@@ -129,7 +129,7 @@ def test_restored_pointer_required_and_never_taken_from_shell(user, monkeypatch)
     assert "NOCTURNE_HOME" not in config.process_environment()
     monkeypatch.setattr(onboarding, "_docker_volume_exists", lambda name: False)
     with pytest.raises(onboarding.OnboardingError, match="volume is missing"):
-        onboarding.up_nocturne()
+        onboarding.up_osimos()
     assert not (config.home / "transcripts").exists()
     # Once the volume exists, inspect the actual first Compose invocation from up.
     from types import SimpleNamespace
@@ -148,7 +148,7 @@ def test_restored_pointer_required_and_never_taken_from_shell(user, monkeypatch)
 
     monkeypatch.setattr(onboarding.subprocess, "run", observe)
     with pytest.raises(InterruptedError, match="observed Compose environment"):
-        onboarding.up_nocturne()
+        onboarding.up_osimos()
 
 
 def test_rollback_and_nested_profile_keep_separate_local_writes(user, monkeypatch):
@@ -342,7 +342,7 @@ def test_symlinked_home_keeps_default_guard(user, monkeypatch):
 def test_child_environment_resolves_relative_home(user, monkeypatch):
     """A-041: a child launched from another folder must retain the same installation."""
     monkeypatch.chdir(user)
-    config = onboarding.NocturneConfig(Path("child"), "", "", "", "test")
+    config = onboarding.OsimosConfig(Path("child"), "", "", "", "test")
     assert config.process_environment({})["OSIMOS_HOME"] == str(user / "child")
 
 
@@ -350,7 +350,7 @@ def test_removed_container_has_recovery_instructions(user, monkeypatch):
     """A-041: after compose down the operator must have a way to verify the retained volume."""
     from harness import adoption
 
-    config = onboarding.NocturneConfig(user, "", "", "", "test")
+    config = onboarding.OsimosConfig(user, "", "", "", "test")
     monkeypatch.setattr(adoption, "_docker", lambda *args: "")
     with pytest.raises(onboarding.OnboardingError, match="docker volume inspect") as error:
         adoption._local_identity(config)
@@ -456,7 +456,7 @@ async def test_private_paths_cover_all_profiles(user, monkeypatch, platform, ado
 
 def test_bundle_uses_selected_home(user, monkeypatch):
     """A-084: a standalone bundle command and its saved job must agree on the Palace."""
-    from harness.jobs_cli import bundle_nocturne
+    from harness.jobs_cli import bundle_osimos
 
     root = user / "new"
     monkeypatch.setenv("OSIMOS_HOME", str(root))
@@ -465,7 +465,7 @@ def test_bundle_uses_selected_home(user, monkeypatch):
     selected.mkdir(parents=True)
     (root / "palace-selection").write_text("mirror")
     args = cli.build_parser().parse_args(["vault", "set", "workflow", "MARKER"])
-    assert bundle_nocturne(args, stdout=io.StringIO(), stdin=io.StringIO("fixture")) == 0
+    assert bundle_osimos(args, stdout=io.StringIO(), stdin=io.StringIO("fixture")) == 0
     assert (selected / "vault/workflow.env").is_file()
     assert not (root / "vault").exists()
 
@@ -533,7 +533,7 @@ def test_fresh_remote_home_loads_without_a_receipt(user, monkeypatch):
     """A-041: fresh remote installs must reopen without a local database project receipt."""
     monkeypatch.setattr(onboarding, "_ensure_tool_runtimes", lambda *a, **kw: None)
     root = user / "remote"
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=root,
         remote="http://127.0.0.1:48153",
         verification=True,

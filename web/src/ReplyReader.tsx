@@ -17,7 +17,7 @@ export function ReadingSpeed() {
   const rate = useSyncExternalStore(subscribeRate, () => storedRate(preferenceScope))
   return <Select aria-label="Reading speed" title="Change reading speed" value={rate} onChange={event => {
     const next = Number(event.target.value)
-    localStorage.setItem(`nocturne.reading-rate:${preferenceScope}`, String(next))
+    localStorage.setItem(`osimos.reading-rate:${preferenceScope}`, String(next))
     reader.speed(next)
     dispatchEvent(new Event('out-loud-rate'))
   }}>

@@ -55,8 +55,8 @@ export function useScorerAuditionMap(): Record<string, ScorerPreviewMark> {
       const detail = (event as CustomEvent).detail as { instant?: { candidates?: ({ memory_id: string } & ScorerPreviewMark)[] } }
       setValues(Object.fromEntries((detail.instant?.candidates ?? []).map((row)=>[row.memory_id,row])))
     }
-    globalThis.addEventListener('nocturne:scorer-audition', receive)
-    return () => globalThis.removeEventListener('nocturne:scorer-audition', receive)
+    globalThis.addEventListener('osimos:scorer-audition', receive)
+    return () => globalThis.removeEventListener('osimos:scorer-audition', receive)
   }, [])
   return values
 }

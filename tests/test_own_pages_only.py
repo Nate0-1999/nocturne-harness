@@ -140,7 +140,7 @@ def test_the_launcher_opens_the_t3_window(served, monkeypatch):
 
     monkeypatch.setattr(FrontServer, "browser_url", browser_url)
     monkeypatch.setattr(webbrowser, "open_new", lambda url: opened.append(url) or True)
-    window = {"x-nocturne-window": "fixture-machine"}
+    window = {"x-osimos-window": "fixture-machine"}
     assert served.post("/v1/t3/front/open", headers=window).json() == {"opened": True}
     assert opened == ["http://127.0.0.1:1/#token=fixture"]
     assert served.post("/v1/t3/front/open", headers={**window, "origin": OTHER}).status_code == 403

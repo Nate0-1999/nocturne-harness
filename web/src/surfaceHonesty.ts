@@ -13,10 +13,10 @@ export function ownerConnectionCopy(
       if (palace === 'unavailable') return 'Palace unavailable'
       return 'Checking Palace'
     case 'connecting':
-      return 'Starting Nocturne'
+      return 'Starting Osimos'
     case 'reconnecting':
       return 'Reconnecting'
     default:
-      return 'Nocturne offline'
+      return 'Osimos offline'
   }
 }

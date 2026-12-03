@@ -200,7 +200,7 @@ class SealedTools:
                 "The bundle changed since it was saved; save its folder again with "
                 "`osimos jobs save <folder> --job-id <id>`."
             )
-        directory = Path(tempfile.mkdtemp(prefix="nocturne-tools-"))
+        directory = Path(tempfile.mkdtemp(prefix="osimos-tools-"))
         if (root / "tools").is_dir():
             shutil.copytree(root / "tools", directory / "tools")
         return cls(

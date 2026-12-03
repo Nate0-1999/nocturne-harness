@@ -284,7 +284,7 @@ const instrumentStageBounds: RackBounds = {
 export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
   header: {
     id: 'header',
-    name: 'Nocturne Header',
+    name: 'Osimos Header',
     version: '1.0.0',
     class: 'visualizer',
     slot: 'header',
@@ -799,7 +799,7 @@ function dispatchRackAction<Action extends RackAction>(
         const instanceId = action.instance_id ?? action.module_id
         layout.scopes[instanceId] = action.scope
         persistRackLayout(globalThis.localStorage, layout)
-        globalThis.dispatchEvent(new CustomEvent('nocturne:rack-scope', {
+        globalThis.dispatchEvent(new CustomEvent('osimos:rack-scope', {
           detail: { module_id: action.module_id, instance_id: instanceId, scope: action.scope },
         }))
         return action.scope as RackActionResult<Action>
@@ -869,7 +869,7 @@ function dispatchRackAction<Action extends RackAction>(
             proposal_version: action.proposal_version,
           }),
         }).then((result) => {
-          globalThis.dispatchEvent(new CustomEvent('nocturne:scorer-audition', { detail: result }))
+          globalThis.dispatchEvent(new CustomEvent('osimos:scorer-audition', { detail: result }))
           return result as RackActionResult<Action>
         })
       }

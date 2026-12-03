@@ -18,7 +18,7 @@ HOST = "http://127.0.0.1:41980"
 FRAME = "http://rack.localhost:41980"
 HOST_PAGE = """<script>
 onmessage = e => {
-  if (e.data.type !== 'nocturne.rack.ready') return
+  if (e.data.type !== 'osimos.rack.ready') return
   const channel = new MessageChannel()
   channel.port1.onmessage = async ({data: {request_id, request}}) => {
     try {
@@ -28,7 +28,7 @@ onmessage = e => {
       channel.port1.postMessage({type:'error', request_id, error:'Unavailable'})
     }
   }
-  e.source.postMessage({type:'nocturne.rack.connect', manifest:{id:'profiler'},
+  e.source.postMessage({type:'osimos.rack.connect', manifest:{id:'profiler'},
     theme:'plate', colorway:null, snapshot:{selectedThreadId:'notes'}, selection:null},
     e.origin,[channel.port2])
 }

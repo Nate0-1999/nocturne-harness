@@ -244,7 +244,7 @@ class PydanticAITurnRunner:
                 "created_at": self._clock().isoformat(),
                 "action": "Use a separate thread rooted at the required folder."
                 if wall == "workspace"
-                else "Perform this action explicitly outside Nocturne.",
+                else "Perform this action explicitly outside Osimos.",
             }
             decide = getattr(emit, "boundary_decision", None)
             crossings = getattr(context.toolset, "crossings", None)
@@ -1557,7 +1557,7 @@ def turn_account(context: MemoryToolContext) -> Callable[[str], str | None]:
             *([f"not changed: {', '.join(unchanged)}"] if unchanged else []),
             *([f"does not parse: {', '.join(broken)}"] if broken else []),
         ]
-        return "Checked by Nocturne, this turn: " + "; ".join(parts) + "."
+        return "Checked by Osimos, this turn: " + "; ".join(parts) + "."
 
     return account
 

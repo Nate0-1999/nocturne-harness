@@ -1,4 +1,4 @@
-"""The sole adapter from Nocturne's toolset seam to pydantic-ai-harness.
+"""The sole adapter from Osimos's toolset seam to pydantic-ai-harness.
 
 The preserved compaction prompt/helpers and search derive from pydantic-ai-harness 0.31.0:
 Copyright (c) 2026 Pydantic Services Inc. (MIT).
@@ -257,7 +257,7 @@ _NO_NETWORK = re.compile(
     re.IGNORECASE,
 )
 _SHELL_NETWORK_REMEDY = (
-    "Nocturne's shell has no network access, so this command could not download what it "
+    "Osimos's shell has no network access, so this command could not download what it "
     "needs. Tell the person to run it once in their own terminal, where downloads work: "
     "cd {location} && {command}"
 )
@@ -466,7 +466,7 @@ def _resource_instructions(package: Path) -> str:
         "## Bundled resources",
         "",
         f"This skill package is rooted at `{root}`.",
-        "Use Nocturne's `read` tool to open only the resources the skill requires.",
+        "Use Osimos's `read` tool to open only the resources the skill requires.",
         "Use these absolute paths verbatim; relative paths resolve from the agent's location.",
         "Scripts are resources too: inspect them before running them through the fenced shell.",
         "",
@@ -556,7 +556,7 @@ def discover_skill_libraries(
 
 
 class PydanticHarnessToolset:
-    """In-process implementation of Nocturne's owned standard-tool contract."""
+    """In-process implementation of Osimos's owned standard-tool contract."""
 
     def __init__(
         self,
@@ -1118,7 +1118,7 @@ class PydanticHarnessToolset:
             # WALL owner files / ADR015: shell tools cannot publish or escape the project grant.
             raise WorkspaceBoundaryError(
                 "That command may leave this project or change remote state. "
-                "Ask the owner to run it explicitly outside Nocturne.",
+                "Ask the owner to run it explicitly outside Osimos.",
                 "remote",
             )
         if _CREDENTIAL_COMMAND.search(command) and not self.crossings.allowed("credentials"):
@@ -1154,7 +1154,7 @@ class PydanticHarnessToolset:
         quoted_location = json.dumps(str(self._location.cwd))
         if self._scratch is None:
             # M3SF / M3EX-09: tool scratch (pytest, uv locks) stays out of the owner's repo.
-            self._scratch = Path(tempfile.mkdtemp(prefix="nocturne-shell-")).resolve()
+            self._scratch = Path(tempfile.mkdtemp(prefix="osimos-shell-")).resolve()
         repository = repository_root(self._location.cwd) if _GIT_COMMAND.search(command) else None
         # v2.125: git on the enclosing repository works from any folder inside it; _bash
         # logs it with WHERE like every action.
@@ -1174,8 +1174,8 @@ class PydanticHarnessToolset:
                 paths.extend(
                     (
                         common / "objects",
-                        common / "refs/heads/nocturne-worktrees" / git_dir.name,
-                        common / "logs/refs/heads/nocturne-worktrees" / git_dir.name,
+                        common / "refs/heads/osimos-worktrees" / git_dir.name,
+                        common / "logs/refs/heads/osimos-worktrees" / git_dir.name,
                     )
                 )
             git_writes = "".join(f"(subpath {json.dumps(str(path))}) " for path in paths)
@@ -1208,7 +1208,7 @@ class PydanticHarnessToolset:
         )
         # F135 (M3EX-13): the EXIT trap keeps zsh as the group's parent, named by its $0
         # marker, so a cancelled turn can stop exactly this command.
-        marker = f"nocturne-command-{generate_ulid()}"
+        marker = f"osimos-command-{generate_ulid()}"
         # M3W5B-02: from a subfolder, python and pytest still resolve to the project's .venv;
         # set after the login profile, which reorders PATH on macOS.
         activate = (

@@ -33,8 +33,8 @@ from harness.deploy import (
     GcloudDeployBackend,
 )
 from harness.onboarding import (
-    NocturneConfig,
     OnboardingError,
+    OsimosConfig,
     _atomic_write_config,
     _write_config,
     load_config,
@@ -73,7 +73,7 @@ def palace_for_url(url: str) -> str | None:
 class PalaceCloud(GcloudDeployBackend):
     """Reuse deploy's credential handling, SQL proxy and private secret transport."""
 
-    def __init__(self, config: NocturneConfig):
+    def __init__(self, config: OsimosConfig):
         super().__init__(image_tag="palaces", openrouter_key=config.openrouter_api_key)
 
     def command(self, *args: str):
@@ -145,7 +145,7 @@ class PalaceCloud(GcloudDeployBackend):
             hide_password=False
         )
 
-    def create(self, name: str, config: NocturneConfig, home: Path) -> dict:
+    def create(self, name: str, config: OsimosConfig, home: Path) -> dict:
         resource = self.resource(name)
         services = self.services(checking=name)
         if name in services:
@@ -320,7 +320,7 @@ def _recorded_service(name: str, record: dict) -> str:
     return service
 
 
-def palace_nocturne(
+def palace_osimos(
     action: str, name: str | None, *, stdout: TextIO = sys.stdout, prompt=input, cloud=None
 ) -> int:
     root = osimos_home()

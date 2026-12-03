@@ -157,7 +157,7 @@ function previousAccuracy(config: Config, point: ScorerAccuracyPoint | undefined
 export function InjectionConsole() {
   const { query, events } = useRackPlugin()
   const rack = useRackSnapshot()
-  const contextKey = `nocturne.injection.thread.${rack.attunement?.source_instance_id ?? 'current'}`
+  const contextKey = `osimos.injection.thread.${rack.attunement?.source_instance_id ?? 'current'}`
   const [contextThreads, setContextThreads] = useState<Record<string, string>>({})
   const contextThread = contextThreads[contextKey] ?? sessionStorage.getItem(contextKey)
   const contextIds = rack.attunement?.thread_ids ?? []

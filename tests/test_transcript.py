@@ -378,7 +378,7 @@ def test_two_journals_atomically_keep_one_attachment_per_prompt(
     prevents two daemon instances from duplicating or racing one prompt attachment. M3GD /
     SPEC B.6 r14: exercised refusal: "Conversation journal for thread {thread_id} changes
     image attachment {prompt_id}. Restore the journal from a verified backup before starting
-    Nocturne.".
+    Osimos.".
     """
     first_locked = threading.Event()
     release_first = threading.Event()
@@ -446,9 +446,9 @@ def test_image_hydration_fails_closed_on_missing_or_digest_mismatched_attachment
     prevents compact metadata from standing in for unverified provider history. M3GD / SPEC
     B.6 r14: exercised refusals: "Conversation journal for thread {thread_id or 'unknown'}
     cannot match image attachment {message_id} to its compact view. Restore the journal from a
-    verified backup before starting Nocturne."; "Conversation journal for thread {thread_id}
+    verified backup before starting Osimos."; "Conversation journal for thread {thread_id}
     has a digest-mismatched image attachment {prompt_id}. Restore the journal from a verified
-    backup before starting Nocturne.".
+    backup before starting Osimos.".
     """
     journal = TranscriptJournal(tmp_path / "transcripts")
     thread_id = "thread-image"
@@ -954,7 +954,7 @@ def test_journal_refuses_a_thread_that_changes_project_context(tmp_path: Path) -
     """F028 and SPEC C.4 require project to remain part of immutable thread identity; this
     prevents contradictory journal rows from choosing a project by append order. M3GD / SPEC
     B.6 r14: exercised refusal: "Conversation journal for thread {candidate} changes project
-    context. Restore the journal from a verified backup before starting Nocturne.".
+    context. Restore the journal from a verified backup before starting Osimos.".
     """
 
     journal = TranscriptJournal(tmp_path / "transcripts")
@@ -970,7 +970,7 @@ def test_startup_refuses_unrecoverable_parent_history(tmp_path: Path) -> None:
     prevents a damaged transcript from silently becoming an apparently empty conversation.
     M3GD / SPEC B.6 r14: exercised refusal: "Conversation journal for thread {thread_id} is
     missing a parent message. Restore the journal from a verified backup before starting
-    Nocturne.".
+    Osimos.".
     """
     journal = TranscriptJournal(tmp_path / "transcripts")
     journal.append_message(
@@ -2189,12 +2189,12 @@ def test_damaged_history_does_not_resume_or_rewrite(
 ) -> None:
     """SPEC D.2 082 / M3TL: damaged history cannot grant a different workspace on restart. M3GD /
     SPEC B.6 r14: exercised refusals: "Conversation journal contains an unreadable transcript.
-    Restore the journal from a verified backup before starting Nocturne."; "Conversation
+    Restore the journal from a verified backup before starting Osimos."; "Conversation
     journal for thread {candidate} has an invalid project context. Restore the journal from a
-    verified backup before starting Nocturne."; "Conversation journal for thread {thread_id}
+    verified backup before starting Osimos."; "Conversation journal for thread {thread_id}
     contains a history cycle. Restore the journal from a verified backup before starting
-    Nocturne."; "Conversation journal for thread {thread_id} has no durable tail. Restore the
-    journal from a verified backup before starting Nocturne."; "Conversation journal has
+    Osimos."; "Conversation journal for thread {thread_id} has no durable tail. Restore the
+    journal from a verified backup before starting Osimos."; "Conversation journal has
     incomplete thread feet"; "Conversation journal has invalid thread feet"; "Conversation
     journal moves an unbound thread"; "Conversation journal moves outside thread workspace".
     """
@@ -2264,14 +2264,14 @@ def test_attachment_walls_preserve_the_damaged_evidence(
     """A-052: never silently replace an attachment or detach its immutable message view. M3GD /
     SPEC B.6 r14: exercised refusals: "Conversation journal for thread {candidate} duplicates
     image attachment {attachment.prompt_id}. Restore the journal from a verified backup before
-    starting Nocturne."; "Conversation journal for thread {thread_id or 'unknown'} drops image
-    view {message_id}. Restore the journal from a verified backup before starting Nocturne.";
+    starting Osimos."; "Conversation journal for thread {thread_id or 'unknown'} drops image
+    view {message_id}. Restore the journal from a verified backup before starting Osimos.";
     "Conversation journal for thread {thread_id or 'unknown'} has an invalid image view for
-    {message_id}. Restore the journal from a verified backup before starting Nocturne.";
+    {message_id}. Restore the journal from a verified backup before starting Osimos.";
     "Conversation journal for thread {thread_id} has an invalid image attachment {prompt_id}.
-    Restore the journal from a verified backup before starting Nocturne."; "Conversation
+    Restore the journal from a verified backup before starting Osimos."; "Conversation
     journal for thread {thread_id} has an invalid image attachment. Restore the journal from a
-    verified backup before starting Nocturne.".
+    verified backup before starting Osimos.".
     """
     journal = TranscriptJournal(tmp_path / "journal")
     view = journal.append_image_attachment("thread-1", "first", png_input())

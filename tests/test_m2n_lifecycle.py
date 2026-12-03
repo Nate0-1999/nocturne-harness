@@ -48,7 +48,7 @@ def test_future_config_is_refused_without_mutation(tmp_path: Path) -> None:
     path.write_text(source)
     path.chmod(0o600)
 
-    with pytest.raises(onboarding.OnboardingError, match="Unsupported Nocturne config version"):
+    with pytest.raises(onboarding.OnboardingError, match="Unsupported Osimos config version"):
         onboarding.load_config(home=tmp_path)
 
     assert path.read_text() == source

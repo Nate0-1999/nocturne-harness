@@ -99,10 +99,10 @@ jobs:
           cmp dist/osimos_harness-*.whl /tmp/osimos-harness-sdist-wheel/osimos_harness-*.whl
       - name: Verify installed rebuilt wheel outside the checkout
         run: |
-          python -m venv /tmp/nocturne-wheel
-          /tmp/nocturne-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine /tmp/osimos-harness-sdist-wheel/osimos_harness-*.whl
+          python -m venv /tmp/osimos-wheel
+          /tmp/osimos-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine /tmp/osimos-harness-sdist-wheel/osimos_harness-*.whl
           cd /tmp
-          /tmp/nocturne-wheel/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
+          /tmp/osimos-wheel/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
 
   shell-fence:
     name: Linux shell fence

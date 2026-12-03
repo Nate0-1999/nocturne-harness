@@ -150,7 +150,7 @@ LOCAL_COPY_RETRY_SECONDS = 15
 logger = logging.getLogger(__name__)
 DEFAULT_WEB_ROOT = DEFAULT_WEB_DIST.parent
 MISSING_WEB_BUILD_MESSAGE = (
-    "Nocturne's web app is missing. Build it with `npm ci && npm run build` in the "
+    "Osimos's web app is missing. Build it with `npm ci && npm run build` in the "
     "`web` directory, then run `osimos up` again."
 )
 
@@ -380,7 +380,7 @@ def create_app(
     palace_name: str = "main",
 ) -> FastAPI:
     """Create the daemon with process-scoped H7 state and extensible routing."""
-    app = FastAPI(title="NOCTURNE", version=__version__)
+    app = FastAPI(title="OSIMOS", version=__version__)
 
     @app.exception_handler(SpineProblemError)
     async def palace_problem(_request: Request, exc: SpineProblemError) -> JSONResponse:
@@ -1545,10 +1545,10 @@ def create_dev_app(
                 request.client is None
                 or request.client.host not in {"127.0.0.1", "::1"}
                 or request.headers.get("origin")
-                or request.headers.get("x-nocturne-window") != machine_id
+                or request.headers.get("x-osimos-window") != machine_id
             ):
                 # WALL owner files / SD-114: only the local home's launcher opens its browser.
-                raise HTTPException(403, "Open the T3 window from this Nocturne home.")
+                raise HTTPException(403, "Open the T3 window from this Osimos home.")
             try:
                 url = await front.browser_url()
                 opened = await asyncio.to_thread(webbrowser.open_new, url)

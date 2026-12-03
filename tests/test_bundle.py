@@ -315,10 +315,10 @@ def test_a_target_switching_releases_has_save_record_the_proven_folder(
     import shutil
 
     from harness import targets
-    from harness.onboarding import NocturneConfig
+    from harness.onboarding import OsimosConfig
 
     source = _bundle(tmp_path, monkeypatch, allow=["remote"])
-    config = NocturneConfig(tmp_path / "home", "fixture", "fixture", "fixture", "test")
+    config = OsimosConfig(tmp_path / "home", "fixture", "fixture", "fixture", "test")
     palace = _Palace()
     scheduler = _scheduler(palace)
     releases = {}

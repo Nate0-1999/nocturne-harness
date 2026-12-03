@@ -102,7 +102,7 @@ async function waitForSavedFrame(targetPage) {
     requestAnimationFrame(() => requestAnimationFrame(resolve))
   }))
   await targetPage.waitForFunction(() => {
-    const saved = JSON.parse(localStorage.getItem('nocturne.stage.layout.v5') ?? 'null')
+    const saved = JSON.parse(localStorage.getItem('osimos.stage.layout.v5') ?? 'null')
     const layer = saved?.layers.find((candidate) => candidate.layer_id === saved.active_layer_id)
     const shown = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/u.exec(
       document.querySelector('[data-testid="stage-canvas"]')?.style.transform ?? '',

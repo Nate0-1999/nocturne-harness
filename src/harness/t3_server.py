@@ -146,7 +146,7 @@ class T3Server:
             "/bin/sh",
             "-c",
             'umask 077; exec "$@"',
-            "nocturne-t3",
+            "osimos-t3",
             self.binary,
             "serve",
             "--host",

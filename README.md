@@ -14,10 +14,15 @@ osimos up
 ```
 
 If you already use Nocturne, keep its pipx installation and run `osimos adopt`
-instead of init. pipx gives each distribution its own environment. Installing both
+instead of init. Stop the old program first. pipx gives each distribution its own environment. Installing both
 pairs into one Python environment overwrites shared modules. If that happened,
 recreate the environment with a single pair. Both packages also expose the developer
 command `harness`. pipx may keep its existing link and report that overlap.
+
+On a Mac, press Ctrl-C in the terminal running `osimos up`, then run
+`nocturne up` from the original pipx installation to reopen the untouched old folder.
+The way back keeps every memory and every conversation started before adoption;
+conversations started in Osimos continue only in Osimos.
 
 `osimos init` asks for one value: an OpenRouter API key. It generates the
 database password, Spine bearer token, and local identity, then stores them in
@@ -70,7 +75,7 @@ those remain the remote Palace operator's responsibility.
 migration. While the local Palace is running, `osimos backup` creates another
 backup on demand. Each generation lives under `$OSIMOS_HOME/backups` with a
 private receipt containing its database revision, size, and SHA-256 digest.
-NOCTURNE keeps five generations by default; set
+Osimos keeps five generations by default; set
 `OSIMOS_BACKUP_GENERATIONS` in the private config to retain between 1 and 50.
 Run `osimos doctor` to re-check those backups and see the database,
 conversation-journal, backup, and free-disk sizes before space is low.
@@ -79,7 +84,7 @@ without prompting or stopping. Palace Vitals passively shows current free disk,
 database, journal, backup, daemon-memory, and daemon-uptime measurements.
 
 To inspect an older generation without risking the live Palace, stop
-`osimos up` and run `osimos restore BACKUP_ID`. NOCTURNE restores and
+`osimos up` and run `osimos restore BACKUP_ID`. Osimos restores and
 upgrades that generation in a fresh database volume, then prints the memories,
 edits, pins, and event counts that would roll back. It switches only when you
 type the displayed backup-bound confirmation phrase. The former volume is kept
@@ -92,12 +97,12 @@ owned by another local database.
 
 While the daemon runs, it durably appends each thread's messages and run events
 to owner-only JSONL files under `$OSIMOS_HOME/transcripts`. These files are
-local, append-only, and never stored in Git. On startup, NOCTURNE verifies that
+local, append-only, and never stored in Git. On startup, Osimos verifies that
 the journal can durably accept writes and reloads each conversation from its
 durable tail before serving the UI.
 
 Ordinary owner chat uses the official `pydantic-ai-harness` filesystem, shell,
-and Skills capabilities through NOCTURNE's owned adapter. Reads are free. Edit
+and Skills capabilities through Osimos’s owned adapter. Reads are free. Edit
 and write require the agent to stand in the file's exact directory; shell work
 may span only the current location's subtree. The agent must move before a
 deliberate file modification elsewhere in that project. On macOS, shell
@@ -132,7 +137,7 @@ contradictions remain pending. `EXTRACTION_IDLE_HOURS` controls the abandoned-
 thread fallback (24 hours by default). The queue never sends notifications.
 
 The Palace Queue also accepts `.md` and `.markdown` seed files up to 24 KiB.
-NOCTURNE semantically splits each document into standalone, lineaged candidate
+Osimos semantically splits each document into standalone, lineaged candidate
 memories and groups them by source document. Seed batches are corpus-born:
 they never appear in thread-end cards, never resolve passively, and enter the
 Palace only through an explicit whole-batch approve action.

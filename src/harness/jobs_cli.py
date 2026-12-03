@@ -30,7 +30,7 @@ from harness.onboarding import (
 )
 
 
-def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
+def bundle_osimos(args, *, stdout, stdin=sys.stdin):
     """A-084: the bundle folder, its vault and its tools, from the owner's terminal."""
     home = selected_home(osimos_home())
     if args.command == "vault":
@@ -97,7 +97,7 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
     return 0
 
 
-def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
+def jobs_osimos(args, *, stdout, prompt=_terminal_prompt):
     action, target = args.action, args.target
     method, path, body = "GET", "/v1/jobs", None
     daemon_url = args.daemon_url or load_config().local_url
@@ -187,4 +187,4 @@ def _request(url, method, path, body):
     except urllib.error.HTTPError as exc:
         raise OnboardingError(f"Jobs refused: {exc.read().decode()}") from exc
     except (OSError, urllib.error.URLError) as exc:
-        raise OnboardingError("Nocturne is unavailable; start it with osimos up.") from exc
+        raise OnboardingError("Osimos is unavailable; start it with osimos up.") from exc

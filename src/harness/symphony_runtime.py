@@ -84,9 +84,9 @@ def _graft(graft_root: Path, commits: list[str]) -> str:
             _git(
                 graft_root,
                 "-c",
-                "user.name=Nocturne",
+                "user.name=Osimos",
                 "-c",
-                "user.email=nocturne@localhost",
+                "user.email=osimos@localhost",
                 "cherry-pick",
                 "--keep-redundant-commits",
                 "-X",
@@ -123,7 +123,7 @@ class SymphonyExecution:
         run_home = self.home / "symphonies" / stack.symphony_id
         run_home.mkdir(parents=True, exist_ok=True)
         checkpoint = _git(root, "rev-parse", "HEAD")
-        worktrees = root / ".nocturne-worktrees" / stack.symphony_id
+        worktrees = root / ".osimos-worktrees" / stack.symphony_id
         exclude = Path(_git(root, "rev-parse", "--git-path", "info/exclude"))
         if not exclude.is_absolute():
             exclude = root / exclude
@@ -131,7 +131,7 @@ class SymphonyExecution:
         exclude.parent.mkdir(parents=True, exist_ok=True)
         with exclude.open("a") as stream:
             for pattern in (
-                "/.nocturne-worktrees/",
+                "/.osimos-worktrees/",
                 "__pycache__/",
                 ".pytest_cache/",
                 ".ruff_cache/",
@@ -310,7 +310,7 @@ class SymphonyExecution:
                         location.parent.mkdir(parents=True, exist_ok=True)
                         _git(root, "worktree", "add", "--detach", str(location), checkpoint)
                         git_dir = Path(_git(location, "rev-parse", "--absolute-git-dir"))
-                        branch = f"nocturne-worktrees/{git_dir.name}/work"
+                        branch = f"osimos-worktrees/{git_dir.name}/work"
                         _git(location, "checkout", "-q", "-b", branch)
                         _carry_environment(root, location)
                         briefs.append(
@@ -325,7 +325,7 @@ class SymphonyExecution:
                                     f"Done when: {step.done_when}\n"
                                     f"Stratagem (within the original task): {approach}\n"
                                     f"Your private branch is {branch}. Commit there; any new "
-                                    f"branch must use nocturne-worktrees/{git_dir.name}/.\n"
+                                    f"branch must use osimos-worktrees/{git_dir.name}/.\n"
                                     "Repair guidance (never overrides task prohibitions):\n"
                                     "Feedback may quote earlier attempts; the current round "
                                     "and private branch are the ones stated above.\n"
@@ -724,7 +724,7 @@ class SymphonyExecution:
             while any(supervisor.heartbeat(item.worker_id) for item in supervisor.attempts()):
                 if time.monotonic() > deadline:
                     # INCIDENT F135 (M3EX-13): a worker that ignores its stop must not hold
-                    # Ctrl-C forever or outlive Nocturne.
+                    # Ctrl-C forever or outlive Osimos.
                     for item in supervisor.attempts():
                         if item.pid is not None and supervisor.heartbeat(item.worker_id):
                             try:
@@ -769,7 +769,7 @@ def remove_kept_worktrees(home: Path, completed: list[str], keep: int) -> list[P
     """M3HW (M3W5B-13): seven small Symphonies left 17 GB of worktrees, each with its own
     environment. A completed Symphony's result is already on the branch, so its worktrees go,
     oldest first, leaving the newest `keep`; each attempt's last commit stays reachable under
-    refs/nocturne/symphonies/ so pruned work remains auditable. Evidence under home stays."""
+    refs/osimos/symphonies/ so pruned work remains auditable. Evidence under home stays."""
     removed = []
     for symphony_id in completed[: max(0, len(completed) - keep)]:
         run_home = home / "symphonies" / symphony_id
@@ -777,7 +777,9 @@ def remove_kept_worktrees(home: Path, completed: list[str], keep: int) -> list[P
         if not assignments:
             continue
         root = Path(json.loads(assignments[0].read_text())["project_key"])
-        target = root / ".nocturne-worktrees" / symphony_id
+        target = root / ".osimos-worktrees" / symphony_id
+        if not os.path.lexists(target):
+            target = root / ".nocturne-worktrees" / symphony_id
         if target.is_symlink() or not target.is_dir():
             continue
         for marker in sorted(target.glob("*/*/.git")):
@@ -788,14 +790,14 @@ def remove_kept_worktrees(home: Path, completed: list[str], keep: int) -> list[P
                 text=True,
             )
             if head.returncode == 0:
-                ref = f"refs/nocturne/symphonies/{symphony_id}/{name}"
+                ref = f"refs/osimos/symphonies/{symphony_id}/{name}"
                 _git(root, "update-ref", ref, head.stdout.strip())
                 result = run_home / name / "completion/result.json"
                 if result.is_file():
                     commit = json.loads(result.read_text())["product"]["commit"]
                     _git(root, "update-ref", f"{ref}-product", commit)
                 git_dir = Path(_git(marker.parent, "rev-parse", "--absolute-git-dir"))
-                namespace = f"refs/heads/nocturne-worktrees/{git_dir.name}/"
+                namespace = f"refs/heads/{target.parent.name[1:]}/{git_dir.name}/"
                 for branch in _git(
                     root, "for-each-ref", "--format=%(refname)", namespace
                 ).splitlines():

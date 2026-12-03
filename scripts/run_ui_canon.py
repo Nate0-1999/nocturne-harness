@@ -85,7 +85,7 @@ def main() -> None:
         part for part in ("src", ".", environment.get("PYTHONPATH", "")) if part
     )
 
-    with tempfile.TemporaryDirectory(prefix="nocturne-m2st4-canon-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="osimos-m2st4-canon-") as temporary:
         output_root = Path(temporary)
         for canon_name, fixture_path, fixture_identity, suites in CANONS:
             _run_canon(

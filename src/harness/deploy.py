@@ -236,7 +236,7 @@ class DeployPlan:
 
     def render(self) -> str:
         lines = [
-            f"NOCTURNE deploy plan: project={PROJECT_ID} region={REGION} sql={SQL_INSTANCE}",
+            f"OSIMOS deploy plan: project={PROJECT_ID} region={REGION} sql={SQL_INSTANCE}",
         ]
         lines.extend(
             f"{index:02d}. [{step.action}] {step.stage}: {step.detail}"
@@ -657,7 +657,7 @@ def packaged_spine_source() -> Iterator[PackagedDeploySource]:
         materialize_billing_breaker_source,
     )
 
-    with tempfile.TemporaryDirectory(prefix="nocturne-deploy-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="osimos-deploy-") as temporary:
         source = materialize_app_source(Path(temporary) / "app-source")
         breaker = materialize_billing_breaker_source(Path(temporary) / "breaker-source")
         required = (
@@ -1095,7 +1095,7 @@ def _canonical_breaker_checks() -> Mapping[str, Any]:
         )
     namespace = runpy.run_path(
         str(checks_path),
-        run_name="_nocturne_canonical_d2_deployment_checks",
+        run_name="_osimos_canonical_d2_deployment_checks",
     )
     required = {
         "UnsafeDeployment",
@@ -1505,7 +1505,7 @@ class GcloudDeployBackend:
         source = (
             Path(environment.get("DOCKER_CONFIG", Path.home() / ".docker")).expanduser().resolve()
         )
-        with tempfile.TemporaryDirectory(prefix="nocturne-docker-config-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="osimos-docker-config-") as temporary:
             destination = Path(temporary)
             _prepare_isolated_docker_config(source, destination)
             environment["DOCKER_CONFIG"] = str(destination)
@@ -2817,7 +2817,7 @@ class GcloudDeployBackend:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
-            prefix="nocturne-gcloud-flags-",
+            prefix="osimos-gcloud-flags-",
             suffix=".json",
         ) as flags_file:
             os.chmod(flags_file.name, 0o600)
@@ -3338,7 +3338,7 @@ class GcloudDeployBackend:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
-                prefix="nocturne-gcloud-flags-",
+                prefix="osimos-gcloud-flags-",
                 suffix=".json",
             ) as flags_file:
                 os.chmod(flags_file.name, 0o600)

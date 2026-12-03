@@ -324,7 +324,7 @@ async def test_a_restart_reshows_every_symphony_and_stops_the_interrupted_one() 
     await restarted.restore((running,))
     stopped = await restarted.read(symphony_id)
     assert stopped is not None and stopped.state == "blocked"
-    assert "Nocturne restarted while this ran" in str(stopped.blocked_reason)
+    assert "Osimos restarted while this ran" in str(stopped.blocked_reason)
     assert published.events[-1]["state"] == "blocked"
 
     again = SymphonyExperience(id_factory=ids())

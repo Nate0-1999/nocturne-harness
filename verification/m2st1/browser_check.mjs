@@ -177,7 +177,7 @@ async function mountedModules(targetPage) {
 
 async function activeCamera(targetPage) {
   return targetPage.evaluate(() => {
-    const layout = JSON.parse(localStorage.getItem('nocturne.stage.layout.v5'))
+    const layout = JSON.parse(localStorage.getItem('osimos.stage.layout.v5'))
     return layout.layers.find((layer) => layer.layer_id === layout.active_layer_id).camera
   })
 }

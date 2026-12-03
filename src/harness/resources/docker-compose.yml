@@ -3,7 +3,7 @@ services:
     image: pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b
     environment:
       POSTGRES_DB: spine
-      POSTGRES_PASSWORD: ${OSIMOS_DB_PASSWORD:?Nocturne must be initialized}
+      POSTGRES_PASSWORD: ${OSIMOS_DB_PASSWORD:?Osimos must be initialized}
       POSTGRES_USER: spine
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U spine -d spine"]
@@ -20,4 +20,4 @@ services:
 volumes:
   osimos_postgres:
     external: ${OSIMOS_VOLUME_EXTERNAL:?Database ownership must be specified}
-    name: ${OSIMOS_POSTGRES_VOLUME:?Nocturne config must select a database volume}
+    name: ${OSIMOS_POSTGRES_VOLUME:?Osimos config must select a database volume}

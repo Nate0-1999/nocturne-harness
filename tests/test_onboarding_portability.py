@@ -21,7 +21,7 @@ def test_offline_init_never_discovers_or_downloads_and_uses_only_local_models(
 
     monkeypatch.setattr(onboarding, "_discover_cloud_palace", unexpected)
     monkeypatch.setattr(onboarding, "_ensure_tool_runtimes", unexpected)
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         offline=True,
         verification=True,
@@ -41,7 +41,7 @@ def test_offline_init_never_discovers_or_downloads_and_uses_only_local_models(
 
 def test_update_selects_latest_complete_pair_and_repairs_a_partial_install(tmp_path, monkeypatch):
     """P4.1 / FL-167 updates the two distributions together without downgrades."""
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="fixture",
         spine_token="fixture",
@@ -75,18 +75,18 @@ def test_update_selects_latest_complete_pair_and_repairs_a_partial_install(tmp_p
     monkeypatch.setattr(onboarding.shutil, "which", lambda name: "/bin/uv")
     commands = []
     monkeypatch.setattr(onboarding, "_run", commands.append)
-    assert onboarding.update_nocturne(prompt=lambda _: "yes", stdout=io.StringIO())
+    assert onboarding.update_osimos(prompt=lambda _: "yes", stdout=io.StringIO())
     assert commands[0][-2:] == ["osimos-memory==0.1.32", "osimos-harness==0.1.32"]
     monkeypatch.setattr(onboarding, "distribution_version", lambda name: "0.1.32")
     current = io.StringIO()
-    assert onboarding.update_nocturne(stdout=current, announce_current=True) is False
+    assert onboarding.update_osimos(stdout=current, announce_current=True) is False
     assert current.getvalue().splitlines() == [
         "osimos-memory: installed 0.1.32, PyPI: 0.1.33.",
         "osimos-harness: installed 0.1.32, PyPI: 0.1.32.",
         "Latest matching release: 0.1.32. Keeping the installed pair.",
     ]
     monkeypatch.setattr(onboarding, "load_config", lambda: replace(config, local_model="local"))
-    assert onboarding.update_nocturne(prompt=lambda _: "yes", stdout=io.StringIO()) is False
+    assert onboarding.update_osimos(prompt=lambda _: "yes", stdout=io.StringIO()) is False
     assert len(commands) == 1
 
 
@@ -119,7 +119,7 @@ def test_update_keeps_running_when_installed_metadata_is_unavailable(monkeypatch
 
     monkeypatch.setattr(onboarding, "distribution_version", installed)
     output = io.StringIO()
-    assert not onboarding.update_nocturne(announce_current=announce, stdout=output)
+    assert not onboarding.update_osimos(announce_current=announce, stdout=output)
     assert "Could not read the installed version of osimos-harness" in output.getvalue()
 
 
@@ -128,7 +128,7 @@ def test_archive_cli_posts_both_formats_byte_for_byte(tmp_path, monkeypatch):
 
     from harness import cli
 
-    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    cfg = onboarding.OsimosConfig(tmp_path, "broker", "token", "db", "machine")
     monkeypatch.setattr(cli, "load_config", lambda: cfg)
     file = tmp_path / "archive.json"
     sent = []
@@ -143,7 +143,7 @@ def test_archive_cli_posts_both_formats_byte_for_byte(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.urllib.request, "urlopen", submit)
     for name in ("nocturne-memories-v1", "osimos-memories-v1"):
         file.write_text(json.dumps({**_ARCHIVE, "format": name}, indent=3) + "\n")
-        cli.memory_archive_nocturne("import", file)
+        cli.memory_archive_osimos("import", file)
         assert sent[-1] == file.read_bytes()
     assert len(sent) == 2
 
@@ -154,7 +154,7 @@ def test_readable_archive_reports_the_failed_validation(tmp_path, monkeypatch):
 
     from harness import cli
 
-    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    cfg = onboarding.OsimosConfig(tmp_path, "broker", "token", "db", "machine")
     monkeypatch.setattr(cli, "load_config", lambda: cfg)
     file = tmp_path / "archive.json"
     for data, why in [
@@ -170,14 +170,14 @@ def test_readable_archive_reports_the_failed_validation(tmp_path, monkeypatch):
     ]:
         file.write_bytes(data)
         with pytest.raises(onboarding.OnboardingError, match=why):
-            cli.memory_archive_nocturne("import", file)
+            cli.memory_archive_osimos("import", file)
 
 
 def test_archive_export_keeps_omission_warnings_from_either_peer(tmp_path, monkeypatch):
     """A-071: both peers' omission counts reach the owner and a 422 cannot identify a release."""
     from harness import cli
 
-    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    cfg = onboarding.OsimosConfig(tmp_path, "broker", "token", "db", "machine")
     monkeypatch.setattr(cli, "load_config", lambda: cfg)
     for brand in ("Nocturne", "Osimos"):
 
@@ -190,7 +190,7 @@ def test_archive_export_keeps_omission_warnings_from_either_peer(tmp_path, monke
         monkeypatch.setattr(cli.urllib.request, "urlopen", fetch)
         path = tmp_path / brand
         output = io.StringIO()
-        cli.memory_archive_nocturne("export", path, stdout=output)
+        cli.memory_archive_osimos("export", path, stdout=output)
         assert json.loads(path.read_bytes())["format"] == "nocturne-memories-v1"
         assert "incomplete review history: 3" in output.getvalue()
 
@@ -203,7 +203,7 @@ def test_matching_palace_422_does_not_prescribe_an_upgrade(tmp_path, monkeypatch
 
     from harness import cli
 
-    cfg = onboarding.NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    cfg = onboarding.OsimosConfig(tmp_path, "broker", "token", "db", "machine")
     monkeypatch.setattr(cli, "load_config", lambda: cfg)
     path = tmp_path / "archive"
     path.write_text(json.dumps(_ARCHIVE))
@@ -224,7 +224,7 @@ def test_matching_palace_422_does_not_prescribe_an_upgrade(tmp_path, monkeypatch
         onboarding.OnboardingError,
         match=r"request \(HTTP 422\).*does not match the endpoint contract",
     ):
-        cli.memory_archive_nocturne("import", path)
+        cli.memory_archive_osimos("import", path)
 
 
 def test_update_names_unpublished_projects_and_keeps_the_install(monkeypatch):
@@ -242,7 +242,7 @@ def test_update_names_unpublished_projects_and_keeps_the_install(monkeypatch):
     monkeypatch.setattr(onboarding, "distribution_version", lambda name: "0.1.117")
     monkeypatch.setattr(onboarding.urllib.request, "urlopen", missing)
     output = io.StringIO()
-    assert not onboarding.update_nocturne(stdout=output, announce_current=True)
+    assert not onboarding.update_osimos(stdout=output, announce_current=True)
     assert seen == [f"https://pypi.org/pypi/{p}/json" for p in ("osimos-memory", "osimos-harness")]
     assert output.getvalue().count("installed 0.1.117, PyPI: no published stable release") == 2
     assert "Keeping the installed pair" in output.getvalue()

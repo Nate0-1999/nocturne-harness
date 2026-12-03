@@ -92,7 +92,7 @@ export function MemoryRestore() {
         </section>)}
         <h3>Records · now → after restore</h3>
         <ul>{preview.manifest.event_counts.map((count) => <li key={count.table}>{EVENT_NAMES[count.table] ?? 'Other records'}: {count.current} → {count.candidate}</li>)}</ul>
-        <p>Stop Nocturne, then run the copied restore command.</p>
+        <p>Stop Osimos, then run the copied restore command.</p>
         <Button type="button" data-tooltip-detail="Copy the command for this backup; it rechecks the list and asks before restoring." onClick={() => {
           setCopyStatus('')
           void navigator.clipboard.writeText(`osimos restore ${preview.backup_id}`)
@@ -100,7 +100,7 @@ export function MemoryRestore() {
             .catch(() => setCopyStatus('The command could not be copied. Allow clipboard access and try again.'))
         }}>Copy restore command</Button>
         {copyStatus && <p role="status">{copyStatus}</p>}
-        <p>Restoring uses a command so Nocturne stays stopped while the Palace is replaced.</p>
+        <p>Restoring uses a command so Osimos stays stopped while the Palace is replaced.</p>
       </>}
       <Button action="close" type="button" data-tooltip-detail="Close without restoring anything." onClick={() => dialog.current?.close()} />
     </dialog>

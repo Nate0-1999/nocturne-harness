@@ -324,12 +324,12 @@ def inspect_local_palace(config: object) -> DoctorReport:
         home_mode = stat.S_IMODE(home.stat().st_mode)
         config_mode = stat.S_IMODE(Path(getattr(config, "path")).stat().st_mode)
         if home_mode != 0o700:
-            failures.append(f"Nocturne home permissions are {home_mode:o}; expected 700.")
+            failures.append(f"Osimos home permissions are {home_mode:o}; expected 700.")
         if config_mode != 0o600:
-            failures.append(f"Nocturne config permissions are {config_mode:o}; expected 600.")
+            failures.append(f"Osimos config permissions are {config_mode:o}; expected 600.")
         storage = local_storage_snapshot(home)
     except OSError:
-        raise LifecycleError("Doctor could not inspect the local Nocturne home.") from None
+        raise LifecycleError("Doctor could not inspect the local Osimos home.") from None
 
     journal_bytes = storage.journal_bytes
     backup_bytes = storage.backup_bytes

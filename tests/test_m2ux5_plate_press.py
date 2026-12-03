@@ -69,6 +69,6 @@ def test_fixture_route_around_only_bypasses_native_selection() -> None:
     html = _route_around_html("canonical")
     assert "/__scenario__/plate/canonical" in html
     assert "input.dispatchEvent(new Event('change'" in html
-    assert "nocturne.colorways.v1" in html
+    assert "osimos.colorways.v1" in html
     assert "m2ux5StorageDigest" in html
     assert _monochrome_png().startswith(b"\x89PNG\r\n\x1a\n")

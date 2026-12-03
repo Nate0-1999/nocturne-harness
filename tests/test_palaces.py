@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from harness.onboarding import NocturneConfig, OnboardingError, _write_config, load_config
-from harness.palaces import PalaceCloud, palace_home, palace_nocturne
+from harness.onboarding import OnboardingError, OsimosConfig, _write_config, load_config
+from harness.palaces import PalaceCloud, palace_home, palace_osimos
 
 
 def test_palace_name_reaches_sandboxed_modules_without_credentials():
@@ -27,7 +27,7 @@ def test_palace_name_reaches_sandboxed_modules_without_credentials():
 def test_selection_preserves_main_identity_and_separates_journals(tmp_path, monkeypatch):
     """SPEC D.2 166: selecting another Palace never reuses main's local journal or identity."""
     monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
-    main = NocturneConfig(tmp_path, "broker", "main-token", "db", "main-machine")
+    main = OsimosConfig(tmp_path, "broker", "main-token", "db", "main-machine")
     _write_config(main)
     original = (tmp_path / "env").read_bytes()
     other = palace_home(tmp_path, "test-learning")
@@ -45,12 +45,12 @@ def test_selection_preserves_main_identity_and_separates_journals(tmp_path, monk
         def services(self):
             return {name: {} for name in ("main", "test-learning")}
 
-    palace_nocturne("use", "test-learning", cloud=Cloud(), stdout=io.StringIO())
+    palace_osimos("use", "test-learning", cloud=Cloud(), stdout=io.StringIO())
     selected = load_config()
     assert selected.home == other
     assert selected.principal_id == "other-owner"
     assert selected.process_environment()["OSIMOS_PALACE_NAME"] == "test-learning"
-    palace_nocturne("use", "main", cloud=Cloud(), stdout=io.StringIO())
+    palace_osimos("use", "main", cloud=Cloud(), stdout=io.StringIO())
     assert load_config().home == tmp_path
     assert (tmp_path / "env").read_bytes() == original
 
@@ -65,7 +65,7 @@ def test_main_and_invalid_names_refuse_before_cloud_mutation(tmp_path):
 def test_drop_names_count_and_cancel_preserves_everything(tmp_path, monkeypatch):
     """SPEC D.2 166: destructive confirmation identifies the Palace and its memory count."""
     monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
-    _write_config(NocturneConfig(tmp_path, "broker", "token", "db", "machine"))
+    _write_config(OsimosConfig(tmp_path, "broker", "token", "db", "machine"))
     home = palace_home(tmp_path, "test-learning")
     home.mkdir(parents=True)
     record = {
@@ -85,7 +85,7 @@ def test_drop_names_count_and_cancel_preserves_everything(tmp_path, monkeypatch)
         def drop(self, name, observed):
             pytest.fail("cancel must not mutate the cloud")
 
-    palace_nocturne(
+    palace_osimos(
         "drop",
         "test-learning",
         cloud=Cloud(),
@@ -100,7 +100,7 @@ def test_drop_names_count_and_cancel_preserves_everything(tmp_path, monkeypatch)
 
     output = io.StringIO()
     assert (
-        palace_nocturne("drop", "test-learning", cloud=Cloud(), stdout=output, prompt=no_terminal)
+        palace_osimos("drop", "test-learning", cloud=Cloud(), stdout=output, prompt=no_terminal)
         == 0
     )
     assert output.getvalue() == "Palace kept.\n"
@@ -136,7 +136,7 @@ def test_remote_init_against_a_named_palace_carries_its_name(tmp_path, monkeypat
         ("https://spine.example.test", "main"),
     ):
         home = tmp_path / name
-        onboarding.init_nocturne(
+        onboarding.init_osimos(
             home=home,
             remote=url,
             environ={"OPENROUTER_API_KEY": "broker", "SPINE_TOKEN": "bearer"},
@@ -156,7 +156,7 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     from harness.deploy import CLOUD_RUN_SERVICE
 
     monkeypatch.setenv("OSIMOS_HOME", str(tmp_path))
-    config = NocturneConfig(tmp_path, "broker", "token", "db", "machine")
+    config = OsimosConfig(tmp_path, "broker", "token", "db", "machine")
     _write_config(config)
     cloud = PalaceCloud(config)
     name = "staging"
@@ -171,13 +171,13 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     keys = []
     monkeypatch.setattr(cloud, "_access_secret", lambda key: keys.append(key) or "token")
     with pytest.raises(OnboardingError, match="osimos palace use staging"):
-        palace_nocturne("new", name, cloud=cloud)
-    palace_nocturne("use", name, cloud=cloud)
+        palace_osimos("new", name, cloud=cloud)
+    palace_osimos("use", name, cloud=cloud)
     assert keys == [resource + "-token"]
     output = io.StringIO()
-    palace_nocturne("list", None, cloud=cloud, stdout=output)
+    palace_osimos("list", None, cloud=cloud, stdout=output)
     assert "* staging" in output.getvalue()
-    palace_nocturne("use", "main", cloud=cloud)
+    palace_osimos("use", "main", cloud=cloud)
     from contextlib import nullcontext
     from unittest.mock import AsyncMock
 
@@ -201,10 +201,10 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     )
     labels = row["metadata"].pop("labels")
     with pytest.raises(OnboardingError, match="Check its recorded service"):
-        palace_nocturne("drop", name, cloud=cloud, prompt=lambda _: name)
+        palace_osimos("drop", name, cloud=cloud, prompt=lambda _: name)
     assert commands == []
     row["metadata"]["labels"] = labels
-    palace_nocturne("drop", name, cloud=cloud, prompt=lambda _: name)
+    palace_osimos("drop", name, cloud=cloud, prompt=lambda _: name)
     database = resource.replace("-", "_")
     assert [command[:3] for command in commands] == [
         ("run", "services", "delete"),
@@ -217,4 +217,4 @@ def test_existing_named_palace_can_be_selected_and_dropped_by_its_record(
     assert not palace_home(tmp_path, name).exists()
     row["metadata"].pop("labels")
     with pytest.raises(OnboardingError, match="Check its recorded service"):
-        palace_nocturne("new", name, cloud=cloud)
+        palace_osimos("new", name, cloud=cloud)

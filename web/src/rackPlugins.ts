@@ -9,7 +9,7 @@ export interface CustomRackPlugin {
   actions: RackActionType[]
   bindings: string[]
 }
-const STORAGE_KEY = 'nocturne.rack.plugins.v1'
+const STORAGE_KEY = 'osimos.rack.plugins.v1'
 
 /** FL-105: validate user-authored bundles at the rack capability boundary. */
 export function parseRackPlugin(value: unknown): CustomRackPlugin {

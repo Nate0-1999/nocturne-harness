@@ -20,16 +20,16 @@ from harness.deploy import DeployError
 from harness.lifecycle import LifecycleError
 from harness.onboarding import (
     OnboardingError,
-    backup_nocturne,
-    doctor_nocturne,
-    init_nocturne,
+    backup_osimos,
+    doctor_osimos,
+    init_osimos,
     load_config,
-    open_nocturne,
+    open_osimos,
     osimos_home,
     require_adoption,
-    restore_nocturne,
-    up_nocturne,
-    update_nocturne,
+    restore_osimos,
+    up_osimos,
+    update_osimos,
 )
 from harness.seed_identity import seed_batch_uid
 
@@ -159,7 +159,7 @@ def _run_cloud_deploy(*, dry_run: bool, openrouter_key: str, home: Path) -> None
     run_cloud_deploy(dry_run=dry_run, openrouter_key=openrouter_key, home=home)
 
 
-def seed_nocturne(paths: Sequence[str], *, stdout: TextIO = sys.stdout) -> int:
+def seed_osimos(paths: Sequence[str], *, stdout: TextIO = sys.stdout) -> int:
     """Send Markdown files through the running daemon's canonical seed pipeline."""
 
     matched: list[Path] = []
@@ -203,7 +203,7 @@ def seed_nocturne(paths: Sequence[str], *, stdout: TextIO = sys.stdout) -> int:
         except urllib.error.HTTPError as exc:
             raise OnboardingError(f"{path.name} could not be added to the review queue.") from exc
         except (OSError, TimeoutError, urllib.error.URLError) as exc:
-            raise OnboardingError("Nocturne isn't running — run `osimos up` first.") from exc
+            raise OnboardingError("Osimos isn't running — run `osimos up` first.") from exc
         count = len(result.get("cards", []))
         print(f"{path.name}: {count} memories are waiting for review.", file=stdout)
     return 0
@@ -225,7 +225,7 @@ def main(
         if args.command not in {"init", "adopt"}:
             require_adoption()
         if args.command == "init":
-            init_nocturne(
+            init_osimos(
                 remote=args.remote,
                 verification=args.verification,
                 offline=args.offline,
@@ -240,7 +240,7 @@ def main(
             config = adopt(args.source)
             print(f"Adopted {osimos_home()}. Selected Palace: {config.palace_name}.", file=stdout)
         elif args.command == "up":
-            if update_nocturne(stdout=stdout):
+            if update_osimos(stdout=stdout):
                 os.execv(
                     sys.executable,
                     [
@@ -251,17 +251,17 @@ def main(
                         *(["--no-open"] if args.no_open else []),
                     ],
                 )
-            up_nocturne(open_browser=not args.no_open, stdout=stdout)
+            up_osimos(open_browser=not args.no_open, stdout=stdout)
         elif args.command == "update":
-            update_nocturne(stdout=stdout, announce_current=True)
+            update_osimos(stdout=stdout, announce_current=True)
         elif args.command == "open":
-            open_nocturne(stdout=stdout)
+            open_osimos(stdout=stdout)
         elif args.command == "backup":
-            backup_nocturne(stdout=stdout)
+            backup_osimos(stdout=stdout)
         elif args.command == "restore":
-            return restore_nocturne(args.backup_id, stdout=stdout)
+            return restore_osimos(args.backup_id, stdout=stdout)
         elif args.command == "seed":
-            return seed_nocturne(args.paths, stdout=stdout)
+            return seed_osimos(args.paths, stdout=stdout)
         elif args.command == "t3" and args.t3_action == "open":
             import httpx
 
@@ -270,7 +270,7 @@ def main(
                 with httpx.Client(trust_env=False, timeout=100) as client:
                     response = client.post(
                         f"http://127.0.0.1:{config.daemon_port}/v1/t3/front/open",
-                        headers={"X-Nocturne-Window": config.machine_id},
+                        headers={"X-Osimos-Window": config.machine_id},
                     )
                     response.raise_for_status()
             except httpx.HTTPStatusError as exc:
@@ -292,25 +292,25 @@ def main(
                 raise OnboardingError(str(exc)) from None
             print(f"T3 installed in {folder}.", file=stdout)
         elif args.command == "doctor":
-            return doctor_nocturne(stdout=stdout)
+            return doctor_osimos(stdout=stdout)
         elif args.command == "palace":
-            from harness.palaces import palace_nocturne
+            from harness.palaces import palace_osimos
 
-            return palace_nocturne(args.palace_action, getattr(args, "name", None), stdout=stdout)
+            return palace_osimos(args.palace_action, getattr(args, "name", None), stdout=stdout)
         elif args.command in {"export", "import"}:
-            return memory_archive_nocturne(args.command, args.path, stdout=stdout)
+            return memory_archive_osimos(args.command, args.path, stdout=stdout)
         elif args.command == "jobs":
-            from harness.jobs_cli import jobs_nocturne
+            from harness.jobs_cli import jobs_osimos
 
-            return jobs_nocturne(args, stdout=stdout)
+            return jobs_osimos(args, stdout=stdout)
         elif args.command in {"target", "targets", "push", "promote", "rollback"}:
-            from harness.targets import targets_nocturne
+            from harness.targets import targets_osimos
 
-            return targets_nocturne(args, stdout=stdout)
+            return targets_osimos(args, stdout=stdout)
         elif args.command in {"workflow", "vault", "tool"}:
-            from harness.jobs_cli import bundle_nocturne
+            from harness.jobs_cli import bundle_osimos
 
-            return bundle_nocturne(args, stdout=stdout)
+            return bundle_osimos(args, stdout=stdout)
         elif args.command == "deploy":
             config = load_config()
             if config.palace_name != "main":
@@ -330,7 +330,7 @@ def main(
     return 0
 
 
-def memory_archive_nocturne(action: str, path: Path, *, stdout: TextIO = sys.stdout) -> int:
+def memory_archive_osimos(action: str, path: Path, *, stdout: TextIO = sys.stdout) -> int:
     """FL-172: one private portable file, using the configured Palace identity."""
     config = load_config()
     if action == "export" and not path.parent.is_dir():

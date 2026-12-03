@@ -12,7 +12,7 @@ const CONTROL_SELECTOR = [
 
 // M3W6B-37: every module frame keeps its own tip, and a frame the pointer jumps out of may
 // never hear it leave. The document the pointer enters says so; every other one closes its tip.
-const POINTER_HERE = 'nocturne.control-tooltip.pointer-here'
+const POINTER_HERE = 'osimos.control-tooltip.pointer-here'
 
 interface TooltipState {
   title: string

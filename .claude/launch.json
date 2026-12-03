@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "nocturne",
+      "name": "osimos",
       "runtimeExecutable": "env",
       "runtimeArgs": [
         "OSIMOS_HOME=/private/tmp/osimos-preview/home",

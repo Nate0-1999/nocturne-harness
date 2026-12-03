@@ -17,8 +17,8 @@ from harness.onboarding import (
     _LOCAL_STORAGE_KEYS,
     SPINE_URL,
     VERIFICATION_PREFIXES,
-    NocturneConfig,
     OnboardingError,
+    OsimosConfig,
     _atomic_write_config,
     _compose_project,
     _load_profile,
@@ -47,7 +47,7 @@ def _docker(*args: str, sql: str | None = None) -> str:
         raise OnboardingError("Could not verify the original Palace in Docker.") from exc
 
 
-def _local_identity(config: NocturneConfig) -> dict:
+def _local_identity(config: OsimosConfig) -> dict:
     project = config.compose_project
     volume = config.active_postgres_volume
     ids = _docker(
@@ -126,7 +126,7 @@ def _local_identity(config: NocturneConfig) -> dict:
             _docker("stop", container)
 
 
-async def _remote_identity(config: NocturneConfig) -> dict:
+async def _remote_identity(config: OsimosConfig) -> dict:
     try:
         async with SpineClient(
             config.spine_url, config.spine_token, principal_id=config.principal_id
@@ -153,7 +153,7 @@ async def _remote_identity(config: NocturneConfig) -> dict:
     raise OnboardingError("The remote Palace did not return a known owner row.")
 
 
-def _translate(path: Path, source: Path, destination: Path) -> NocturneConfig:
+def _translate(path: Path, source: Path, destination: Path) -> OsimosConfig:
     if stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise OnboardingError("The original Palace profile must be private.")
     values = _parse_config(path)
@@ -223,7 +223,7 @@ def _copy_home(source: Path, staging: Path) -> None:
                 )
 
 
-def adopt(source: Path | None = None) -> NocturneConfig:
+def adopt(source: Path | None = None) -> OsimosConfig:
     destination = osimos_home()
     saved = adoption_receipt(destination)
     if saved is not None:

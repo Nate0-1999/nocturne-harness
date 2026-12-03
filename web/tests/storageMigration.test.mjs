@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { migrateStorage } from '../src/storageMigration.ts'
+
+class BrowserStorage {
+  getItem(key) { return this[key] ?? null }
+  setItem(key, value) { this[key] = value }
+}
+
+// M8ON: the old browser profile remains usable after the first Osimos load.
+test('only known settings migrate and a removed preference stays removed on reload', () => {
+  const storage = new BrowserStorage()
+  for (const suffix of ['stage.layout.v5', 'rack.plugins.v1', 'reading-rate:machine', 'foreign']) {
+    storage.setItem('nocturne.' + suffix, 'original')
+  }
+  storage.setItem('osimos.reading-rate:machine', '')
+  migrateStorage(storage)
+  assert.equal(storage.getItem('osimos.stage.layout.v5'), 'original')
+  assert.equal(storage.getItem('osimos.rack.plugins.v1'), 'original')
+  assert.equal(storage.getItem('osimos.reading-rate:machine'), '')
+  assert.equal(storage.getItem('osimos.foreign'), null)
+  delete storage['osimos.stage.layout.v5']
+  migrateStorage(storage)
+  assert.equal(storage.getItem('osimos.stage.layout.v5'), null)
+  assert.equal(storage.getItem('nocturne.stage.layout.v5'), 'original')
+})
+
+test('an interrupted storage migration resumes without overwriting a new setting', () => {
+  const storage = new BrowserStorage()
+  storage.setItem('nocturne.theme.v1', 'old')
+  storage.setItem('nocturne.out-loud:project', 'on')
+  storage.setItem = function (key, value) {
+    if (key === 'osimos.out-loud:project') throw new Error('quota')
+    BrowserStorage.prototype.setItem.call(this, key, value)
+  }
+  assert.throws(() => migrateStorage(storage), /quota/)
+  delete storage.setItem
+  storage.setItem('osimos.theme.v1', 'chosen')
+  migrateStorage(storage)
+  assert.equal(storage.getItem('osimos.theme.v1'), 'chosen')
+  assert.equal(storage.getItem('osimos.out-loud:project'), 'on')
+})

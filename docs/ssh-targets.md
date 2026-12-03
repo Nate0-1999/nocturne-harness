@@ -1,6 +1,6 @@
 # Run workflows on stage and production
 
-Use two Linux VPS hosts you can reach by SSH. Each runs the same Nocturne version as
+Use two Linux VPS hosts you can reach by SSH. Each runs the same Osimos version as
 your computer, with its own local Palace. Install Python 3.12 with venv support,
 Docker Engine with Compose, Git, bubblewrap and libseccomp2 on each host. The SSH user
 needs Docker access and systemd; for a non-root user, enable lingering so its user

@@ -83,7 +83,7 @@ def _route_around_html(plate: str) -> str:
         window.setTimeout(markStoredColorways, 40);
         return;
       }}
-      const stored = localStorage.getItem('nocturne.colorways.v1') ?? '';
+      const stored = localStorage.getItem('osimos.colorways.v1') ?? '';
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stored));
       document.documentElement.dataset.m2ux5StorageDigest = Array.from(
         new Uint8Array(digest),

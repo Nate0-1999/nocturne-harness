@@ -24,7 +24,9 @@ def browser_runtime_path(home: Path) -> Path:
 
 def browser_runtime_is_ready(home: Path) -> bool:
     target = browser_runtime_path(home)
-    receipt = target / "nocturne-receipt.json"
+    receipt = target / "osimos-receipt.json"
+    if not os.path.lexists(receipt):
+        receipt = target / "nocturne-receipt.json"
     try:
         record = json.loads(receipt.read_text(encoding="utf-8"))
         entries = tuple(target.iterdir())
@@ -62,7 +64,7 @@ def ensure_browser_runtime(home: Path) -> Path:
                 "Chromium could not be installed during init. Check the connection and run "
                 f"`osimos init` again. {detail}".strip()
             )
-        (temporary / "nocturne-receipt.json").write_text(
+        (temporary / "osimos-receipt.json").write_text(
             json.dumps({"playwright_version": PLAYWRIGHT_VERSION}, sort_keys=True) + "\n",
             encoding="utf-8",
         )

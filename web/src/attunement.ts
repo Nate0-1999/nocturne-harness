@@ -1,7 +1,7 @@
 import type { RackScope } from './rackLayout'
 import type { StageLayoutSet, StageModuleLayout } from './stageLayout'
 
-export const ATTUNEMENT_PICKS_STORAGE_KEY = 'nocturne.stage.attunement-picks.v1'
+export const ATTUNEMENT_PICKS_STORAGE_KEY = 'osimos.stage.attunement-picks.v1'
 
 export interface AttunementThread {
   thread_id: string

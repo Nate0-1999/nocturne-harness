@@ -32,6 +32,9 @@ def test_browser_runtime_installs_once_at_explicit_home(
     assert browser_runtime.browser_runtime_is_ready(tmp_path)
     assert calls[0][0][-3:] == ["install", "--only-shell", "chromium"]
     assert browser_runtime.ensure_browser_runtime(tmp_path) == installed
+    # An adopted home can carry the published browser without another download.
+    (installed / "osimos-receipt.json").rename(installed / "nocturne-receipt.json")
+    assert browser_runtime.ensure_browser_runtime(tmp_path) == installed
     assert len(calls) == 1
 
 

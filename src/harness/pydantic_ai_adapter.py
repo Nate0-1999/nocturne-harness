@@ -433,7 +433,7 @@ async def start_shell(ctx: RunContext[MemoryToolContext], command: str) -> str:
     """Start a background shell and return at once with its ID; it keeps running across turns.
 
     Use it whenever the user asks for a background shell, a server, a watcher or a loop that
-    keeps running. It stops with stop_shell or when Nocturne exits.
+    keeps running. It stops with stop_shell or when Osimos exits.
     """
     return await _execute_workspace_tool(ctx, "start_shell", {"command": command})
 

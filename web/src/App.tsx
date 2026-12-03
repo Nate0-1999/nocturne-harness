@@ -307,10 +307,10 @@ function initialSavedRackSet(): StageLayoutSet | null {
 }
 
 // M3EX-27: Sheet or Stage is the owner's choice and survives a reload.
-const SHEET_MODE_STORAGE_KEY = 'nocturne.stage.sheet-mode.v1'
+const SHEET_MODE_STORAGE_KEY = 'osimos.stage.sheet-mode.v1'
 
 // FL-160: the spend strip opens to its graphs on demand (one summary line at a glance) and stays as left.
-const SPEND_STRIP_STORAGE_KEY = 'nocturne.spend-strip.open.v1'
+const SPEND_STRIP_STORAGE_KEY = 'osimos.spend-strip.open.v1'
 
 function initialSpendStripOpen(): boolean {
   try {
@@ -691,8 +691,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         ? setStageAttunementSource(current, instanceId, null)
         : { ...current, scopes: { ...current.scopes, [instanceId]: detail.scope as RackScope } })
     }
-    globalThis.addEventListener('nocturne:rack-scope', syncScope)
-    return () => globalThis.removeEventListener('nocturne:rack-scope', syncScope)
+    globalThis.addEventListener('osimos:rack-scope', syncScope)
+    return () => globalThis.removeEventListener('osimos:rack-scope', syncScope)
   }, [])
 
   const saveCurrentSet = useCallback(() => {
@@ -1999,7 +1999,7 @@ function HeaderModule() {
 
   return (
     <header className="topbar">
-      <div className="brand" aria-label="Nocturne">
+      <div className="brand" aria-label="Osimos">
         {/* SD-073: a snake eating its tail around the moon, readable at header and favicon size. */}
         <svg className="brand__mark" viewBox="0 0 64 64" role="img" aria-label="Ouroboros around the moon">
           <circle cx="32" cy="32" r="11" fill="currentColor" opacity="0.75" />
@@ -2010,7 +2010,7 @@ function HeaderModule() {
           <circle cx="42.8" cy="9" r="3" fill="var(--ground)" />
           <path d="M 43.8 7Q44 8.2 43.4 9.3Q42.9 10.4 41.9 11Q41.7 9.8 42.2 8.8Q42.7 7.6 43.8 7Z" fill="currentColor" />
         </svg>
-        <span className="brand__word">Nocturne</span>
+        <span className="brand__word">Osimos</span>
       </div>
       <span className="app-settings-reserve" aria-hidden="true" />
 
@@ -2410,7 +2410,7 @@ function ThreadWorkspaceContext({
 }
 
 function IncompleteSaveNotice({ incident, ready }: { incident: string; ready: boolean }) {
-  const key = `nocturne.seen-incomplete-save.${incident}`
+  const key = `osimos.seen-incomplete-save.${incident}`
   const [seen] = useState(() => {
     try { return localStorage.getItem(key) !== null } catch { return false }
   })
@@ -2914,7 +2914,7 @@ function ChatModule() {
             </div>
           )}
           <label className="visually-hidden" htmlFor="prompt-input">
-            Message Nocturne
+            Message Osimos
           </label>
           <textarea
             id="prompt-input"
@@ -2924,7 +2924,7 @@ function ChatModule() {
             rows={1}
             placeholder={selectedThread?.workspaceMissing === true
               ? "This thread's folder moved; choose its new folder in Threads"
-              : snapshot.connection === 'connected' ? 'Send to Nocturne' : 'Waiting for Nocturne'}
+              : snapshot.connection === 'connected' ? 'Send to Osimos' : 'Waiting for Osimos'}
             disabled={promptBusy /* WALL money / C.6: preserve the accepted turn while sending. */}
             onChange={(event) => {
               const value = event.target.value
@@ -3814,7 +3814,7 @@ function MessageRow({
   return (
     <article className={`message message--assistant message--${tone}`} data-role="assistant">
       <header className="message__label">
-        <span>Nocturne</span>
+        <span>Osimos</span>
         {status !== null && runState !== 'error' && <span className="message__status">{status}</span>}
       </header>
       <div className="message__content">
@@ -3878,7 +3878,7 @@ function MessageRow({
       {diagnosticEvents.length > 0 && (
         <details className="run-detail">
           <summary>Tools · {toolCalls.length} call{toolCalls.length === 1 ? '' : 's'}</summary>
-          {toolCalls.length === 0 ? <p className="tool-calls__none">Ask Nocturne to use a tool to record its calls here.</p> : (
+          {toolCalls.length === 0 ? <p className="tool-calls__none">Ask Osimos to use a tool to record its calls here.</p> : (
             <ol className="tool-calls">
               {toolCalls.map((call) => (
                 <li key={call.id}><strong>{call.tool}</strong> <span>{call.detail}</span> <small>{call.outcome}</small></li>

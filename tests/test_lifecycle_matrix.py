@@ -119,9 +119,9 @@ def _expected_action(state: LifecycleState) -> str:
 
 def _expected_first_line(state: LifecycleState, action: str) -> str:
     if action == "adopt":
-        return f"Nocturne is already running at {onboarding.LOCAL_URL}; using it."
+        return f"Osimos is already running at {onboarding.LOCAL_URL}; using it."
     if action == "refuse-assets":
-        return "Nocturne's web app is unavailable; reinstall Nocturne."
+        return "Osimos's web app is unavailable; reinstall Osimos."
     if action == "refuse-port":
         return "Port 8765 is occupied by another process; stop that process."
     if action == "refuse-journal":
@@ -140,7 +140,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
     contradicting an earlier prompt.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -152,7 +152,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
     events: list[str] = []
     failures: list[str] = []
     if state.assets == "absent":
-        failures.append("Nocturne's web app is unavailable; reinstall Nocturne.")
+        failures.append("Osimos's web app is unavailable; reinstall Osimos.")
     if state.port == "held-dead":
         failures.append("Port 8765 is occupied by another process; stop that process.")
     preflight = onboarding.DaemonPreflight(
@@ -174,7 +174,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
     monkeypatch.setattr(onboarding, "_daemon_preflight", lambda candidate: preflight)
 
     def palace_status(
-        candidate: onboarding.NocturneConfig,
+        candidate: onboarding.OsimosConfig,
         *,
         stdout: io.StringIO,
     ) -> tuple[str | None, str]:
@@ -217,7 +217,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
     action = _expected_action(state)
     if action.startswith("refuse-"):
         with pytest.raises(onboarding.OnboardingError) as caught:
-            onboarding.up_nocturne(
+            onboarding.up_osimos(
                 home=tmp_path,
                 open_browser=False,
                 prompt=lambda message: prompts.append(message) or "no",
@@ -226,7 +226,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
         rendered = str(caught.value)
     else:
         assert (
-            onboarding.up_nocturne(
+            onboarding.up_osimos(
                 home=tmp_path,
                 open_browser=False,
                 prompt=lambda message: prompts.append(message) or "no",
@@ -261,7 +261,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
             expected += f"{onboarding.PALACE_WARMING_LINE}\n"
         expected += (
             "Your app includes unreleased changes; your Palace is compatible; "
-            "Nocturne will start normally.\n"
+            "Osimos will start normally.\n"
         )
         assert output.getvalue().startswith(expected)
         assert prompts == []
@@ -275,7 +275,7 @@ def test_every_reachable_lifecycle_state_has_one_voice_and_action(
         expected = f"{onboarding.PALACE_CHECKING_LINE}\n"
         if state.probe == "cold":
             expected += f"{onboarding.PALACE_WARMING_LINE}\n"
-        expected += f"Nocturne is running at {onboarding.LOCAL_URL}. Press Ctrl-C to stop it.\n"
+        expected += f"Osimos is running at {onboarding.LOCAL_URL}. Press Ctrl-C to stop it.\n"
         assert rendered == expected
         assert events == ["journal", "health", "start"]
 
@@ -316,9 +316,9 @@ def test_each_historical_lifecycle_incident_is_a_named_reachable_row() -> None:
 def test_target_preflight_refuses_before_release_mutation(tmp_path, monkeypatch, state):
     """A-085 / ADR-019: an SSH/network, version or vault failure cannot replace a release."""
     from harness import targets
-    from harness.onboarding import NocturneConfig, OnboardingError
+    from harness.onboarding import OnboardingError, OsimosConfig
 
-    config = NocturneConfig(tmp_path, "fixture", "fixture", "fixture", "test")
+    config = OsimosConfig(tmp_path, "fixture", "fixture", "fixture", "test")
     monkeypatch.setattr(targets, "version", lambda _: targets.__version__)
     sender = targets.__version__
     keys = []
@@ -329,7 +329,7 @@ def test_target_preflight_refuses_before_release_mutation(tmp_path, monkeypatch,
     else:
 
         def unavailable(*args):
-            raise OnboardingError("Nocturne is unavailable")
+            raise OnboardingError("Osimos is unavailable")
 
         monkeypatch.setattr(targets, "_jobs", unavailable)
     with pytest.raises(OnboardingError):
@@ -383,7 +383,7 @@ def test_target_init_adopts_an_installed_host_before_starting_its_new_service(
     )
     monkeypatch.setattr(targets.subprocess, "run", ssh)
     args = SimpleNamespace(command="target", action="init", name="stage")
-    assert targets.targets_nocturne(args, stdout=io.StringIO()) == 0
+    assert targets.targets_osimos(args, stdout=io.StringIO()) == 0
     calls = log.read_text().splitlines()
     if host == "legacy":
         assert calls[-3:] == [
@@ -406,7 +406,7 @@ def test_target_setup_starts_the_osimos_unit(tmp_path, monkeypatch):
     commands = []
     monkeypatch.setattr(targets.subprocess, "run", lambda args, **kw: commands.append(args))
     monkeypatch.setattr(onboarding, "_wait_for_url", lambda *args, **kw: None)
-    monkeypatch.setattr(onboarding, "doctor_nocturne", lambda: 0)
+    monkeypatch.setattr(onboarding, "doctor_osimos", lambda: 0)
     config = SimpleNamespace(palace_mode="local", home=tmp_path / ".osimos", local_url="fixture")
     assert targets._setup(config) == 0
     unit_dir = tmp_path / ".config/systemd/user"
@@ -418,9 +418,9 @@ def test_target_setup_starts_the_osimos_unit(tmp_path, monkeypatch):
 def test_target_rollback_refuses_unproven_or_changed_bytes(tmp_path, monkeypatch):
     """A-085 / ADR-019: losing or changing a proven archive must never enable different code."""
     from harness import targets
-    from harness.onboarding import NocturneConfig, OnboardingError
+    from harness.onboarding import OnboardingError, OsimosConfig
 
-    config = NocturneConfig(tmp_path, "fixture", "fixture", "fixture", "test")
+    config = OsimosConfig(tmp_path, "fixture", "fixture", "fixture", "test")
     digest = "sha256:" + "a" * 64
     with pytest.raises(OnboardingError, match="no passing proof"):
         targets._activate(config, "forecast", digest, "test")

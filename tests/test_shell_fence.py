@@ -49,7 +49,7 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     if rule in {"remote", "unix-remote"}:
         crossings.thread.add("remote")
     unix = rule.startswith("unix-")
-    socket_home = tempfile.TemporaryDirectory(prefix="nocturne-fence-", dir="/tmp")
+    socket_home = tempfile.TemporaryDirectory(prefix="osimos-fence-", dir="/tmp")
     socket_path = str(Path(socket_home.name) / "host.sock")
     listener = socket.socket(socket.AF_UNIX if unix else socket.AF_INET)
     listener.bind(socket_path if unix else ("127.0.0.1", 0))

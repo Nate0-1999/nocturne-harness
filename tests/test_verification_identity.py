@@ -25,7 +25,7 @@ from harness.spine_client import QueueDecisionRequest, SpineClient, SpineClientE
 def initialize(home, monkeypatch, *, verification=True):
     monkeypatch.setattr(onboarding, "ensure_browser_runtime", lambda home: home / "tools")
     monkeypatch.setattr(onboarding, "browser_runtime_is_ready", lambda home: True)
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=home,
         verification=verification,
         environ={"OPENROUTER_API_KEY": "test-key", "SPINE_TOKEN": "test-token"},
@@ -233,7 +233,7 @@ def test_verification_scope_stays_out_of_default_homes(tmp_path, monkeypatch, de
     """SPEC D.2 113b: historical and current deploy probes belong in disposable homes."""
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     with pytest.raises(onboarding.OnboardingError, match="disposable folder"):
-        onboarding.init_nocturne(home=tmp_path / default_name, verification=True, environ={})
+        onboarding.init_osimos(home=tmp_path / default_name, verification=True, environ={})
     settings = HarnessSettings(
         _env_file=None,
         principal_id=scope + "test",
@@ -247,7 +247,7 @@ def test_verification_scope_stays_out_of_default_homes(tmp_path, monkeypatch, de
 def test_up_and_doctor_refuse_to_adopt_a_different_running_identity(tmp_path, monkeypatch):
     """PLAN M3VI / SPEC D.2 099: port reuse must not silently open the owner's rack."""
     config = initialize(tmp_path / "verification", monkeypatch)
-    monkeypatch.setattr(onboarding, "_existing_nocturne", lambda _url: True)
+    monkeypatch.setattr(onboarding, "_existing_osimos", lambda _url: True)
     monkeypatch.setattr(
         onboarding.urllib.request,
         "urlopen",
@@ -261,8 +261,8 @@ def test_up_and_doctor_refuse_to_adopt_a_different_running_identity(tmp_path, mo
         ),
     )
     assert onboarding._daemon_preflight(config).failures
-    with pytest.raises(onboarding.OnboardingError, match="Another Nocturne identity"):
-        onboarding.up_nocturne(home=config.home, open_browser=False)
+    with pytest.raises(onboarding.OnboardingError, match="Another Osimos identity"):
+        onboarding.up_osimos(home=config.home, open_browser=False)
 
 
 @pytest.mark.asyncio

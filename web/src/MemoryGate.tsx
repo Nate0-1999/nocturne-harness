@@ -857,7 +857,7 @@ function GateAudition({ injectionId }: { injectionId: string }) {
   const [proposals, setProposals] = useState<{ version: string }[]>([])
   const [status, setStatus] = useState('')
   useEffect(() => {
-    globalThis.dispatchEvent(new CustomEvent('nocturne:scorer-audition', { detail: {} }))
+    globalThis.dispatchEvent(new CustomEvent('osimos:scorer-audition', { detail: {} }))
     void query.query({ resource: 'scorer_console', as_of: 'now', thread_id: rack.selectedThreadId ?? undefined })
       .then((result) => setProposals((result.data as unknown as { proposed_versions: { version: string }[] }).proposed_versions))
       .catch(() => setStatus('Proposals could not be loaded. Reload to try again.'))
@@ -865,7 +865,7 @@ function GateAudition({ injectionId }: { injectionId: string }) {
   async function audition(version: string) {
     try {
       const result = await events.dispatch({ type: 'scorer.audition', injection_id: injectionId, proposal_version: version })
-      globalThis.dispatchEvent(new CustomEvent('nocturne:scorer-audition', { detail: result }))
+      globalThis.dispatchEvent(new CustomEvent('osimos:scorer-audition', { detail: result }))
       setStatus(`Auditioning ${version}. Current scores still govern.`)
     } catch { setStatus('This proposal could not be auditioned.') }
   }

@@ -431,11 +431,11 @@ def _setup(config):
     )
     for args in (["daemon-reload"], ["enable", "--now", "osimos.service"]):
         subprocess.run(["systemctl", *([] if system else ["--user"]), *args], check=True)
-    from harness.onboarding import _wait_for_url, doctor_nocturne
+    from harness.onboarding import _wait_for_url, doctor_osimos
 
     _wait_for_url(config.local_url, timeout=300)
 
-    return doctor_nocturne()
+    return doctor_osimos()
 
 
 class Delivery(BaseModel):
@@ -486,7 +486,7 @@ def mount_targets(app):
             raise HTTPException(409, str(exc)) from exc
 
 
-def targets_nocturne(args, *, stdout):
+def targets_osimos(args, *, stdout):
     config = load_config()
     if args.command == "targets":
         for tier, state in tiers(config).items():

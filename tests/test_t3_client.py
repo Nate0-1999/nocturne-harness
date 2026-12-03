@@ -48,7 +48,7 @@ async def test_supervisor_passes_only_native_session_and_private_runtime_setting
 
 
 def test_recorded_interrupt_closes_once_even_after_replay():
-    """A-095: a native interrupt replay must close the Nocturne run once."""
+    """A-095: a native interrupt replay must close the Osimos run once."""
     frames = json.loads((Path(__file__).parent / "fixtures/t3/terminal-replay.json").read_text())
     reducer = RunTransitions()
     transitions = [reducer.terminal(frame["event"]) for frame in frames + frames]
@@ -201,7 +201,7 @@ async def test_optional_server_starts_only_on_request_and_names_missing_install(
 
 
 def test_inventory_keeps_private_auth_and_untrusted_labels_out_of_source_rows():
-    """A-095: status can include the native account email; Nocturne exposes only public fields."""
+    """A-095: status can include the native account email; Osimos exposes only public fields."""
     from harness.t3_sources import project_sources
 
     account_email = "person" + "@" + "example.test"
@@ -329,7 +329,7 @@ async def test_subscription_answer_preserves_owner_text_in_stream_and_journal(tm
     text = "".join(
         m.payload.text for m in sink.messages if getattr(m.payload, "kind", None) == "text"
     )
-    assert text == "Codex controls its own actions outside Nocturne’s fence.\n\n" + answer
+    assert text == "Codex controls its own actions outside Osimos’s fence.\n\n" + answer
     assert journal.read_messages("thread-1")[-1]["content"] == text
     binding = journal.subscription_binding("thread-1")
     assert binding and binding["source"].endswith("/test-model")
@@ -350,7 +350,7 @@ async def test_subscription_answer_preserves_owner_text_in_stream_and_journal(tm
 @pytest.mark.parametrize(
     ("title", "expected_title", "slug"),
     [
-        ("", "Nocturne conversation", "conversation"),
+        ("", "Osimos conversation", "conversation"),
         ("../Tea & Cake/🍰?", "../Tea & Cake/🍰?", "tea-cake"),
         ("🍰!", "🍰!", "conversation"),
         ("A" * 60, "A" * 60, "a" * 40),
@@ -362,7 +362,7 @@ def test_native_names_keep_title_and_use_safe_short_folder(title, expected_title
 
     assert _native_names(title, "8e4d2a1c-6a4a-41d1-ae92-b1de8cb863af") == (
         expected_title,
-        f"nocturne-{slug}-8e4d2a1c",
+        f"osimos-{slug}-8e4d2a1c",
     )
 
 

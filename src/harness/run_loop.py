@@ -1119,7 +1119,7 @@ class RunLoop:
                 and active.turn.model_target is None
             ):
                 # WALL tool calls / SD-114: the front conversation cannot delegate to a native tool.
-                raise ValueError("Select a Nocturne model for this T3 conversation.")
+                raise ValueError("Select a Osimos model for this T3 conversation.")
             if model_resolution is not None and self._offline_resolution is not None:
                 available = await self._offline_resolution(model_resolution)
                 if available.model != model_resolution.model:
@@ -1458,7 +1458,7 @@ class RunLoop:
             and self._transcript_journal is not None
             and active.turn.prompt_id in self._transcript_journal.front_prompts(thread_id).values()
         ):
-            active.model_error = "Model unchanged: this T3 conversation uses Nocturne’s own agent."
+            active.model_error = "Model unchanged: this T3 conversation uses Osimos’s own agent."
         elif self._model_resolver is None:
             active.model_error = "Model unchanged: broker model switching is unavailable."
         else:
@@ -1530,9 +1530,9 @@ class RunLoop:
                     f"This conversation now uses {model} through {tool}. "
                     "The first message to this tool includes earlier user and assistant text "
                     "from the conversation history. The tool starts in an empty private folder "
-                    "inside your Nocturne home. Your project files stay in their own folder. "
+                    "inside your Osimos home. Your project files stay in their own folder. "
                     "The tool can read other paths if its own permissions allow it. "
-                    "The tool controls its own actions outside Nocturne’s fence."
+                    "The tool controls its own actions outside Osimos’s fence."
                 )
             elif previous.model == resolution.model:
                 message = (
