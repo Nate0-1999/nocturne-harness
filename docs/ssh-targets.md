@@ -25,6 +25,8 @@ adopts the old home, then starts `osimos.service`. The previous environment, hom
 unit file stay on the host. To switch back, run `systemctl --user disable --now
 osimos.service` and then `systemctl --user enable --now nocturne.service` on the host.
 Omit `--user` for a root installation.
+Switching back to Nocturne 0.1.117 preserves every memory and every conversation
+started before adoption, while conversations started in Osimos can continue only in Osimos.
 
 Build and check your workflow locally. Put only key names in `keys.example`.
 Set the tool keys in each host's vault by piping values through SSH, never by

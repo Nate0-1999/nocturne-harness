@@ -337,9 +337,9 @@ def test_target_preflight_refuses_before_release_mutation(tmp_path, monkeypatch,
     assert not (tmp_path / "releases").exists()
 
 
-@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("host", ["fresh", "legacy", "moved"])
 def test_target_init_adopts_an_installed_host_before_starting_its_new_service(
-    tmp_path, monkeypatch, legacy
+    tmp_path, monkeypatch, host
 ):
     """ADR-019 keeps the previous home and unit available when an SSH host moves."""
     from harness import targets
@@ -356,11 +356,14 @@ def test_target_init_adopts_an_installed_host_before_starting_its_new_service(
         shim.chmod(0o700)
     old_home = tmp_path / ".nocturne"
     old_unit = tmp_path / ".config/systemd/user/nocturne.service"
-    if legacy:
+    if host != "fresh":
         old_home.mkdir()
         (old_home / "env").touch()
         old_unit.parent.mkdir(parents=True)
         old_unit.write_text("previous unit")
+    if host == "moved":
+        (tmp_path / ".osimos").mkdir()
+        (tmp_path / ".osimos/env").touch()
     execute = subprocess.run
 
     def ssh(args):
@@ -382,7 +385,7 @@ def test_target_init_adopts_an_installed_host_before_starting_its_new_service(
     args = SimpleNamespace(command="target", action="init", name="stage")
     assert targets.targets_nocturne(args, stdout=io.StringIO()) == 0
     calls = log.read_text().splitlines()
-    if legacy:
+    if host == "legacy":
         assert calls[-3:] == [
             "systemctl --user disable --now nocturne.service",
             f"osimos adopt --source {old_home}",
