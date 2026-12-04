@@ -216,7 +216,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
 
   return (
     <div className="out-loud" data-testid="out-loud">
-      <Button action="listen" iconOnly type="button" aria-label="Out Loud"
+      <Button action="listen" iconOnly={!targetTitle} type="button" aria-label="Out Loud"
         data-tooltip={enabled ? 'Switch to typing' : 'Speak and hear replies'}
         data-tooltip-detail={enabled ? 'Stop listening and type prompts again.' : 'Talk to Osimos and hear its replies aloud.'}
         aria-pressed={enabled} disabled={!supported || preferenceKey === null}
@@ -226,7 +226,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
           }
           setEnabled(!enabled)
         }}>Out Loud</Button>
-      {targetTitle && <strong>Out Loud · {targetTitle}</strong>}
+      {enabled && targetTitle && <strong>{targetTitle}</strong>}
       {!supported && <small>This browser does not support Out Loud. Typing is available.</small>}
       {enabled && <>
         <Button action={phase === "listening" ? "stop" : "listen"} type="button" disabled={blocked} onClick={() => {

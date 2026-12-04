@@ -1551,11 +1551,11 @@ def create_dev_app(
 
         @app.post("/v1/t3/front/frame")
         async def open_front_frame(
-            request: Request, thread: UUID | None = None, paired: bool = False
+            request: Request, thread: UUID | None = None, paired: bool = False, picked: bool = False
         ):
             page = frame_parent(request)
             try:
-                return await front.frame(page, str(thread) if thread else None, paired)
+                return await front.frame(page, str(thread) if thread else None, paired, picked)
             except T3Error as exc:
                 raise HTTPException(409, str(exc)) from None
 

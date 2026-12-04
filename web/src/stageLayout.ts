@@ -895,8 +895,9 @@ function parseModule(
       context.legacy_conversation_instances.set(rawInstanceId, instanceId)
     }
   } else if (moduleId === 'conversation') {
-    if (!['t3', 'focused', 'stack'].some(mode => mode === value.conversation_mode)) return null
-    conversationMode = value.conversation_mode as ConversationMode
+    const mode = value.conversation_mode
+    if (mode !== 't3' && mode !== 'focused' && mode !== 'stack') return null
+    conversationMode = mode
   }
   return {
     instance_id: instanceId,

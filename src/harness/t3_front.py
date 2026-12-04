@@ -122,7 +122,8 @@ class FrontServer(T3Server):
             + urlencode({"token": response.json()["credential"]})
         )
 
-    async def frame(self, page, thread, paired):
+    async def frame(self, page, thread, paired, picked=False):
+        cursor = self.last_prompt
         client = await self.client()
         async with self.syncing:
             await self.through.start(urlsplit(client.origin).port, page, self.root / "frame-port")
@@ -135,13 +136,13 @@ class FrontServer(T3Server):
                 None,
             )
             if row:
-                await self.sync_thread(client, row, opened=True)
+                await self.sync_thread(client, row, opened=picked)
             native = self.journal.front_thread(thread, client.environment_id) if row else None
         route = f"/{client.environment_id}/{quote(native, safe='')}" if native else "/"
         url = self.through.origin + route if paired and native else None
         if not paired:
             url = await self.browser_url(self.through.origin, route)
-        return {"url": url, "bound": bool(native), "prompt": self.last_prompt}
+        return {"url": url, "bound": bool(native), "prompt": cursor}
 
     async def dictate(self, thread, message_id, text):
         client = await self.client()
@@ -149,6 +150,12 @@ class FrontServer(T3Server):
         row = next((r for r in self.journal.catalog() if r.thread_id == thread), None)
         if not native or not row or row.archived or row.damage:
             raise T3Error("Send a message in T3 or pick a thread in Threads first.")
+        projection = await client.call("orchestration.getThreadProjection", {"threadId": native})
+        prior = next((m for m in projection["messages"] if m["id"] == message_id), None)
+        if prior is not None:
+            if prior["role"] == "user" and prior["text"] == text:
+                return
+            raise T3Error("The voice message could not be confirmed.")
         await client.message(native, message_id, text, {"instanceId": "osimos", "model": "default"})
 
     async def follow_catalog(self, client):

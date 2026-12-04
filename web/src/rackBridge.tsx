@@ -79,6 +79,7 @@ export function RackPluginIframe({
   attunement = null,
   conversationMode,
   voiceTarget,
+  settingsOnly = false,
   onVoiceActive,
   sheetMode = false,
   theme,
@@ -90,6 +91,7 @@ export function RackPluginIframe({
   attunement?: AttunementTarget | null
   conversationMode?: ConversationMode
   voiceTarget?: string | null
+  settingsOnly?: boolean
   onVoiceActive?: (active: boolean) => void
   sheetMode?: boolean
   theme: ThemeId
@@ -260,7 +262,11 @@ export function RackPluginIframe({
         channelRef.current = null
         connect()
       }
-      if (manifest.id === 'conversation' && event.data?.type === 'osimos.voice.active') {
+      if (onVoiceActive && manifest.id === 'conversation' && event.data?.type === 'osimos.voice.active') {
+        const height = event.data.height
+        if (frameRef.current && Number.isFinite(height) && height > 0) {
+          frameRef.current.style.height = Math.min(height + 2, 320) + 'px'
+        }
         onVoiceActive?.(event.data.active === true)
       }
     }
@@ -278,10 +284,10 @@ export function RackPluginIframe({
       ref={frameRef}
       className="rack-plugin-frame"
       data-testid={`rack-plugin-frame-${manifest.id}`}
-      title={manifest.name}
+      title={settingsOnly ? "Focused settings" : manifest.name}
       allow={!customPlugin && manifest.id === 'conversation' ? 'microphone; autoplay' : undefined}
       sandbox={customPlugin ? 'allow-scripts' : 'allow-scripts allow-same-origin'}
-      src={customPlugin ? undefined : rackFrameUrl(manifest.id, theme, conversationMode, sheetMode, voiceTarget)}
+      src={customPlugin ? undefined : rackFrameUrl(manifest.id, theme, conversationMode, sheetMode, voiceTarget, settingsOnly)}
       srcDoc={customPlugin ? rackPluginDocument(customPlugin) : undefined}
     />
   )
@@ -293,6 +299,7 @@ function rackFrameUrl(
   conversationMode?: ConversationMode,
   sheetMode = false,
   voiceTarget?: string | null,
+  settingsOnly = false,
 ): string {
   const url = new URL(globalThis.location.href)
   const fixture = url.searchParams.get('fixture')
@@ -307,6 +314,7 @@ function rackFrameUrl(
   if ((moduleId === 'roots' || moduleId === 'farm') && sheetMode) url.searchParams.set('sheet', 'true')
   if (moduleId === 'conversation') {
     url.searchParams.set('conversation_mode', conversationMode ?? 't3')
+    if (settingsOnly) url.searchParams.set('settings_only', 'true')
     if (conversationMode === 't3' && voiceTarget) url.searchParams.set('voice_thread', voiceTarget)
   }
   if (fixture === 'M2C REGRESSION' || fixture === 'M2G REGRESSION') {

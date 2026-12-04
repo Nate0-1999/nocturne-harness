@@ -7,12 +7,10 @@ import {
   useRackHostSnapshot, useRackPlugin, useRackSnapshot,
 } from './rack'
 import { harnessClient } from './socket'
-import { visibleThreadTitle } from './threadTitles'
+import { distinctThreadTitles } from './threadTitles'
 
 const host = createHostPluginApi(RACK_MANIFESTS.conversation)
 const api = { ...host, events: { ...host.events, getSnapshot: getRackSnapshot } }
-const gateHost = createHostPluginApi(RACK_MANIFESTS.gate)
-const gateApi = { ...gateHost, events: { ...gateHost.events, getSnapshot: getRackSnapshot } }
 const needsThread = 'Send a message in T3 or pick a thread in Threads first.'
 type Prompt = { id: string; thread: string }
 
@@ -25,11 +23,16 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const at = useRef<string | null>(null)
+  const picked = useRef<string | null>(null)
   const cursor = useRef<string | null>(null)
   const paired = screen !== null
 
   useEffect(() => {
-    const pick = () => { at.current = null; setRetry(n => n + 1) }
+    const pick = (event: Event) => {
+      at.current = null
+      picked.current = (event as CustomEvent<string>).detail
+      setRetry(n => n + 1)
+    }
     window.addEventListener('osimos.thread.pick', pick)
     return () => window.removeEventListener('osimos.thread.pick', pick)
   }, [])
@@ -39,6 +42,7 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
     let active = true
     const query = new URLSearchParams()
     if (target) query.set('thread', target)
+    if (target && target === picked.current) query.set('picked', 'true')
     if (paired) query.set('paired', 'true')
     fetch('/v1/t3/front/frame?' + query, { method: 'POST' }).then(async res => {
       const result = await res.json()
@@ -46,6 +50,7 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
       if (!active) return
       if (!paired) cursor.current = result.prompt?.id ?? null
       at.current = result.bound ? target : null
+      if (target) picked.current = null
       onBound(at.current)
       setError('')
       if (result.url) setScreen(current => ({url: result.url, load: (current?.load ?? 0) + 1}))
@@ -93,14 +98,9 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
     {error && <p role="status">{error} <Button type="button" onClick={() => {
       at.current = null; setScreen(null); setError(''); setRetry(n => n + 1)
     }}>Retry</Button></p>}
-    <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards onFailure={setError} /></RackApiProvider>
-      <RackApiProvider api={gateApi}>{gate}</RackApiProvider></div>
+    <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards onFailure={setError} /></RackApiProvider></div>
+    {gate && <div className="t3-memory" hidden={!selected || !snapshot.threads[selected]?.openGate}>{gate}</div>}
   </div>
-}
-
-function reportVoice(active: boolean) {
-  const parent = new URLSearchParams(location.search).get('rack_host')
-  if (parent) window.parent.postMessage({ type: 'osimos.voice.active', active }, parent)
 }
 
 // This page shares the isolated Conversation origin (and its speech preferences) with Focused and Deck.
@@ -116,7 +116,21 @@ export function T3Voice() {
   const [words, setWords] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = panel.current
+    const parent = new URLSearchParams(location.search).get('rack_host')
+    if (!element || !parent) return
+    const notify = () => window.parent.postMessage({ type: 'osimos.voice.active', active: speaking,
+      height: Math.ceil(element.getBoundingClientRect().height) }, parent)
+    const observer = new ResizeObserver(notify)
+    observer.observe(element)
+    notify()
+    return () => observer.disconnect()
+  }, [speaking])
   const valid = !!entry && id === bound
+  const title = (id && distinctThreadTitles(snapshot.catalog.filter(row => !row.archived)).get(id)) || 'No thread selected'
   const blocked = !valid || busy || !!thread?.openGate || !!thread?.activeRun || snapshot.connection !== 'connected'
   function update(text: string) {
     if (draft.current !== text) messageId.current = crypto.randomUUID()
@@ -131,11 +145,12 @@ export function T3Voice() {
     } catch { setError('The voice message was not confirmed. Check the named thread before sending again.') }
     finally { setBusy(false) }
   }
-  return <div className="t3-voice">
+  return <div className="t3-voice" ref={panel}>
     <OutLoud response="" responseId={null} responding={!!thread?.activeRun}
       blocked={!valid || busy || !!thread?.openGate || thread?.activeRun?.state === 'waiting_gate' || snapshot.connection !== 'connected'}
-      onDraft={update} onSend={() => void send()} onActiveChange={reportVoice}
-      targetTitle={entry ? visibleThreadTitle(entry.title) : 'No thread selected'} />
+      onDraft={update} onSend={() => void send()} onActiveChange={setSpeaking}
+      targetTitle={title} />
+    {!speaking && <div>Thread · {title}</div>}
     {!valid && <small>{needsThread}</small>}
     {words && <div>{words} <Button disabled={blocked} onClick={() => void send()}>Send</Button></div>}
     {error && <small role="status">{error}</small>}

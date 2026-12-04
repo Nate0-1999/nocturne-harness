@@ -394,7 +394,7 @@ function PhoneConversation() {
   const [voice, setVoice] = useState(false)
   const showVoice = voice || new URLSearchParams(location.search).has('out_loud')
   return <main className="phone-conversation">
-    <T3Conversation onBound={setBound} gate={<GateModule />} />
+    <T3Conversation onBound={setBound} gate={<RackPluginIframe manifest={RACK_MANIFESTS.gate} theme={initialTheme()} />} />
     <div className="phone-voice" hidden={!showVoice}><RackPluginIframe manifest={RACK_MANIFESTS.conversation}
       conversationMode="t3" voiceTarget={bound} onVoiceActive={setVoice} theme={initialTheme()} /></div>
   </main>
@@ -1623,6 +1623,8 @@ function RackModuleFrame({
             conversationMode={conversationMode}
             onMode={mode => onConversationModeChange?.(instanceId, mode)}
             threadLabel={attunementBadge(scope, attunement)}
+            focusedSettings={conversationMode === 'focused' && <RackPluginIframe manifest={manifest} theme={theme}
+              instanceId={instanceId} attunement={scope === 'ATTUNED' ? attunement : null} conversationMode="focused" settingsOnly />}
             voiceTarget={boundThread}
             theme={theme}
           />
@@ -1689,7 +1691,8 @@ function RackModuleFrame({
         )
       })}
       <div className="rack-module__content">
-        {conversationMode === 't3' ? <T3Conversation onBound={setBoundThread} gate={showReview && <GateModule />} /> : <RackPluginIframe
+        {conversationMode === 't3' ? <T3Conversation onBound={setBoundThread}
+          gate={showReview && <RackPluginIframe manifest={RACK_MANIFESTS.gate} theme={theme} isRegressionFixture={isRegressionFixture} />} /> : <RackPluginIframe
           key={`${instanceId}:${scope}:${attunement?.source_instance_id ?? 'none'}`}
           instanceId={instanceId}
           manifest={manifest}
@@ -1712,7 +1715,7 @@ function RackSettingsControl({
   onOpenChange,
   attunementControl,
   namedStackSelected = false,
-  conversationMode, onMode, threadLabel, voiceTarget, theme,
+  conversationMode, onMode, threadLabel, focusedSettings, voiceTarget, theme,
 }: {
   manifest: RackModuleManifest
   scope: RackScope
@@ -1722,6 +1725,7 @@ function RackSettingsControl({
   namedStackSelected?: boolean
   conversationMode?: ConversationMode
   onMode?: (mode: ConversationMode) => void
+  focusedSettings?: ReactNode
   threadLabel?: string
   voiceTarget?: string | null
   theme?: ThemeId
@@ -1786,7 +1790,8 @@ function RackSettingsControl({
           </>}
           {conversationMode === 't3' && theme && <RackPluginIframe manifest={manifest} theme={theme}
             conversationMode="t3" voiceTarget={voiceTarget} onVoiceActive={setVoiceActive} />}
-          {open && <div>Thread · {threadLabel}</div>}
+          {focusedSettings}
+          {open && conversationMode !== 't3' && <div>Thread · {threadLabel}</div>}
         </div>
       ) : open && (
         <dialog open className="rack-module__settings-dialog" aria-label={`${manifest.name} settings`}>
@@ -1872,6 +1877,7 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'threads' ? (
         <ThreadsModule />
       ) : moduleId === 'conversation' ? (
+        new URLSearchParams(location.search).has('settings_only') ? <FocusedSettingsSlot /> :
         conversationMode === 't3' ? <T3Voice /> : conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
       ) : moduleId === 'memory' ? (
         <MemoryModule />
@@ -1908,6 +1914,11 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       )}
     </div>
   )
+}
+
+function FocusedSettingsSlot() {
+  const { selectedThreadId } = useRackSnapshot()
+  return <FocusedSettings key={selectedThreadId} />
 }
 
 function ChatModuleSlot() {
@@ -2470,7 +2481,7 @@ function IncompleteSaveNotice({ incident, ready }: { incident: string; ready: bo
   )
 }
 
-function ChatModule() {
+function FocusedSettings() {
   const snapshot = useRackSnapshot()
   const rackSelection = useRackSelection()
   const { events, selection } = useRackPlugin()
@@ -2479,6 +2490,82 @@ function ChatModule() {
   const selectedMeta = snapshot.catalog.find((entry) => entry.thread_id === selectedThreadId)
   // FL-206: one read of the model list for the chip and the configuration disclosure.
   const browser = useModelBrowser(selectedThreadId, selectedThread?.resolvedModel ?? null)
+  const [orchestrationChoice, setOrchestration] = useState<'Duet' | 'Symphony' | null>(null)
+  const [error, setError] = useState('')
+  const messages = selectedThread?.messages ?? []
+  const activeRun = selectedThread?.activeRun ?? null
+  const awaitingSnapshot = selectedThread?.awaitingSnapshot ?? true
+  const projectSwitching = awaitingSnapshot && rackSelection?.kind === 'project'
+  const composerDisabled = snapshot.connection !== 'connected' || awaitingSnapshot ||
+    !!selectedThread?.openGate || !!selectedThread?.workspaceMissing
+  const orchestration = orchestrationChoice ?? (
+    messages.some((message) => message.role === 'assistant' && message.events.some((event) =>
+      String(event.event_kind).startsWith('symphony_'))) ? 'Symphony' : 'Duet'
+  )
+  return <section className="focused-settings">
+        <div className="chat-header__orchestration">
+          <label>Orchestration
+            <Select aria-label="Orchestration mode" value={orchestration} onChange={(event) => {
+              const next = event.target.value as 'Duet' | 'Symphony'
+              setOrchestration(next)
+            }}>
+              <option>Duet</option><option>Symphony</option>
+            </Select>
+          </label>
+          {orchestration === 'Symphony' && (
+            <Button type="button" disabled={composerDisabled /* WALL attention / C.6, H7: respect the current gate and snapshot. */} onClick={() => {
+              void events.dispatch({ type: 'prompt.submit', prompt: 'Take this to a Symphony.' })
+                .catch(() => setError('The deliberation could not be opened.'))
+            }}>Compose Symphony</Button>
+          )}
+        </div>
+        <details><summary>{orchestration} configuration</summary>
+          <AgentPolicies level={orchestration} browser={browser} />
+        </details>
+        <div className="chat-header__context">
+          {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (
+            <ThreadWorkspaceContext
+              key={`${selectedMeta.thread_id}:${selectedMeta.project_label ?? ''}`}
+              entry={selectedMeta}
+              disabled={false}
+              onRename={(projectLabel) => events.dispatch({
+                type: 'thread.rename_project',
+                thread_id: selectedMeta.thread_id,
+                project_label: projectLabel,
+              })}
+            />
+          ) : (
+            <ProjectSelector
+              selectedThreadId={selectedThreadId}
+              currentProjectKey={snapshot.currentProjectKey}
+              projectPaths={snapshot.projectPaths}
+              awaitingSnapshot={awaitingSnapshot}
+              switching={projectSwitching}
+              onSelect={(projectKey) => events.dispatch({
+                type: 'project.select',
+                project_key: projectKey,
+              })}
+            />
+          )}
+          <ModelSwitch
+            browser={browser}
+            threadId={selectedThreadId}
+            model={selectedThread?.resolvedModel ?? null}
+            busy={activeRun !== null}
+            onOpenDevice={() => selection.select({ kind: 'module', id: 'model_device' })}
+          />
+          <ToolInventory key={selectedThreadId} threadId={selectedThreadId} />
+        </div>
+    {error && <p role="status">{error}</p>}
+  </section>
+}
+
+function ChatModule() {
+  const snapshot = useRackSnapshot()
+  const { events } = useRackPlugin()
+  const selectedThreadId = snapshot.selectedThreadId
+  const selectedThread = selectedThreadId === null ? null : snapshot.threads[selectedThreadId]
+  const selectedMeta = snapshot.catalog.find((entry) => entry.thread_id === selectedThreadId)
   const [draft, setDraft] = useState(() =>
     selectedThreadId === null ? '' : snapshot.drafts[selectedThreadId] ?? '')
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null)
@@ -2489,7 +2576,6 @@ function ChatModule() {
   const [hasUnread, setHasUnread] = useState(false)
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [archiveAsking, setArchiveAsking] = useState<string | null>(null) // the thread the question is about
-  const [orchestrationChoice, setOrchestration] = useState<'Duet' | 'Symphony' | null>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -2527,7 +2613,6 @@ function ChatModule() {
   const openGate = selectedThread?.openGate ?? null
   const queuedPrompts = selectedThread?.queuedPrompts ?? []
   const awaitingSnapshot = selectedThread?.awaitingSnapshot ?? true
-  const projectSwitching = awaitingSnapshot && rackSelection?.kind === 'project'
   // WALL attention: C.6 / H7 holds sends at the reviewed gate and snapshot boundary.
   const composerDisabled =
     snapshot.connection !== 'connected' || awaitingSnapshot || openGate !== null ||
@@ -2554,10 +2639,7 @@ function ChatModule() {
   const symphonyLaunches = useMemo(() => new Map(latestDeckStacks(
     messages.filter((message): message is AssistantTranscriptMessage => message.role === 'assistant'),
   ).reverse().map((stack) => [stack.launch.draft_id, stack])), [messages])
-  const orchestration = orchestrationChoice ?? (
-    messages.some((message) => message.role === 'assistant' && message.events.some((event) =>
-      String(event.event_kind).startsWith('symphony_'))) ? 'Symphony' : 'Duet'
-  )
+
 
   useEffect(() => {
     followOutputRef.current = true
@@ -2775,25 +2857,6 @@ function ChatModule() {
   return (
     <main className="chat-panel" aria-labelledby="thread-title">
       <header className="chat-header">
-        <div className="chat-header__orchestration">
-          <label>Orchestration
-            <Select aria-label="Orchestration mode" value={orchestration} onChange={(event) => {
-              const next = event.target.value as 'Duet' | 'Symphony'
-              setOrchestration(next)
-            }}>
-              <option>Duet</option><option>Symphony</option>
-            </Select>
-          </label>
-          {orchestration === 'Symphony' && (
-            <Button type="button" disabled={composerDisabled /* WALL attention / C.6, H7: respect the current gate and snapshot. */} onClick={() => {
-              void events.dispatch({ type: 'prompt.submit', prompt: 'Take this to a Symphony.' })
-                .catch(() => setImageStatus('The deliberation could not be opened.'))
-            }}>Compose Symphony</Button>
-          )}
-        </div>
-        <details><summary>{orchestration} configuration</summary>
-          <AgentPolicies level={orchestration} browser={browser} />
-        </details>
         <h1 id="thread-title">
           {selectedMeta === undefined ? 'Opening thread' : distinctThreadTitles(snapshot.catalog.filter((entry) => !entry.archived)).get(selectedMeta.thread_id) ?? visibleThreadTitle(selectedMeta.title)}
         </h1>
@@ -2818,40 +2881,6 @@ function ChatModule() {
             </span>
           )}
           {selectedThreadId !== null && <span>{shortId(selectedThreadId)}</span>}
-        </div>
-        <div className="chat-header__context">
-          {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (
-            <ThreadWorkspaceContext
-              key={`${selectedMeta.thread_id}:${selectedMeta.project_label ?? ''}`}
-              entry={selectedMeta}
-              disabled={false}
-              onRename={(projectLabel) => events.dispatch({
-                type: 'thread.rename_project',
-                thread_id: selectedMeta.thread_id,
-                project_label: projectLabel,
-              })}
-            />
-          ) : (
-            <ProjectSelector
-              selectedThreadId={selectedThreadId}
-              currentProjectKey={snapshot.currentProjectKey}
-              projectPaths={snapshot.projectPaths}
-              awaitingSnapshot={awaitingSnapshot}
-              switching={projectSwitching}
-              onSelect={(projectKey) => events.dispatch({
-                type: 'project.select',
-                project_key: projectKey,
-              })}
-            />
-          )}
-          <ModelSwitch
-            browser={browser}
-            threadId={selectedThreadId}
-            model={selectedThread?.resolvedModel ?? null}
-            busy={activeRun !== null}
-            onOpenDevice={() => selection.select({ kind: 'module', id: 'model_device' })}
-          />
-          <ToolInventory key={selectedThreadId} threadId={selectedThreadId} />
         </div>
       </header>
 
