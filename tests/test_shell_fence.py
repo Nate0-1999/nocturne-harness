@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from harness.shell_fence import fence_status
-from harness.toolset import Crossings, open_standard_toolset
+from harness.toolset import Crossings, ToolsetError, open_standard_toolset
 
 
 @pytest.mark.asyncio
@@ -38,7 +38,8 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     current, outside, home = (tmp_path / name for name in ("current", "outside", "home"))
     for path in (current, outside, home / "vault"):
         path.mkdir(parents=True)
-    monkeypatch.setenv("NOCTURNE_HOME", str(home))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(home))
     (home / "vault/key.env").write_text("VAULT_MARKER_617")
     (current / ".env").write_text("CREDENTIAL_MARKER_617")
     (current / "link").symlink_to(outside, target_is_directory=True)
@@ -48,7 +49,7 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     if rule in {"remote", "unix-remote"}:
         crossings.thread.add("remote")
     unix = rule.startswith("unix-")
-    socket_home = tempfile.TemporaryDirectory(prefix="nocturne-fence-", dir="/tmp")
+    socket_home = tempfile.TemporaryDirectory(prefix="osimos-fence-", dir="/tmp")
     socket_path = str(Path(socket_home.name) / "host.sock")
     listener = socket.socket(socket.AF_UNIX if unix else socket.AF_INET)
     listener.bind(socket_path if unix else ("127.0.0.1", 0))
@@ -83,6 +84,13 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     }
     tools = await open_standard_toolset(cwd=current, workspace_root=current, crossings=crossings)
     try:
+        if rule == "vault":
+            profile = Path.home() / ".nocturne" / "palaces" / "sibling"
+            profile.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(ToolsetError, match="private credentials"):
+                tools._preflight("read", str(profile / "env"))
+            with pytest.raises(ToolsetError, match="vault"):
+                tools._preflight("read", str(profile / "vault" / "empty-marker"))
         result = await tools.execute("bash", {"command": commands[rule]})
         if rule == "location":
             assert (current / "result.txt").read_text() == "allowed", result.content

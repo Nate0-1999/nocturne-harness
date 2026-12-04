@@ -1,4 +1,4 @@
-"""Local T3 orchestration protocol 2. Only Nocturne's conversation operations are exposed."""
+"""Local T3 orchestration protocol 2. Only Osimos's conversation operations are exposed."""
 
 import asyncio
 import json
@@ -22,7 +22,7 @@ _socket_log.disabled = True
 
 
 class T3Error(RuntimeError):
-    """A diagnostic safe to show in a Nocturne conversation."""
+    """A diagnostic safe to show in a Osimos conversation."""
 
 
 def new_id() -> str:
@@ -226,7 +226,7 @@ class T3Client:
         try:
             async with asyncio.timeout(15):
                 await request(
-                    1, "initialize", {"clientInfo": {"name": "nocturne", "version": __version__}}
+                    1, "initialize", {"clientInfo": {"name": "osimos", "version": __version__}}
                 )
                 await send({"method": "initialized"})
                 await request(2, "thread/archive", {"threadId": native_id})

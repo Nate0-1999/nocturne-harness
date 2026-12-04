@@ -11,7 +11,7 @@ test('owner connection copy never claims whole-product health from the socket al
   assert.equal(ownerConnectionCopy('connected', 'ready'), 'Palace ready')
   assert.equal(ownerConnectionCopy('connected', 'unavailable'), 'Palace unavailable')
   assert.equal(ownerConnectionCopy('reconnecting', 'ready'), 'Reconnecting')
-  assert.equal(ownerConnectionCopy('disconnected', 'ready'), 'Nocturne offline')
+  assert.equal(ownerConnectionCopy('disconnected', 'ready'), 'Osimos offline')
 })
 
 /** SPEC D.2 130 and P2 keep retired modes and build vocabulary out of every product surface. */

@@ -1,8 +1,6 @@
-# NOCTURNE
+# Osimos
 
-NOCTURNE is an agent harness backed by its Memory Palace. The public
-Python distribution is `nocturne-harness`; the product and command remain
-`nocturne`.
+Install `osimos-harness` to get the `osimos` command and its matching Memory Palace.
 
 ## Local quickstart
 
@@ -10,23 +8,37 @@ Prerequisites: Python 3.12, [pipx](https://pipx.pypa.io/), and Docker Desktop
 or Colima. You do not need Git, a repository checkout, or Node.
 
 ```sh
-pipx install nocturne-harness
-nocturne init
-nocturne up
+pipx install osimos-harness
+osimos init
+osimos up
 ```
 
-`nocturne init` asks for one value: an OpenRouter API key. It generates the
+If you already use Nocturne, keep its pipx installation and stop the old program.
+Run `osimos adopt` instead of init. For a custom old home, run
+`osimos adopt --source PATH`, then `osimos up`.
+
+pipx gives each distribution its own environment. Installing both
+pairs into one Python environment overwrites shared modules. If that happened,
+recreate the environment with a single pair. Both packages also expose the developer
+command `harness`. pipx may keep its existing link and report that overlap.
+
+On a Mac, press Ctrl-C in the terminal running `osimos up`, then run
+`nocturne up` from the original pipx installation to reopen the untouched old folder.
+The way back keeps every memory and every conversation started before adoption;
+conversations started in Osimos continue only in Osimos.
+
+`osimos init` asks for one value: an OpenRouter API key. It generates the
 database password, Spine bearer token, and local identity, then stores them in
-`~/.nocturne/env` with owner-only permissions. Set `OPENROUTER_API_KEY` before
+`~/.osimos/env` with owner-only permissions. Set `OPENROUTER_API_KEY` before
 running it to use an existing environment secret without a prompt. Init also
 installs the headless browser runtime used by the browser tools. The coding
-tools are Python dependencies in the `nocturne-harness` wheel; init does not download
+tools are Python dependencies in the `osimos-harness` wheel; init does not download
 Node or a second agent runtime.
 
-`nocturne up` pulls pgvector, applies the packaged database migrations, starts
+`osimos up` pulls pgvector, applies the packaged database migrations, starts
 the installed Spine and Harness wheels, and opens <http://127.0.0.1:8765>.
 Keep that command running; Ctrl-C stops the two Python services while retaining
-the local database volume. `nocturne open` reopens an already-running UI.
+the local database volume. `osimos open` reopens an already-running UI.
 
 ## Existing remote Palace
 
@@ -34,66 +46,66 @@ If your Palace is already running in your own cloud, connect the same installed
 daemon directly to it:
 
 ```sh
-nocturne init --remote https://YOUR-SPINE-SERVICE
-nocturne up
+osimos init --remote https://YOUR-SPINE-SERVICE
+osimos up
 ```
 
 `init` uses an exported OpenRouter key or asks for it. Palace access is
 discovered through your signed-in Google Cloud account or supplied through
 the existing `SPINE_URL`/`SPINE_TOKEN` environment; it never asks for a third
 secret. `up` starts only the local daemon for a remote Palace. The private
-config remains at `~/.nocturne/env` with owner-only permissions.
+config remains at `~/.osimos/env` with owner-only permissions.
 
 `up` checks for a newer published package pair and offers to update both;
-`nocturne update` runs that check separately. A behind Palace updates
+`osimos update` runs that check separately. A behind Palace updates
 automatically through the guarded, backup-first deployment path.
 
 For fully local operation, provision Ollama's `qwen3:1.7b` and
 `qwen3-embedding:4b` models and the packaged pgvector image while online,
-then run `nocturne init --offline` in a separate `NOCTURNE_HOME`.
+then run `osimos init --offline` in a separate `OSIMOS_HOME`.
 `up` then uses local models and skips downloads and registry checks.
 See `init --help` for model/URL overrides.
 
-`nocturne export FILE` saves every memory with its revisions, relationships
-and review history to one private file. `nocturne import FILE` restores it
+`osimos export FILE` saves every memory with its revisions, relationships
+and review history to one private file. `osimos import FILE` restores it
 into another Palace under the same principal, without overwriting conflicts.
 
-`nocturne doctor` checks the remote Spine plus the local conversation journal
+`osimos doctor` checks the remote Spine plus the local conversation journal
 and disk. It says plainly that local database and backup checks are skipped;
 those remain the remote Palace operator's responsibility.
 
-`nocturne up` saves a verified private database backup before it attempts a
-migration. While the local Palace is running, `nocturne backup` creates another
-backup on demand. Each generation lives under `$NOCTURNE_HOME/backups` with a
+`osimos up` saves a verified private database backup before it attempts a
+migration. While the local Palace is running, `osimos backup` creates another
+backup on demand. Each generation lives under `$OSIMOS_HOME/backups` with a
 private receipt containing its database revision, size, and SHA-256 digest.
-NOCTURNE keeps five generations by default; set
-`NOCTURNE_BACKUP_GENERATIONS` in the private config to retain between 1 and 50.
-Run `nocturne doctor` to re-check those backups and see the database,
+Osimos keeps five generations by default; set
+`OSIMOS_BACKUP_GENERATIONS` in the private config to retain between 1 and 50.
+Run `osimos doctor` to re-check those backups and see the database,
 conversation-journal, backup, and free-disk sizes before space is low.
-`nocturne up` performs the same free-space check before Docker work and warns
+`osimos up` performs the same free-space check before Docker work and warns
 without prompting or stopping. Palace Vitals passively shows current free disk,
 database, journal, backup, daemon-memory, and daemon-uptime measurements.
 
 To inspect an older generation without risking the live Palace, stop
-`nocturne up` and run `nocturne restore BACKUP_ID`. NOCTURNE restores and
+`osimos up` and run `osimos restore BACKUP_ID`. Osimos restores and
 upgrades that generation in a fresh database volume, then prints the memories,
 edits, pins, and event counts that would roll back. It switches only when you
 type the displayed backup-bound confirmation phrase. The former volume is kept
-and recorded under `$NOCTURNE_HOME/rollback-volumes`; a failed or cancelled
+and recorded under `$OSIMOS_HOME/rollback-volumes`; a failed or cancelled
 restore leaves the live Palace unchanged.
 
-For an isolated install root, set `NOCTURNE_HOME` before `init`, `up`, and
-`deploy`. Set `NOCTURNE_POSTGRES_PORT` before `init` when port 5432 is already
+For an isolated install root, set `OSIMOS_HOME` before `init`, `up`, and
+`deploy`. Set `OSIMOS_POSTGRES_PORT` before `init` when port 5432 is already
 owned by another local database.
 
 While the daemon runs, it durably appends each thread's messages and run events
-to owner-only JSONL files under `$NOCTURNE_HOME/transcripts`. These files are
-local, append-only, and never stored in Git. On startup, NOCTURNE verifies that
+to owner-only JSONL files under `$OSIMOS_HOME/transcripts`. These files are
+local, append-only, and never stored in Git. On startup, Osimos verifies that
 the journal can durably accept writes and reloads each conversation from its
 durable tail before serving the UI.
 
 Ordinary owner chat uses the official `pydantic-ai-harness` filesystem, shell,
-and Skills capabilities through NOCTURNE's owned adapter. Reads are free. Edit
+and Skills capabilities through Osimos’s owned adapter. Reads are free. Edit
 and write require the agent to stand in the file's exact directory; shell work
 may span only the current location's subtree. The agent must move before a
 deliberate file modification elsewhere in that project. On macOS, shell
@@ -128,7 +140,7 @@ contradictions remain pending. `EXTRACTION_IDLE_HOURS` controls the abandoned-
 thread fallback (24 hours by default). The queue never sends notifications.
 
 The Palace Queue also accepts `.md` and `.markdown` seed files up to 24 KiB.
-NOCTURNE semantically splits each document into standalone, lineaged candidate
+Osimos semantically splits each document into standalone, lineaged candidate
 memories and groups them by source document. Seed batches are corpus-born:
 they never appear in thread-end cards, never resolve passively, and enter the
 Palace only through an explicit whole-batch approve action.
@@ -136,8 +148,8 @@ Palace only through an explicit whole-batch approve action.
 ## Cloud deployment
 
 ```sh
-nocturne deploy --dry-run
-nocturne deploy
+osimos deploy --dry-run
+osimos deploy
 ```
 
 Cloud mode additionally requires the Google Cloud CLI with the human's existing
@@ -152,7 +164,7 @@ resources, grants broad IAM, or invokes Cloud Build.
 
 The dry run performs read-only inspection and labels each operation as a no-op,
 create, monotonic update, human boundary, or blocker. Apply rechecks state,
-packages the installed `nocturne-memory` source, migrates separately, builds and
+packages the installed `osimos-memory` source, migrates separately, builds and
 pushes locally for `linux/amd64`, and reconciles the single protected Spine
 service. The billing breaker is a final, real-TTY human gate: an exact armed
 topology is a no-op, a completely fresh topology requires the destructive

@@ -294,7 +294,7 @@ def bundle_tool_capabilities(
             id=f"tool-{name}",
             instructions=[
                 f"Tool {name}: {summary} The owner built it for this workflow; run it as the "
-                f"whole bash command `nocturne tool run {name} [args]` instead of writing your "
+                f"whole bash command `osimos tool run {name} [args]` instead of writing your "
                 "own code for that work."
             ],
             defer_loading=False,
@@ -433,7 +433,7 @@ async def start_shell(ctx: RunContext[MemoryToolContext], command: str) -> str:
     """Start a background shell and return at once with its ID; it keeps running across turns.
 
     Use it whenever the user asks for a background shell, a server, a watcher or a loop that
-    keeps running. It stops with stop_shell or when Nocturne exits.
+    keeps running. It stops with stop_shell or when Osimos exits.
     """
     return await _execute_workspace_tool(ctx, "start_shell", {"command": command})
 

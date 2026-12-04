@@ -19,7 +19,7 @@ export type PressedThemeId = `pressed-${string}`
 export type ThemeId = BuiltinThemeId | PressedThemeId
 
 export const DEFAULT_THEME: ThemeId = 'neo-noir'
-export const THEME_STORAGE_KEY = 'nocturne.theme.v1'
+export const THEME_STORAGE_KEY = 'osimos.theme.v1'
 
 export function isThemeId(value: unknown): value is ThemeId {
   return THEMES.some((theme) => theme.id === value) || (

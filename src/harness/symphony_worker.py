@@ -123,9 +123,9 @@ def _capture_product(root: Path, base: str, title: str) -> str:
         return base
     return git(
         "-c",
-        "user.name=Nocturne",
+        "user.name=Osimos",
         "-c",
-        "user.email=nocturne@localhost",
+        "user.email=osimos@localhost",
         "commit-tree",
         tree,
         "-p",

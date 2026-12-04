@@ -1245,15 +1245,15 @@ class SpineClient:
     async def prepare_injection(self, request: InjectPrepareRequest) -> InjectPrepareResponse:
         """Mirror POST /v1/inject/prepare."""
 
-        async def ask() -> httpx.Response:
+        async def ask(body: InjectPrepareRequest) -> httpx.Response:
             return await self._request(
                 "POST",
                 "v1/inject/prepare",
-                json_body=request.model_dump(mode="json", exclude_none=True, exclude_defaults=True),
+                json_body=body.model_dump(mode="json", exclude_none=True, exclude_defaults=True),
             )
 
         try:
-            response = await ask()
+            response = await ask(request)
         except SpineTransportError as lost:
             if request.mode != "gate" or not isinstance(lost.__cause__, _LOST):
                 raise
@@ -1261,11 +1261,24 @@ class SpineClient:
             # keeps one first check per thread, so the repeat cannot count twice: if the lost
             # one landed after all, the repeat is refused and the check it holds is read back.
             await asyncio.sleep(_RETRY_DELAYS[0])
-            response = await ask()
+            response = await ask(request)
             if response.status_code == 409:
                 held = await self.restore_injection(request.thread_id, request.principal_id)
                 if held is not None and held.pending:
                     return held.prepared
+        try:
+            return _expect_success(response, status=200, adapter=_PREPARE_RESPONSE)
+        except SpineProblemError as exc:
+            # A published Palace requires the original owner when rescoring an old thread.
+            if (
+                request.mode != "autonomous"
+                or request.agent_id != "osimos"
+                or exc.status_code != 409
+                or exc.problem.detail
+                != "The thread ID is already assigned to different request metadata."
+            ):
+                raise
+        response = await ask(request.model_copy(update={"agent_id": "nocturne"}))
         return _expect_success(response, status=200, adapter=_PREPARE_RESPONSE)
 
     async def restore_injection(
@@ -1521,7 +1534,10 @@ class SpineClient:
             path,
             params=params,
             json_body=json_body,
-            headers={"X-Nocturne-Revision": cached[0] if cached else ""},
+            headers={
+                name: cached[0] if cached else ""
+                for name in ("X-Osimos-Revision", "X-Nocturne-Revision")
+            },
         )
         if response.status_code == 204:
             # A-035: an empty response can only renew a scoped body already in hand.
@@ -1530,7 +1546,9 @@ class SpineClient:
                     "Palace returned an unchanged projection without a cached body"
                 )
             try:
-                instant = datetime.fromisoformat(response.headers["X-Nocturne-As-Of"])
+                instant = datetime.fromisoformat(
+                    response.headers.get("X-Osimos-As-Of") or response.headers["X-Nocturne-As-Of"]
+                )
                 # A-035: a naive time cannot date a snapshot.
                 if instant.utcoffset() is None:
                     raise ValueError
@@ -1547,7 +1565,9 @@ class SpineClient:
                 if method == "GET"
                 else _expect_success(response, status=200, adapter=adapter)
             )
-            revision = response.headers.get("X-Nocturne-Revision")
+            revision = response.headers.get(
+                "X-Osimos-Revision", response.headers.get("X-Nocturne-Revision")
+            )
         if cached is not None:
             cached[2].cancel()
         if revision is None:

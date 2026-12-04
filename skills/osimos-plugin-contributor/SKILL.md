@@ -1,17 +1,17 @@
 ---
-name: nocturne-plugin-contributor
-description: Author and verify Nocturne rack visualizers and parameter controls, using the public message bridge, live data catalog, and shared Stage layout.
+name: osimos-plugin-contributor
+description: Author and verify Osimos rack visualizers and parameter controls, using the public message bridge, live data catalog, and shared Stage layout.
 ---
 
-# Nocturne rack plugins
+# Osimos rack plugins
 
-Nocturne is a conversation workspace with a memory service called Spine (the Palace). Its Stage arranges independent instruments. A visualizer reads; a control changes a declared parameter. Both use the same rack connection as the shipped Spend and Model device modules.
+Osimos is a conversation workspace with a memory service called Spine (the Palace). Its Stage arranges independent instruments. A visualizer reads; a control changes a declared parameter. Both use the same rack connection as the shipped Spend and Model device modules.
 
 Start with the user's desired observation or control. Read [the data catalog](references/data-catalog.md) for the matching query, event and descriptor. Use the existing interface before adding a new endpoint. The repository root is two directories above this skill.
 
 ## What ships today
 
-The Library imports a JSON bundle by file or paste. Keep your source as a folder with a manifest and `index.html`; package the HTML into the bundle's `html` field. Folder drop and automatic hot reload are design goals, not implemented import options. Reimporting the same ID updates a bundle. Import and Stage placement persist in the browser for this Nocturne origin.
+The Library imports a JSON bundle by file or paste. Keep your source as a folder with a manifest and `index.html`; package the HTML into the bundle's `html` field. Folder drop and automatic hot reload are design goals, not implemented import options. Reimporting the same ID updates a bundle. Import and Stage placement persist in the browser for this Osimos origin.
 
 ```json
 {
@@ -30,7 +30,7 @@ The authoring source of truth is [rackPlugins.ts](../../web/src/rackPlugins.ts),
 
 ## Three surfaces, one connection
 
-Plugins receive events, queries and selection. There is no notification surface: Nocturne's attention contract reserves demands for judge-released Deck returns. Sandboxing keeps plugins away from credentials and the host DOM. Imported HTML has no network egress; embed assets and code in the bundle. Controls bind descriptors so value validation, history and authority remain in the registry.
+Plugins receive events, queries and selection. There is no notification surface: Osimos's attention contract reserves demands for judge-released Deck returns. Sandboxing keeps plugins away from credentials and the host DOM. Imported HTML has no network egress; embed assets and code in the bundle. Controls bind descriptors so value validation, history and authority remain in the registry.
 
 Use this connection in `index.html`; all displayed values are illustrative until a live reply arrives:
 
@@ -47,7 +47,7 @@ function request(message) {
   });
 }
 addEventListener('message', event => {
-  if (event.source !== parent || event.data.type !== 'nocturne.rack.connect') return;
+  if (event.source !== parent || event.data.type !== 'osimos.rack.connect') return;
   port = event.ports[0];
   if (!port) return;
   snapshot = event.data.snapshot;
@@ -65,7 +65,7 @@ addEventListener('message', event => {
   port.start();
   document.getElementById('value').textContent = 'Connected';
 });
-parent.postMessage({type:'nocturne.rack.ready', module_id:'plugin:burn-gauge'}, '*');
+parent.postMessage({type:'osimos.rack.ready', module_id:'plugin:burn-gauge'}, '*');
 </script>
 ```
 
@@ -75,7 +75,7 @@ Use your bundle ID in the ready message. The host answers with a transferred Mes
 
 Use `actions: []`. After connection, call `request({type:'query', request:{resource:'vitals', as_of:'now'}})`. Render the actual returned spend fields from the catalog. Refresh on subscribed `run.usage` / `run.done` events, or a user refresh control; never synthesize a zero when a value is absent. `spend_table` provides the conversation/model breakdown. The shipped [VitalsModule.tsx](../../web/src/VitalsModule.tsx) is the complete reference, including missing prices and refresh failure. It consumes the same query surface as imported HTML.
 
-Package your folder with ordinary JSON serialization, for example `json.dumps({**manifest, "html": Path("index.html").read_text()})`; don't concatenate unescaped HTML into JSON. In Nocturne, open Library, choose the JSON file or paste it, then Import plugin. Verify a live value, resize the panel, and reload to verify placement.
+Package your folder with ordinary JSON serialization, for example `json.dumps({**manifest, "html": Path("index.html").read_text()})`; don't concatenate unescaped HTML into JSON. In Osimos, open Library, choose the JSON file or paste it, then Import plugin. Verify a live value, resize the panel, and reload to verify placement.
 
 ## Control walkthrough: Temperature
 

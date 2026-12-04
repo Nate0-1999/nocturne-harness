@@ -13,7 +13,7 @@ from harness.transcript import DamagedConversation
 MODELS = {
     "models": {
         "currentModelId": "default",
-        "availableModels": [{"modelId": "default", "name": "Nocturne home strategy"}],
+        "availableModels": [{"modelId": "default", "name": "Osimos home strategy"}],
     }
 }
 
@@ -69,7 +69,7 @@ class FrontSession:
                             "sessionCapabilities": {"list": {}},
                         },
                         "authMethods": [],
-                        "agentInfo": {"name": "Nocturne", "version": "1"},
+                        "agentInfo": {"name": "Osimos", "version": "1"},
                     }
                 elif method == "session/list":
                     cwd = params.get("cwd")
@@ -98,12 +98,17 @@ class FrontSession:
                         ):
                             self.front.journal.require_available(self.native)
                             client = await self.front.client()
-                            imported = str(
-                                uuid5(
-                                    NAMESPACE_URL,
-                                    f"nocturne:t3:{client.environment_id}/{self.native}",
-                                )
-                            )
+                            binding = f"t3:{client.environment_id}/{self.native}"
+                            imported = str(uuid5(NAMESPACE_URL, "osimos:" + binding))
+                            previous = str(uuid5(NAMESPACE_URL, "nocturne:" + binding))
+                            journal = self.front.journal
+                            journal.require_available(previous)
+                            if (
+                                journal.path_for_thread(previous).is_file()
+                                and journal.front_thread(previous, client.environment_id)
+                                == self.native
+                            ):
+                                imported = previous
                             self.front.journal.require_available(imported)
                         if method == "session/load":
                             self.front.journal.require_available(params["sessionId"])
@@ -214,20 +219,20 @@ class FrontSession:
                 "orchestration.getThreadProjection", {"threadId": self.native}
             )
             runs = [run for run in projection["runs"] if run["status"] not in TERMINAL]
-            if len(runs) != 1 or runs[0]["providerInstanceId"] != "nocturne":
-                raise T3Error("T3 could not identify one active Nocturne turn.")
+            if len(runs) != 1 or runs[0]["providerInstanceId"] not in {"osimos", "nocturne"}:
+                raise T3Error("T3 could not identify one active Osimos turn.")
             message_id = runs[0]["userMessageId"]
             self.node = runs[0].get("rootNodeId")
             message = next(m for m in projection["messages"] if m["id"] == message_id)
             if message["role"] != "user" or message.get("attachments"):
-                raise T3Error("This Nocturne conversation accepts text prompts.")
+                raise T3Error("This Osimos conversation accepts text prompts.")
             self.thread = self.thread or self.session
-            replay = message_id.startswith("nocturne-journal-")
+            replay = message_id.startswith(("osimos-journal-", "nocturne-journal-"))
             if replay:
                 # Display an existing answer without selecting a thread or creating a model run.
                 history = self.front.journal.current_thread(self.thread)
                 messages = history.messages if history else ()
-                prompt_id = message_id.removeprefix("nocturne-journal-")
+                prompt_id = message_id.split("-journal-", 1)[1]
             else:
                 await loop.request_snapshot(self.thread, sink, workspace_root=self.workspace_root)
                 messages = (await events.get()).payload.messages
@@ -254,8 +259,8 @@ class FrontSession:
                     if state in {"end_turn", "cancelled"}:
                         await self.send(id=rid, result={"stopReason": state})
                         return
-                    raise T3Error(f"The Nocturne journal records this turn as {state}.")
-                raise T3Error("Nocturne already accepted this turn. Open its journal to review it.")
+                    raise T3Error(f"The Osimos journal records this turn as {state}.")
+                raise T3Error("Osimos already accepted this turn. Open its journal to review it.")
             self.run = await loop.submit(
                 thread_id=self.thread, prompt_id=prompt_id, prompt=message["text"], sink=sink
             )
@@ -274,18 +279,18 @@ class FrontSession:
                         and payload.event.get("event_kind") == "boundary_card"
                     ):
                         if payload.event.get("decision") == "owner_action":
-                            await self.show_card("Review the crossing on Nocturne’s Deck")
+                            await self.show_card("Review the crossing on Osimos’s Deck")
                         else:
                             await self.dismiss_card(client)
                 elif envelope.type == "gate.open":
-                    await self.show_card("Review the memories on Nocturne’s Deck")
+                    await self.show_card("Review the memories on Osimos’s Deck")
                 elif envelope.type == "gate.dismiss":
                     await self.dismiss_card(client)
                 elif envelope.type == "run.done":
                     await self.dismiss_card(client)
                     self.run = None
                     if payload.stop_reason not in {"cancelled", "end_turn"}:
-                        raise T3Error(payload.error_message or "Nocturne stopped the turn.")
+                        raise T3Error(payload.error_message or "Osimos stopped the turn.")
                     await self.send(id=rid, result={"stopReason": payload.stop_reason})
                     break
         except (ConnectionError, asyncio.CancelledError):
@@ -299,7 +304,7 @@ class FrontSession:
                     "code": -32603,
                     "message": str(exc)
                     if isinstance(exc, T3Error)
-                    else "Nocturne could not confirm the conversation turn.",
+                    else "Osimos could not confirm the conversation turn.",
                 },
             )
         finally:
@@ -332,7 +337,7 @@ class FrontSession:
                     "properties": {
                         "review": {
                             "type": "string",
-                            "title": "Nocturne",
+                            "title": "Osimos",
                             "description": title,
                             "enum": ["Review on the Deck"],
                         }

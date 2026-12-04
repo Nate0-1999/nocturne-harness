@@ -36,7 +36,7 @@ def test_unset_home_uses_elbow_with_bounded_runs_and_spine(monkeypatch) -> None:
     assert settings.spine_url == "http://localhost:8000"
     assert settings.principal_id == "local"
     assert settings.machine_id == "local-machine"
-    assert settings.agent_id == "harness-agent"
+    assert settings.agent_id == "osimos"
     assert settings.model_context_tokens is None
     assert settings.run_request_limit == 40
     assert settings.run_total_tokens_limit == 500_000

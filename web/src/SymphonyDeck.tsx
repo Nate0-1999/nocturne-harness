@@ -280,7 +280,7 @@ export function SymphonyDeck() {
     for (let waited = 0; ; waited += 100) {
       const current = events.getSnapshot()
       if (current.connection !== 'connected') {
-        throw new RequestFailure('Nocturne is reconnecting. Wait for the connection and send again.')
+        throw new RequestFailure('Osimos is reconnecting. Wait for the connection and send again.')
       }
       if (current.selectedThreadId === threadId && current.threads[threadId]?.awaitingSnapshot === false) return
       if (waited >= 15_000) throw new RequestFailure('The conversation did not finish opening. Open it and send again.')

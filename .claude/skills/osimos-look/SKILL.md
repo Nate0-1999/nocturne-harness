@@ -1,9 +1,9 @@
 ---
-name: nocturne-look
-description: How Nocturne's surfaces must look and read. Load before changing any web module's presentation — buttons, labels, tips, spacing, themes. The owner's rules, distilled from the garden's design rulings (D.2 107-119). Not for behavior changes.
+name: osimos-look
+description: How Osimos's surfaces must look and read. Load before changing any web module's presentation — buttons, labels, tips, spacing, themes. The owner's rules, distilled from the garden's design rulings (D.2 107-119). Not for behavior changes.
 ---
 
-# The Nocturne look
+# The Osimos look
 
 You are polishing surfaces, not fixing features. Same handlers, same
 meaning, same test ids. If something is broken, write one flag and move on.
@@ -54,7 +54,7 @@ The two tables are in `web/src/kit.tsx`: ACTION_ICONS (meaning → icon) and ACT
 ## Procedure, module by module
 
 0. LOOK, do not read: open the app in the desktop browser pane (preview_start
-   "nocturne") so every screenshot comes back to you as an image, or Read each
+   "osimos") so every screenshot comes back to you as an image, or Read each
    capture you take. No judgment on page text alone.
 1. Open the running app. Capture the module before you touch it.
 2. WORDS. Delete the sub-header sentence that narrates the module, the
@@ -109,4 +109,4 @@ The two tables are in `web/src/kit.tsx`: ACTION_ICONS (meaning → icon) and ACT
 Every module's before/after pair in the evidence folder, one full-app
 capture per theme, the suites and the rendered UI canon green.
 
-- A fresh NOCTURNE_HOME does not reset the pane: the app remembers the last project folder in the browser's storage, so a new home inherits a peer's folder (seen 2026-10-01: threads created in the rescout's folder). Clear the pane's site data for localhost:8765 before a fresh walk, or use a fresh port.
+- A fresh OSIMOS_HOME does not reset the pane: the app remembers the last project folder in the browser's storage, so a new home inherits a peer's folder (seen 2026-10-01: threads created in the rescout's folder). Clear the pane's site data for localhost:8765 before a fresh walk, or use a fresh port.

@@ -287,6 +287,42 @@ def test_journal_is_private_append_only_and_path_safe(tmp_path: Path) -> None:
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+@pytest.mark.asyncio
+async def test_reopened_journal_projects_old_and_new_turn_authors(tmp_path):
+    """ADR-016 preserves each turn's recorded author in the reopened conversation."""
+    journal = TranscriptJournal(tmp_path)
+    thread = "mixed-authors"
+    ids = Ids()
+    parent = None
+    for agent in ("nocturne", "osimos"):
+        prompt, run = ids.next(), ids.next()
+        journal.append_message(
+            thread, {"message_id": prompt, "role": "user", "content": "hello"}, parent_id=parent
+        )
+        journal.append_message(
+            thread,
+            {"message_id": run, "run_id": run, "role": "assistant", "content": "hello back"},
+            parent_id=prompt,
+        )
+        event = EnvelopeFactory(machine_id="machine", agent_id=agent, id_factory=ids.next).create(
+            MessageType.RUN_STARTED, {"run_id": run, "prompt_id": prompt}, thread_id=thread
+        )
+        journal.append_event(thread, event)
+        parent = run
+    reader = RunLoop(
+        RecordingRunner(), factory(ids), transcript_journal=TranscriptJournal(tmp_path)
+    )
+    sink = Sink()
+    await reader.request_snapshot(thread, sink)
+    await wait_for_type(sink, MessageType.THREAD_SNAPSHOT, 1)
+    messages = sink.messages[0].payload.messages
+    assert [m.get("agent_id") for m in messages if m["role"] == "assistant"] == [
+        "nocturne",
+        "osimos",
+    ]
+    assert all("agent_id" not in m for m in messages if m["role"] == "user")
+
+
 def test_image_attachment_is_exact_once_while_every_message_revision_stays_compact(
     tmp_path: Path,
 ) -> None:
@@ -342,7 +378,7 @@ def test_two_journals_atomically_keep_one_attachment_per_prompt(
     prevents two daemon instances from duplicating or racing one prompt attachment. M3GD /
     SPEC B.6 r14: exercised refusal: "Conversation journal for thread {thread_id} changes
     image attachment {prompt_id}. Restore the journal from a verified backup before starting
-    Nocturne.".
+    Osimos.".
     """
     first_locked = threading.Event()
     release_first = threading.Event()
@@ -410,9 +446,9 @@ def test_image_hydration_fails_closed_on_missing_or_digest_mismatched_attachment
     prevents compact metadata from standing in for unverified provider history. M3GD / SPEC
     B.6 r14: exercised refusals: "Conversation journal for thread {thread_id or 'unknown'}
     cannot match image attachment {message_id} to its compact view. Restore the journal from a
-    verified backup before starting Nocturne."; "Conversation journal for thread {thread_id}
+    verified backup before starting Osimos."; "Conversation journal for thread {thread_id}
     has a digest-mismatched image attachment {prompt_id}. Restore the journal from a verified
-    backup before starting Nocturne.".
+    backup before starting Osimos.".
     """
     journal = TranscriptJournal(tmp_path / "transcripts")
     thread_id = "thread-image"
@@ -502,7 +538,7 @@ def test_preflight_refuses_a_preexisting_symlinked_root(tmp_path: Path) -> None:
     """ADR-016 requires the journal root itself to remain private and path safe; this prevents
     the startup preflight from changing permissions or writing through a directory symlink.
     M3GD / SPEC B.6 r14: exercised refusals: "Conversation journal is not writable at
-    {self._root}. Fix that directory's permissions, then run `nocturne up` again.";
+    {self._root}. Fix that directory's permissions, then run `osimos up` again.";
     "transcript root must be a real directory".
     """
     root = tmp_path / "transcripts"
@@ -594,7 +630,7 @@ def test_startup_preflight_refuses_a_read_only_journal_with_plain_remedy(
 
     assert ("cannot be read" if mode == 0o300 else "is not writable") in str(raised.value)
     assert "Fix that directory's permissions" in str(raised.value)
-    assert "`nocturne up`" in str(raised.value)
+    assert "`osimos up`" in str(raised.value)
     assert list(root.iterdir()) == []
 
 
@@ -918,7 +954,7 @@ def test_journal_refuses_a_thread_that_changes_project_context(tmp_path: Path) -
     """F028 and SPEC C.4 require project to remain part of immutable thread identity; this
     prevents contradictory journal rows from choosing a project by append order. M3GD / SPEC
     B.6 r14: exercised refusal: "Conversation journal for thread {candidate} changes project
-    context. Restore the journal from a verified backup before starting Nocturne.".
+    context. Restore the journal from a verified backup before starting Osimos.".
     """
 
     journal = TranscriptJournal(tmp_path / "transcripts")
@@ -934,7 +970,7 @@ def test_startup_refuses_unrecoverable_parent_history(tmp_path: Path) -> None:
     prevents a damaged transcript from silently becoming an apparently empty conversation.
     M3GD / SPEC B.6 r14: exercised refusal: "Conversation journal for thread {thread_id} is
     missing a parent message. Restore the journal from a verified backup before starting
-    Nocturne.".
+    Osimos.".
     """
     journal = TranscriptJournal(tmp_path / "transcripts")
     journal.append_message(
@@ -1113,7 +1149,7 @@ def test_unreadable_file_refuses_startup_and_partial_backup(tmp_path, operation)
                 getattr(reopened, operation)()
         assert str(refusal.value) == (
             f"Conversation journal cannot read {path.name}. "
-            "Fix that file, then run `nocturne up` again."
+            "Fix that file, then run `osimos up` again."
         )
     finally:
         path.chmod(0o600)
@@ -1295,7 +1331,7 @@ async def test_scheduled_job_cannot_resume_damaged_history(tmp_path):
     spine = AsyncMock()
     jobs = JobScheduler(
         spine=spine,
-        settings=SimpleNamespace(nocturne_home=tmp_path, machine_id="test"),
+        settings=SimpleNamespace(osimos_home=tmp_path, machine_id="test"),
         loop=loop,
         definitions={},
         toolset_for=None,
@@ -2153,12 +2189,12 @@ def test_damaged_history_does_not_resume_or_rewrite(
 ) -> None:
     """SPEC D.2 082 / M3TL: damaged history cannot grant a different workspace on restart. M3GD /
     SPEC B.6 r14: exercised refusals: "Conversation journal contains an unreadable transcript.
-    Restore the journal from a verified backup before starting Nocturne."; "Conversation
+    Restore the journal from a verified backup before starting Osimos."; "Conversation
     journal for thread {candidate} has an invalid project context. Restore the journal from a
-    verified backup before starting Nocturne."; "Conversation journal for thread {thread_id}
+    verified backup before starting Osimos."; "Conversation journal for thread {thread_id}
     contains a history cycle. Restore the journal from a verified backup before starting
-    Nocturne."; "Conversation journal for thread {thread_id} has no durable tail. Restore the
-    journal from a verified backup before starting Nocturne."; "Conversation journal has
+    Osimos."; "Conversation journal for thread {thread_id} has no durable tail. Restore the
+    journal from a verified backup before starting Osimos."; "Conversation journal has
     incomplete thread feet"; "Conversation journal has invalid thread feet"; "Conversation
     journal moves an unbound thread"; "Conversation journal moves outside thread workspace".
     """
@@ -2228,14 +2264,14 @@ def test_attachment_walls_preserve_the_damaged_evidence(
     """A-052: never silently replace an attachment or detach its immutable message view. M3GD /
     SPEC B.6 r14: exercised refusals: "Conversation journal for thread {candidate} duplicates
     image attachment {attachment.prompt_id}. Restore the journal from a verified backup before
-    starting Nocturne."; "Conversation journal for thread {thread_id or 'unknown'} drops image
-    view {message_id}. Restore the journal from a verified backup before starting Nocturne.";
+    starting Osimos."; "Conversation journal for thread {thread_id or 'unknown'} drops image
+    view {message_id}. Restore the journal from a verified backup before starting Osimos.";
     "Conversation journal for thread {thread_id or 'unknown'} has an invalid image view for
-    {message_id}. Restore the journal from a verified backup before starting Nocturne.";
+    {message_id}. Restore the journal from a verified backup before starting Osimos.";
     "Conversation journal for thread {thread_id} has an invalid image attachment {prompt_id}.
-    Restore the journal from a verified backup before starting Nocturne."; "Conversation
+    Restore the journal from a verified backup before starting Osimos."; "Conversation
     journal for thread {thread_id} has an invalid image attachment. Restore the journal from a
-    verified backup before starting Nocturne.".
+    verified backup before starting Osimos.".
     """
     journal = TranscriptJournal(tmp_path / "journal")
     view = journal.append_image_attachment("thread-1", "first", png_input())
@@ -2326,8 +2362,8 @@ def test_unreadable_journal_reports_the_unavailable_capture_boundary(
 ) -> None:
     """SPEC D.2 082: report permission failure before accepting new journal history. M3GD / SPEC
     B.6 r14: exercised refusals: "Conversation journal cannot be read at {self._root}. Fix
-    that directory, then run `nocturne up` again."; "Conversation journal cannot read
-    {filename}. Fix that file, then run `nocturne up` again.".
+    that directory, then run `osimos up` again."; "Conversation journal cannot read
+    {filename}. Fix that file, then run `osimos up` again.".
     """
     journal = TranscriptJournal(tmp_path / "journal")
     journal.append_message("thread-1", {"message_id": "first"}, parent_id=None)
@@ -2354,7 +2390,7 @@ def test_unreadable_journal_reports_the_unavailable_capture_boundary(
 def test_non_file_transcript_is_never_read_or_modified(tmp_path: Path, operation: str) -> None:
     """SPEC D.2 082: 'non-file transcript' / 'regular file' protects special file targets. M3GD /
     SPEC B.6 r14: exercised refusals: "Conversation journal contains a non-file transcript.
-    Replace it with a verified journal file, then run `nocturne up` again."; "transcript path
+    Replace it with a verified journal file, then run `osimos up` again."; "transcript path
     must be a regular file".
     """
     journal = TranscriptJournal(tmp_path / "journal")
@@ -2377,7 +2413,7 @@ def test_non_file_transcript_is_never_read_or_modified(tmp_path: Path, operation
 def test_descriptor_open_cannot_follow_a_replaced_journal(tmp_path: Path, operation: str) -> None:
     """SPEC D.2 082 quotes 'transcript path must be a regular file' and 'Conversation journal
     contains a non-file transcript. Replace it with a verified journal file, then run
-    `nocturne up` again.': descriptor checks protect a swapped leaf.
+    `osimos up` again.': descriptor checks protect a swapped leaf.
     """
     journal = TranscriptJournal(tmp_path / "journals")
     path = journal.path_for_thread("thread")

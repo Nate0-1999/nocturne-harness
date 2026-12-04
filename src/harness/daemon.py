@@ -69,7 +69,12 @@ from harness.model_policy import (
     parse_model_policy,
 )
 from harness.model_router import CompletionRouter, ModelConfigurationError
-from harness.onboarding import load_config, nocturne_home, set_transcript_backup
+from harness.onboarding import (
+    VERIFICATION_PREFIXES,
+    load_config,
+    osimos_home,
+    set_transcript_backup,
+)
 from harness.palace_mirror import LocalCopySnapshot, PalaceMirror
 from harness.parameter_registry import (
     ParameterSnapshot,
@@ -145,8 +150,8 @@ LOCAL_COPY_RETRY_SECONDS = 15
 logger = logging.getLogger(__name__)
 DEFAULT_WEB_ROOT = DEFAULT_WEB_DIST.parent
 MISSING_WEB_BUILD_MESSAGE = (
-    "Nocturne's web app is missing. Build it with `npm ci && npm run build` in the "
-    "`web` directory, then run `nocturne up` again."
+    "Osimos's web app is missing. Build it with `npm ci && npm run build` in the "
+    "`web` directory, then run `osimos up` again."
 )
 
 type EnvelopeSender = Callable[[Envelope], Awaitable[None]]
@@ -375,7 +380,7 @@ def create_app(
     palace_name: str = "main",
 ) -> FastAPI:
     """Create the daemon with process-scoped H7 state and extensible routing."""
-    app = FastAPI(title="NOCTURNE", version=__version__)
+    app = FastAPI(title="OSIMOS", version=__version__)
 
     @app.exception_handler(SpineProblemError)
     async def palace_problem(_request: Request, exc: SpineProblemError) -> JSONResponse:
@@ -999,7 +1004,7 @@ def create_dev_app(
 
     configured = settings or HarnessSettings()
     completion_router = CompletionRouter(configured)
-    home = (configured.nocturne_home or nocturne_home()).expanduser().resolve()
+    home = (configured.osimos_home or osimos_home()).expanduser().resolve()
     t3 = T3Server(home)
     completion_router.subscription_server = t3
     role_policy_path = home / "model-policies.json"
@@ -1053,11 +1058,10 @@ def create_dev_app(
         setattr(configured, f"model_policy_{role}", policy)
     discovery_root = Path.cwd() if seed_discovery_root is None else Path(seed_discovery_root)
     principal_id = _required_identity(configured.principal_id, "PRINCIPAL_ID")
-    if (
-        principal_id.startswith("nocturne-verification-")
-        and home == (Path.home() / ".nocturne").resolve()
-    ):
-        raise ValueError("Verification requires NOCTURNE_HOME to name a disposable folder.")
+    if principal_id.startswith(VERIFICATION_PREFIXES) and home in {
+        (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
+    }:
+        raise ValueError("Verification requires OSIMOS_HOME to name a disposable folder.")
     machine_id = _required_identity(configured.machine_id, "MACHINE_ID")
     agent_id = _required_identity(configured.agent_id, "AGENT_ID")
     owned_spine = spine
@@ -1122,6 +1126,7 @@ def create_dev_app(
                 asyncio.create_task(loop.publish_thread_snapshot(thread_id))
 
         toolset = LazyStandardToolset(
+            home=home,
             cwd=cwd,
             workspace_root=root,
             agent_id=agent_id,
@@ -1332,7 +1337,7 @@ def create_dev_app(
         journal,
         owned_spine,
         principal_id,
-        enabled=configured.nocturne_transcript_backup,
+        enabled=configured.osimos_transcript_backup,
     )
 
     async def read_vitals_snapshot() -> VitalsSnapshot:
@@ -1540,10 +1545,10 @@ def create_dev_app(
                 request.client is None
                 or request.client.host not in {"127.0.0.1", "::1"}
                 or request.headers.get("origin")
-                or request.headers.get("x-nocturne-window") != machine_id
+                or request.headers.get("x-osimos-window") != machine_id
             ):
                 # WALL owner files / SD-114: only the local home's launcher opens its browser.
-                raise HTTPException(403, "Open the T3 window from this Nocturne home.")
+                raise HTTPException(403, "Open the T3 window from this Osimos home.")
             try:
                 url = await front.browser_url()
                 opened = await asyncio.to_thread(webbrowser.open_new, url)
@@ -1624,7 +1629,7 @@ def create_dev_app(
                 "principal_id": principal_id,
                 "machine_id": machine_id,
                 "home": str(home),
-                "palace_name": configured.nocturne_palace_name,
+                "palace_name": configured.osimos_palace_name,
                 "pid": os.getpid(),  # M3HW / FL-166: doctor reads this daemon's memory
             }
 
@@ -2205,7 +2210,7 @@ def create_dev_app(
         recipe_graph_reader=owned_symphony_experience.recipe_snapshot,
         tool_inventory_reader=lambda thread_id: inventory(context_factory(thread_id)),
         before_static_mount=configure_visualization_routes,
-        palace_name=configured.nocturne_palace_name,
+        palace_name=configured.osimos_palace_name,
     )
 
     app.router.add_event_handler("startup", transcript_sync.start)
@@ -2255,6 +2260,10 @@ def serve_dev_app() -> FastAPI:
 
 def main() -> None:
     """Run the required `harness dev` developer command."""
+    from spine.installation import installation_conflict
+
+    if conflict := installation_conflict():
+        raise SystemExit(conflict)
     parser = argparse.ArgumentParser(prog="harness")
     parser.add_argument("command", choices=("dev",))
     args = parser.parse_args()

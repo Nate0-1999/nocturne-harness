@@ -202,8 +202,8 @@ export function PalaceStateModule() {
       <div className="palace-state__gauges" aria-label="Palace gauges">
         <StateGauge label="Disk free" value={formatBytes(snapshot.resources.disk_free_bytes)} warning={snapshot.resources.warning === 'low_disk'} />
         <StateGauge label="Database" value={formatBytes(snapshot.resources.database_bytes)} />
-        <StateGauge label="Nocturne memory" value={formatBytes(snapshot.resources.daemon_rss_bytes)} />
-        <StateGauge label="Nocturne uptime" value={formatUptime(snapshot.resources.daemon_uptime_seconds)} />
+        <StateGauge label="Osimos memory" value={formatBytes(snapshot.resources.daemon_rss_bytes)} />
+        <StateGauge label="Osimos uptime" value={formatUptime(snapshot.resources.daemon_uptime_seconds)} />
         <StateGauge label="Journal" value={formatBytes(snapshot.resources.journal_bytes)} />
         <StateGauge label="Backups" value={formatBytes(snapshot.resources.backup_bytes)} />
         {snapshot.lifecycle_rates.map((gauge) => (

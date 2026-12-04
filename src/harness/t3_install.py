@@ -80,7 +80,7 @@ def verify_install(bundle: Path) -> None:
     if not valid:
         raise InstallError(
             "The local T3 installation failed verification. Move its version folder "
-            "aside and run nocturne t3 install."
+            "aside and run osimos t3 install."
         )
 
 

@@ -32,6 +32,9 @@ def test_browser_runtime_installs_once_at_explicit_home(
     assert browser_runtime.browser_runtime_is_ready(tmp_path)
     assert calls[0][0][-3:] == ["install", "--only-shell", "chromium"]
     assert browser_runtime.ensure_browser_runtime(tmp_path) == installed
+    # An adopted home can carry the published browser without another download.
+    (installed / "osimos-receipt.json").rename(installed / "nocturne-receipt.json")
+    assert browser_runtime.ensure_browser_runtime(tmp_path) == installed
     assert len(calls) == 1
 
 
@@ -45,7 +48,7 @@ def test_browser_runtime_failure_is_plain_and_leaves_no_ready_receipt(
         lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 1, "", "download failed"),
     )
 
-    with pytest.raises(browser_runtime.BrowserRuntimeError, match="nocturne init"):
+    with pytest.raises(browser_runtime.BrowserRuntimeError, match="osimos init"):
         browser_runtime.ensure_browser_runtime(tmp_path)
 
     assert not browser_runtime.browser_runtime_is_ready(tmp_path)

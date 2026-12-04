@@ -28,7 +28,7 @@ def test_an_attempt_carries_the_project_environment_pointed_at_itself(tmp_path: 
     """F137 / M3SF / M3EX-10: the attempt's tests import the attempt's code, from its own .venv."""
     root = (tmp_path / "project").resolve()
     _repo(root, ".venv/\n")
-    attempt = root / ".nocturne-worktrees" / "run" / "attempt-1"
+    attempt = root / ".osimos-worktrees" / "run" / "attempt-1"
     attempt.parent.mkdir(parents=True)
     subprocess.run(["git", "-C", str(root), "worktree", "add", "-q", "--detach", str(attempt)])
 

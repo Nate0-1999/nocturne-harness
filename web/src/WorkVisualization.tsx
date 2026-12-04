@@ -100,7 +100,7 @@ export function WorkVisualization({ initialView }: { initialView: 'farm' | 'root
   const rack = useRackSnapshot()
   const selected = useRackSelection()
   const [view, setView] = useState(initialView)
-  const lookKey = `nocturne.${initialView}.farm-look.v1`
+  const lookKey = `osimos.${initialView}.farm-look.v1`
   const [farmLook, setFarmLook] = useState(() => localStorage.getItem(lookKey) === 'explorer' ? 'explorer' : 'burrows')
   const [tier, setTier] = useState<DetailTier>('full')
   const [projectRoot, setProjectRoot] = useState<string | null>(null)

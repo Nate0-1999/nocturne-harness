@@ -55,7 +55,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
   const incoming = responding && thread?.activeRun?.run_id !== chatReply?.run_id
   const playback = useSyncExternalStore(reader.subscribe, reader.phase)
   const preferenceKey = preferenceScope && !preferenceScope.endsWith(':unbound')
-    ? `nocturne.out-loud:${preferenceScope}` : null
+    ? `osimos.out-loud:${preferenceScope}` : null
   const preferred = useSyncExternalStore(subscribePreference,
     () => preferenceKey !== null && localStorage.getItem(preferenceKey) === 'true', () => false)
   const enabled = supported && preferred
@@ -215,7 +215,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
     <div className="out-loud" data-testid="out-loud">
       <Button action="listen" iconOnly type="button" aria-label="Out Loud"
         data-tooltip={enabled ? 'Switch to typing' : 'Speak and hear replies'}
-        data-tooltip-detail={enabled ? 'Stop listening and type prompts again.' : 'Talk to Nocturne and hear its replies aloud.'}
+        data-tooltip-detail={enabled ? 'Stop listening and type prompts again.' : 'Talk to Osimos and hear its replies aloud.'}
         aria-pressed={enabled} disabled={!supported || preferenceKey === null}
         onClick={() => {
           if (enabled) {

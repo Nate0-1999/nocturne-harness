@@ -10,8 +10,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
-BLOCK_OPEN = "<nocturne-proposed-response>"
-BLOCK_CLOSE = "</nocturne-proposed-response>"
+BLOCK_OPEN = "<osimos-proposed-response>"
+BLOCK_CLOSE = "</osimos-proposed-response>"
 MAX_PROPOSED_RESPONSE_CHARS = 2_000
 MAX_FIRED_RESPONSE_CHARS = 4_000
 

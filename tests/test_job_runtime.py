@@ -31,7 +31,7 @@ async def test_palace_trigger_reads_principal_graph_without_id_filter(tmp_path):
 
     scheduler = JobScheduler(
         spine=Palace(),
-        settings=SimpleNamespace(principal_id="verification", nocturne_home=tmp_path),
+        settings=SimpleNamespace(principal_id="verification", osimos_home=tmp_path),
         loop=None,
         definitions={},
         toolset_for=None,
@@ -89,7 +89,7 @@ async def test_workflow_receives_typed_events_and_finishes_exit_check(tmp_path, 
     options = dict(
         spine=palace,
         settings=SimpleNamespace(
-            machine_id="test", chat_model=model, model_context_tokens=1000, nocturne_home=tmp_path
+            machine_id="test", chat_model=model, model_context_tokens=1000, osimos_home=tmp_path
         ),
         loop=loop,
         definitions={},
@@ -165,7 +165,7 @@ async def test_a_failed_run_says_why(tmp_path):
     scheduler = JobScheduler(
         spine=palace,
         settings=SimpleNamespace(
-            machine_id="test", chat_model=model, model_context_tokens=1000, nocturne_home=tmp_path
+            machine_id="test", chat_model=model, model_context_tokens=1000, osimos_home=tmp_path
         ),
         loop=loop,
         definitions={},
@@ -199,7 +199,7 @@ async def test_a_failed_run_says_why(tmp_path):
 
 
 def test_the_jobs_help_example_is_a_valid_recipe(capsys):
-    """M3EX-23 / A-069: the recipe format `nocturne jobs --help` shows is one the Palace accepts."""
+    """M3EX-23 / A-069: the recipe format `osimos jobs --help` shows is one the Palace accepts."""
     from harness import cli
 
     with pytest.raises(SystemExit):
@@ -282,7 +282,7 @@ async def test_trigger_error_names_the_failed_job_and_another_job_still_starts(
 
     scheduler = JobScheduler(
         spine=Palace(),
-        settings=SimpleNamespace(machine_id="test", principal_id="test", nocturne_home=tmp_path),
+        settings=SimpleNamespace(machine_id="test", principal_id="test", osimos_home=tmp_path),
         loop=None,
         definitions={},
         toolset_for=None,
@@ -354,7 +354,7 @@ async def test_a_local_verdict_defers_to_the_palace_without_blocking_other_jobs(
 
     options = dict(
         spine=Palace(),
-        settings=SimpleNamespace(machine_id="test", nocturne_home=tmp_path),
+        settings=SimpleNamespace(machine_id="test", osimos_home=tmp_path),
         loop=None,
         definitions={},
         toolset_for=None,

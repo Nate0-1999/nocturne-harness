@@ -113,7 +113,7 @@ def test_palace_cold_transcript_read_uses_the_same_single_retry(
     PALACE-COLD retry instead of leaving transcript resurrection single-shot.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="key",
         spine_token="token",
@@ -187,9 +187,9 @@ def _ready_preflight() -> onboarding.DaemonPreflight:
     )
 
 
-def _initialized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> onboarding.NocturneConfig:
+def _initialized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> onboarding.OsimosConfig:
     monkeypatch.setenv("OPENROUTER_API_KEY", "private-openrouter-key")
-    onboarding.init_nocturne(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
+    onboarding.init_osimos(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
     return onboarding.load_config(home=tmp_path)
 
 
@@ -204,7 +204,7 @@ def test_init_prompts_once_and_generates_private_config(
     prompts: list[str] = []
     output = io.StringIO()
 
-    path = onboarding.init_nocturne(
+    path = onboarding.init_osimos(
         home=tmp_path,
         prompt=lambda message: (
             prompts.append(message)
@@ -220,7 +220,8 @@ def test_init_prompts_once_and_generates_private_config(
     ]
     assert config.openrouter_api_key == "one-owner-secret"
     assert config.spine_token != config.database_password
-    assert config.machine_id.startswith("nocturne-")
+    assert config.machine_id.startswith("osimos-")
+    assert config.process_environment()["AGENT_ID"] == "osimos"
     assert config.transcript_backup is False
     assert stat.S_IMODE(tmp_path.stat().st_mode) == 0o700
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
@@ -237,7 +238,7 @@ def test_init_persists_the_a057_transcript_backup_opt_in(
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: None)
 
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         prompt=lambda message: "yes" if "Back up conversation" in message else "",
         stdout=io.StringIO(),
@@ -245,7 +246,7 @@ def test_init_persists_the_a057_transcript_backup_opt_in(
 
     config = onboarding.load_config(home=tmp_path)
     assert config.transcript_backup is True
-    assert config.process_environment({})["NOCTURNE_TRANSCRIPT_BACKUP"] == "true"
+    assert config.process_environment({})["OSIMOS_TRANSCRIPT_BACKUP"] == "true"
 
 
 def test_a057_discovery_accepts_only_one_spine_service(
@@ -391,7 +392,7 @@ def test_a057_fresh_home_restores_palace_transcripts_before_daemon(
         )
         source.append_archive(thread_id)
     records = source.cloud_records()
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path / "fresh",
         openrouter_api_key="key",
         spine_token="token",
@@ -455,13 +456,13 @@ def test_init_uses_environment_secret_and_existing_config_is_inert(
         prompts.append(message)
         return "n"
 
-    first = onboarding.init_nocturne(
+    first = onboarding.init_osimos(
         home=tmp_path,
         prompt=backup_prompt,
         stdout=io.StringIO(),
     )
     original = first.read_bytes()
-    second = onboarding.init_nocturne(
+    second = onboarding.init_osimos(
         home=tmp_path,
         prompt=lambda _: pytest.fail("existing config must not prompt"),
         stdout=io.StringIO(),
@@ -480,7 +481,7 @@ def test_remote_init_uses_supplied_access_without_a_third_secret_prompt(
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
     prompts: list[str] = []
 
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         remote="https://spine.example.test/",
         prompt=lambda message: (
@@ -500,7 +501,7 @@ def test_remote_init_uses_supplied_access_without_a_third_secret_prompt(
     environment = config.process_environment({})
     assert environment["SPINE_URL"] == config.spine_url
     assert "SPINE_DATABASE_URL" not in environment
-    assert "NOCTURNE_POSTGRES_VOLUME" not in environment
+    assert "OSIMOS_POSTGRES_VOLUME" not in environment
 
 
 @pytest.mark.parametrize(
@@ -514,7 +515,7 @@ def test_remote_init_rejects_values_that_are_not_service_origins(
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
     with pytest.raises(onboarding.OnboardingError, match="service origin"):
-        onboarding.init_nocturne(home=tmp_path, remote=remote, stdout=io.StringIO())
+        onboarding.init_osimos(home=tmp_path, remote=remote, stdout=io.StringIO())
 
 
 def test_load_rejects_group_or_world_readable_secret_file(
@@ -540,7 +541,7 @@ def test_process_environment_keeps_services_on_the_initialized_home(
 
     environment = config.process_environment({})
 
-    assert environment["NOCTURNE_HOME"] == str(tmp_path)
+    assert environment["OSIMOS_HOME"] == str(tmp_path)
 
 
 def test_up_orders_container_migration_services_and_browser(
@@ -599,7 +600,7 @@ def test_up_orders_container_migration_services_and_browser(
         lambda url, *, stdout: events.append(("browser", url)),
     )
 
-    assert onboarding.up_nocturne(home=tmp_path, stdout=io.StringIO()) == 0
+    assert onboarding.up_osimos(home=tmp_path, stdout=io.StringIO()) == 0
 
     docker_commands = [
         event for event in events if isinstance(event, tuple) and event[0] == "docker"
@@ -624,7 +625,7 @@ def test_remote_up_starts_only_the_daemon_and_opens_the_browser(
     """
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         remote="https://spine.example.test",
         prompt=lambda _: "remote-bearer",
@@ -677,7 +678,7 @@ def test_remote_up_starts_only_the_daemon_and_opens_the_browser(
 
     output = io.StringIO()
     assert (
-        onboarding.up_nocturne(
+        onboarding.up_osimos(
             home=tmp_path,
             prompt=lambda message: pytest.fail(f"compatible contract prompted: {message}"),
             stdout=output,
@@ -702,7 +703,7 @@ def test_remote_doctor_checks_spine_journal_and_disk_without_local_database(
     """
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         remote="https://spine.example.test",
         prompt=lambda _: "remote-bearer",
@@ -720,7 +721,7 @@ def test_remote_doctor_checks_spine_journal_and_disk_without_local_database(
     monkeypatch.setattr(onboarding, "_daemon_preflight", lambda config: _ready_preflight())
     output = io.StringIO()
 
-    assert onboarding.doctor_nocturne(home=tmp_path, stdout=output) == 0
+    assert onboarding.doctor_osimos(home=tmp_path, stdout=output) == 0
     assert checks == [("https://spine.example.test", "remote-bearer")]
     rendered = output.getvalue()
     assert "Remote Palace: healthy" in rendered
@@ -745,7 +746,7 @@ def test_doctor_reports_observed_breaker_or_unverified(
     target = DeployTarget(
         "ABCDEF-123456-789ABC", "billingAccounts/ABCDEF-123456-789ABC/budgets/test"
     )
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="fixture",
         spine_token="fixture",
@@ -783,12 +784,14 @@ def test_doctor_reports_observed_breaker_or_unverified(
     assert unrelated.getvalue() == ""
 
 
+@pytest.mark.parametrize(("contract", "relation"), [("0.0.9", "older"), ("0.1.113", "compatible")])
 def test_remote_up_automatically_updates_a_behind_palace_without_prompting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contract, relation
 ) -> None:
     """SPEC B.6 / M3FR makes the guarded, backup-first Palace update automatic."""
 
-    config = onboarding.NocturneConfig(
+    monkeypatch.setattr(onboarding, "API_CONTRACT_VERSION", "0.1.115")
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -806,13 +809,13 @@ def test_remote_up_automatically_updates_a_behind_palace_without_prompting(
     probes: list[str] = []
 
     def palace_status(
-        candidate: onboarding.NocturneConfig,
+        candidate: onboarding.OsimosConfig,
         *,
         stdout: io.StringIO,
     ) -> tuple[str, str]:
         assert output.getvalue() == f"{onboarding.PALACE_CHECKING_LINE}\n"
         probes.append("health")
-        return "0.0.9", "older"
+        return contract, relation
 
     def release_guard(**kwargs: object) -> object:
         assert output.getvalue() == f"{onboarding.PALACE_CHECKING_LINE}\n"
@@ -838,7 +841,7 @@ def test_remote_up_automatically_updates_a_behind_palace_without_prompting(
         == 0
     )
     assert "Updating your Palace" in output.getvalue()
-    assert "Nocturne is running" in output.getvalue()
+    assert "Osimos is running" in output.getvalue()
     assert output.getvalue().splitlines()[0] == onboarding.PALACE_CHECKING_LINE
     assert prompts == []
     assert probes == ["health", "guard", "deploy"]
@@ -848,10 +851,10 @@ def test_remote_up_acceptance_runs_full_deploy_with_the_same_consent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A-056, M2Z9, SPEC D.2 093, and SPEC B.6 rule 12 make an older-contract update
-    one plain `nocturne up` consent path.
+    one plain `osimos up` consent path.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -908,7 +911,7 @@ def test_remote_up_refuses_when_the_narrow_release_guard_cannot_be_read(
     remedy when the one startup guard fact cannot be observed.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -941,8 +944,8 @@ def test_remote_up_refuses_when_the_narrow_release_guard_cannot_be_read(
         )
 
     assert "update guard could not be checked" in str(error.value)
-    assert "`nocturne deploy --dry-run`" in str(error.value)
-    assert "`nocturne up` again" in str(error.value)
+    assert "`osimos deploy --dry-run`" in str(error.value)
+    assert "`osimos up` again" in str(error.value)
 
 
 def test_remote_up_refuses_newer_contract_without_offering_a_downgrade(
@@ -952,7 +955,7 @@ def test_remote_up_refuses_newer_contract_without_offering_a_downgrade(
     the stale app plainly and refuse a Palace downgrade.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -976,7 +979,7 @@ def test_remote_up_refuses_newer_contract_without_offering_a_downgrade(
         )
 
     assert str(error.value) == (
-        "This Nocturne app is older than your Palace. Upgrade Nocturne, then run nocturne up again."
+        "This Osimos app is older than your Palace. Upgrade Osimos, then run osimos up again."
     )
     assert "schema" not in str(error.value).lower()
     assert ">=" not in str(error.value)
@@ -1031,8 +1034,8 @@ def test_remote_palace_status_is_exactly_one_health_probe(
     """
 
     calls: list[tuple[str, str]] = []
-    config = onboarding.NocturneConfig(
-        home=Path("/tmp/nocturne-m2lc2"),
+    config = onboarding.OsimosConfig(
+        home=Path("/tmp/osimos-m2lc2"),
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
         database_password="unused-local-password",
@@ -1084,7 +1087,7 @@ def test_present_invalid_api_contract_refuses_before_prompt_or_start(
     contract without offering deploy and name the Palace-update plus doctor remedy.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -1111,14 +1114,14 @@ def test_present_invalid_api_contract_refuses_before_prompt_or_start(
 
     assert "invalid API contract version" in str(error.value)
     assert "Update the Palace software" in str(error.value)
-    assert "`nocturne doctor` again" in str(error.value)
+    assert "`osimos doctor` again" in str(error.value)
 
 
 @pytest.mark.parametrize(
     ("remote_contract", "relation", "exit_code", "message"),
     [
         ("0.0.9", "older", 1, "complete the automatic update"),
-        ("0.2.0", "newer", 2, "This Nocturne app is older than your Palace"),
+        ("0.2.0", "newer", 2, "This Osimos app is older than your Palace"),
     ],
 )
 def test_remote_doctor_matches_up_contract_skew_decisions(
@@ -1134,7 +1137,7 @@ def test_remote_doctor_matches_up_contract_skew_decisions(
     """
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         remote="https://spine.example.test",
         prompt=lambda _: "remote-bearer",
@@ -1152,7 +1155,7 @@ def test_remote_doctor_matches_up_contract_skew_decisions(
     )
     output = io.StringIO()
 
-    assert onboarding.doctor_nocturne(home=tmp_path, stdout=output) == exit_code
+    assert onboarding.doctor_osimos(home=tmp_path, stdout=output) == exit_code
     assert message in output.getvalue()
 
 
@@ -1164,7 +1167,7 @@ def test_remote_doctor_reports_malformed_contract_without_calling_palace_unreach
     reachable while doctor reports the exact fail-closed update remedy.
     """
 
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="openrouter-fixture",
         spine_token="palace-token",
@@ -1182,20 +1185,20 @@ def test_remote_doctor_reports_malformed_contract_without_calling_palace_unreach
     assert "Remote Palace: healthy" in rendered
     assert "Palace API contract: invalid" in rendered
     assert "Update the Palace software" in rendered
-    assert "`nocturne doctor` again" in rendered
+    assert "`osimos doctor` again" in rendered
     assert "Remote Palace is unreachable" not in rendered
 
 
-def test_up_adopts_an_existing_nocturne_without_starting_a_second_daemon(
+def test_up_adopts_an_existing_osimos_without_starting_a_second_daemon(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """SPEC D.2 099 makes an occupied Nocturne port an ordinary adopt-existing path."""
+    """SPEC D.2 099 makes an occupied Osimos port an ordinary adopt-existing path."""
 
     _initialized(tmp_path, monkeypatch)
     preflight = onboarding.DaemonPreflight(
         existing=True,
         web_assets="served",
-        port="owned by Nocturne",
+        port="owned by Osimos",
         toolchain="already running",
         failures=(),
     )
@@ -1209,7 +1212,7 @@ def test_up_adopts_an_existing_nocturne_without_starting_a_second_daemon(
     monkeypatch.setattr(onboarding, "_open_browser", lambda url, *, stdout: opened.append(url))
     output = io.StringIO()
 
-    assert onboarding.up_nocturne(home=tmp_path, stdout=output) == 0
+    assert onboarding.up_osimos(home=tmp_path, stdout=output) == 0
     assert "already running" in output.getvalue()
     assert opened == [onboarding.LOCAL_URL]
 
@@ -1220,14 +1223,14 @@ def test_up_and_doctor_share_every_daemon_preflight_failure(
     """SPEC D.2 099 requires doctor's startup dependency checks to be an up superset."""
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         remote="https://spine.example.test",
         prompt=lambda _: "remote-bearer",
         stdout=io.StringIO(),
     )
     refusal = (
-        "Port 8765 is occupied by another process; stop that process, then run `nocturne up` again."
+        "Port 8765 is occupied by another process; stop that process, then run `osimos up` again."
     )
     preflight = onboarding.DaemonPreflight(
         existing=False,
@@ -1244,9 +1247,9 @@ def test_up_and_doctor_share_every_daemon_preflight_failure(
     )
 
     with pytest.raises(onboarding.OnboardingError, match="Port 8765"):
-        onboarding.up_nocturne(home=tmp_path, stdout=io.StringIO())
+        onboarding.up_osimos(home=tmp_path, stdout=io.StringIO())
     output = io.StringIO()
-    assert onboarding.doctor_nocturne(home=tmp_path, stdout=output) == 2
+    assert onboarding.doctor_osimos(home=tmp_path, stdout=output) == 2
     assert f"Problem: {refusal}" in output.getvalue()
 
 
@@ -1279,13 +1282,13 @@ def test_up_refuses_a_read_only_journal_before_starting_services(
 
     try:
         with pytest.raises(onboarding.OnboardingError) as raised:
-            onboarding.up_nocturne(home=tmp_path, stdout=io.StringIO())
+            onboarding.up_osimos(home=tmp_path, stdout=io.StringIO())
     finally:
         transcript_root.chmod(0o700)
 
     assert "Conversation journal is not writable" in str(raised.value)
     assert "Fix that directory's permissions" in str(raised.value)
-    assert "`nocturne up`" in str(raised.value)
+    assert "`osimos up`" in str(raised.value)
 
 
 def test_remote_backup_uses_the_verified_owner_cloud_path(
@@ -1294,7 +1297,7 @@ def test_remote_backup_uses_the_verified_owner_cloud_path(
     """SPEC D.2 099 makes Rung 2 backup a verified on-demand Cloud SQL backup."""
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "environment-secret")
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=tmp_path,
         remote="https://spine.example.test",
         prompt=lambda _: "remote-bearer",
@@ -1310,7 +1313,7 @@ def test_remote_backup_uses_the_verified_owner_cloud_path(
     )
     output = io.StringIO()
 
-    assert onboarding.backup_nocturne(home=tmp_path, stdout=output) == receipt
+    assert onboarding.backup_osimos(home=tmp_path, stdout=output) == receipt
     assert commands == ["gcloud"]
     assert calls == [{"openrouter_key": "environment-secret", "home": tmp_path}]
     assert "Cloud SQL backup verified" in output.getvalue()
@@ -1330,14 +1333,14 @@ def test_start_refuses_read_only_working_folder(tmp_path, monkeypatch) -> None:
 
 
 def test_open_requires_reachability_before_launching_browser(tmp_path, monkeypatch) -> None:
-    """SPEC D.2 099 opens only a daemon identified as Nocturne."""
+    """SPEC D.2 099 opens only a daemon identified as Osimos."""
     events: list[str] = []
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.setenv("NOCTURNE_PORT", "8837")
-    onboarding.init_nocturne(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
+    monkeypatch.setenv("OSIMOS_PORT", "8837")
+    onboarding.init_osimos(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
     config = onboarding.load_config(home=tmp_path)
     checked = []
-    monkeypatch.setattr(onboarding, "_existing_nocturne", lambda url: checked.append(url) or True)
+    monkeypatch.setattr(onboarding, "_existing_osimos", lambda url: checked.append(url) or True)
     monkeypatch.setattr(
         onboarding.urllib.request,
         "urlopen",
@@ -1351,7 +1354,7 @@ def test_open_requires_reachability_before_launching_browser(tmp_path, monkeypat
         lambda url, *, stdout: events.append(f"open:{url}"),
     )
 
-    assert onboarding.open_nocturne(home=tmp_path, stdout=io.StringIO()) == 0
+    assert onboarding.open_osimos(home=tmp_path, stdout=io.StringIO()) == 0
     assert checked == ["http://127.0.0.1:8837"]
     assert events == ["open:http://127.0.0.1:8837"]
 
@@ -1360,12 +1363,12 @@ def test_open_on_a_down_daemon_names_the_one_startup_remedy(tmp_path, monkeypatc
     """SPEC D.2 099 and 095 require the down-daemon refusal to name its next action."""
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    onboarding.init_nocturne(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
-    monkeypatch.setattr(onboarding, "_existing_nocturne", lambda _url: False)
+    onboarding.init_osimos(home=tmp_path, prompt=lambda _: "n", stdout=io.StringIO())
+    monkeypatch.setattr(onboarding, "_existing_osimos", lambda _url: False)
     with pytest.raises(onboarding.OnboardingError) as error:
-        onboarding.open_nocturne(home=tmp_path, stdout=io.StringIO())
+        onboarding.open_osimos(home=tmp_path, stdout=io.StringIO())
 
-    assert str(error.value) == "Nocturne isn't running — run `nocturne up`."
+    assert str(error.value) == "Osimos isn't running — run `osimos up`."
 
 
 def test_readiness_stops_on_the_first_plain_web_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1382,7 +1385,7 @@ def test_readiness_stops_on_the_first_plain_web_refusal(monkeypatch: pytest.Monk
             503,
             "Service Unavailable",
             {},
-            io.BytesIO(b"Nocturne's web app is missing. Install Node.js, then run the web build."),
+            io.BytesIO(b"Osimos's web app is missing. Install Node.js, then run the web build."),
         )
 
     monkeypatch.setattr(onboarding.urllib.request, "urlopen", refuse)
@@ -1397,7 +1400,7 @@ def test_readiness_stops_on_the_first_plain_web_refusal(monkeypatch: pytest.Monk
 
     assert calls == 1
     assert str(error.value) == (
-        "Nocturne's web app is missing. Install Node.js, then run the web build."
+        "Osimos's web app is missing. Install Node.js, then run the web build."
     )
 
 
@@ -1415,7 +1418,7 @@ def test_interrupted_restore_reopens_with_every_conversation(tmp_path, monkeypat
             parent_id=None,
         )
     records = source.cloud_records()
-    config = onboarding.NocturneConfig(
+    config = onboarding.OsimosConfig(
         home=tmp_path / "home",
         openrouter_api_key="fixture",
         spine_token="fixture",

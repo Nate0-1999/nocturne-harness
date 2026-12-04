@@ -20,16 +20,24 @@ from harness.bundle import (
     set_vault,
 )
 from harness.envelope import generate_ulid
-from harness.onboarding import OnboardingError, _terminal_prompt
+from harness.onboarding import (
+    OnboardingError,
+    _terminal_prompt,
+    child_environment,
+    load_config,
+    osimos_home,
+    selected_home,
+)
 
 
-def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
+def bundle_osimos(args, *, stdout, stdin=sys.stdin):
     """A-084: the bundle folder, its vault and its tools, from the owner's terminal."""
+    home = selected_home(osimos_home())
     if args.command == "vault":
         value = (
             getpass.getpass(f"Value for {args.name} (hidden): ") if stdin.isatty() else stdin.read()
         )
-        path = set_vault(args.workflow, args.name, value.removesuffix("\n"))
+        path = set_vault(args.workflow, args.name, value.removesuffix("\n"), home)
         print(f"{args.name} is set in {path}.", file=stdout)
         return 0
     if args.command == "tool":
@@ -40,7 +48,8 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
             raise OnboardingError(f"No tool named {args.name} in {root / 'tools'}.")
         try:
             return subprocess.run(
-                [str(tool), *args.arguments], env={**os.environ, **read_vault(definition.name)}
+                [str(tool), *args.arguments],
+                env=child_environment(home, {**os.environ, **read_vault(definition.name, home)}),
             ).returncode
         except OSError as exc:
             raise OnboardingError(f"tools/{args.name} did not run: {exc}") from exc
@@ -60,17 +69,17 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
         }
         (root / "workflow.json").write_text(json.dumps(recipe, indent=2) + "\n")
         (root / "keys.example").write_text(
-            "# One key NAME per line. Set each value with: nocturne vault set <workflow> <NAME>\n"
+            "# One key NAME per line. Set each value with: osimos vault set <workflow> <NAME>\n"
         )
         print(
             f"Bundle folder ready: {root}\n"
             "Edit workflow.json, add skills under .agents/skills and executables under tools, "
-            f"then run: nocturne workflow check {root}",
+            f"then run: osimos workflow check {root}",
             file=stdout,
         )
         return 0
     if args.action == "check":
-        definition, record = check(root)
+        definition, record = check(root, home)
     else:
         definition, record = bundle_definition(root), bundle_record(root)
         archive = Path.cwd() / f"{root.name}.tar"
@@ -84,18 +93,19 @@ def bundle_nocturne(args, *, stdout, stdin=sys.stdin):
     for wall in definition.allow:
         print(f"  allow {wall}", file=stdout)
     if args.action == "check":
-        print(f"Ready. Save it with: nocturne jobs save {root}", file=stdout)
+        print(f"Ready. Save it with: osimos jobs save {root}", file=stdout)
     return 0
 
 
-def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
+def jobs_osimos(args, *, stdout, prompt=_terminal_prompt):
     action, target = args.action, args.target
     method, path, body = "GET", "/v1/jobs", None
+    daemon_url = args.daemon_url or load_config().local_url
     if action != "list" and not target:
         raise OnboardingError("Supply a recipe JSON file, bundle folder, job ID or run ID.")
     if action == "save":
         if Path(target).expanduser().is_dir():
-            definition, _ = check(Path(target).expanduser().resolve())
+            definition, _ = check(Path(target).expanduser().resolve(), selected_home(osimos_home()))
         else:
             try:
                 definition = WorkflowDefinition.model_validate_json(Path(target).read_text())
@@ -124,7 +134,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
                 raise OnboardingError("Not saved: the declared grants were not confirmed.")
             body["grants_confirmed"] = True
         if args.job_id:
-            snapshot = _request(args.daemon_url, "GET", "/v1/jobs", None)
+            snapshot = _request(daemon_url, "GET", "/v1/jobs", None)
             job = next((job for job in snapshot["jobs"] if job["job_id"] == job_id), None)
             if job is None:
                 raise OnboardingError("Saved workflow not found.")
@@ -133,7 +143,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
         method, path = "POST", f"/v1/jobs/{target}/run"
     elif action == "stop":
         method, path = "POST", f"/v1/job-runs/{target}/stop"
-    result = _request(args.daemon_url, method, path, body)
+    result = _request(daemon_url, method, path, body)
     if action == "list":
         _print_jobs(result, stdout)
         return 0
@@ -144,7 +154,7 @@ def jobs_nocturne(args, *, stdout, prompt=_terminal_prompt):
 def _print_jobs(snapshot, stdout):
     """One line per saved job: the ID to run it by, its name, schedule and last outcome."""
     if not snapshot["jobs"]:
-        print("No saved jobs. Save one with `nocturne jobs save recipe.json`.", file=stdout)
+        print("No saved jobs. Save one with `osimos jobs save recipe.json`.", file=stdout)
     for job in snapshot["jobs"]:
         definition = job["definition"]
         if definition.get("cron"):
@@ -177,4 +187,4 @@ def _request(url, method, path, body):
     except urllib.error.HTTPError as exc:
         raise OnboardingError(f"Jobs refused: {exc.read().decode()}") from exc
     except (OSError, urllib.error.URLError) as exc:
-        raise OnboardingError("Nocturne is unavailable; start it with nocturne up.") from exc
+        raise OnboardingError("Osimos is unavailable; start it with osimos up.") from exc

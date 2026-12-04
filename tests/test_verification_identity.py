@@ -25,7 +25,7 @@ from harness.spine_client import QueueDecisionRequest, SpineClient, SpineClientE
 def initialize(home, monkeypatch, *, verification=True):
     monkeypatch.setattr(onboarding, "ensure_browser_runtime", lambda home: home / "tools")
     monkeypatch.setattr(onboarding, "browser_runtime_is_ready", lambda home: True)
-    onboarding.init_nocturne(
+    onboarding.init_osimos(
         home=home,
         verification=verification,
         environ={"OPENROUTER_API_KEY": "test-key", "SPINE_TOKEN": "test-token"},
@@ -39,7 +39,7 @@ def initialize(home, monkeypatch, *, verification=True):
 def test_verification_daemon_cannot_list_owner_memories(tmp_path, monkeypatch):
     """PLAN M3VI / SPEC C.4: the daemon, never the browser, supplies principal scope."""
     config = initialize(tmp_path / "verification", monkeypatch)
-    assert config.principal_id.startswith("nocturne-verification-")
+    assert config.principal_id.startswith("osimos-verification-")
     environment = config.process_environment({"PRINCIPAL_ID": "local"})
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
@@ -139,14 +139,14 @@ def test_nondefault_home_env_keeps_all_daemon_files_out_of_owner_home(tmp_path, 
     fake_user = tmp_path / "user"
     fake_user.mkdir()
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_user))
-    monkeypatch.delenv("NOCTURNE_HOME", raising=False)
+    monkeypatch.delenv("OSIMOS_HOME", raising=False)
     monkeypatch.delenv("PRINCIPAL_ID", raising=False)
     config = initialize(tmp_path / "verification", monkeypatch)
     settings = HarnessSettings(
         _env_file=config.path, chat_model="openrouter:fixture/chat", model_context_tokens=32_000
     )
-    assert settings.nocturne_home == config.home
-    assert onboarding._parse_config(config.path)["NOCTURNE_HOME"] == str(config.home)
+    assert settings.osimos_home == config.home
+    assert onboarding._parse_config(config.path)["OSIMOS_HOME"] == str(config.home)
 
     async def unused(_messages, _info):
         yield "unused"
@@ -175,7 +175,7 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
     policy_file.write_text(json.dumps(saved))
     settings = HarnessSettings(
         _env_file=None,
-        nocturne_home=tmp_path,
+        osimos_home=tmp_path,
         chat_model="openai:gpt-4o-mini",
         openai_api_key=SecretStr("test-key"),
         openrouter_api_key=None,
@@ -210,31 +210,44 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
         assert client.get("/v1/model-policies").json()["policy_errors"] == {}
 
 
-def test_verification_init_refuses_default_or_existing_owner_home(tmp_path, monkeypatch):
-    """SPEC D.2 113b / M3VI: verification must never adopt or modify an owner's home."""
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    with pytest.raises(onboarding.OnboardingError, match="disposable folder"):
-        onboarding.init_nocturne(verification=True, environ={})
-    assert not (tmp_path / ".nocturne").exists()
+def test_verification_init_refuses_existing_owner_home(tmp_path, monkeypatch):
+    """SPEC D.2 113b: verification setup cannot replace an owner's identity."""
     owner = initialize(tmp_path / "owner", monkeypatch, verification=False)
     before = owner.path.read_bytes()
     with pytest.raises(onboarding.OnboardingError, match="fresh folder"):
         initialize(owner.home, monkeypatch)
     assert owner.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("default_name", [".nocturne", ".osimos"])
+@pytest.mark.parametrize(
+    "scope",
+    [
+        "nocturne-verification-",
+        "osimos-verification-",
+        "nocturne-deploy-verify-",
+        "osimos-deploy-verify-",
+    ],
+)
+def test_verification_scope_stays_out_of_default_homes(tmp_path, monkeypatch, default_name, scope):
+    """SPEC D.2 113b: historical and current deploy probes belong in disposable homes."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    with pytest.raises(onboarding.OnboardingError, match="disposable folder"):
+        onboarding.init_osimos(home=tmp_path / default_name, verification=True, environ={})
     settings = HarnessSettings(
         _env_file=None,
-        principal_id="nocturne-verification-test",
-        nocturne_home=tmp_path / ".nocturne",
+        principal_id=scope + "test",
+        osimos_home=tmp_path / default_name,
     )
     with pytest.raises(ValueError, match="disposable folder"):
         create_dev_app(tmp_path, settings=settings)
-    assert not (tmp_path / ".nocturne").exists()
+    assert not (tmp_path / default_name).exists()
 
 
 def test_up_and_doctor_refuse_to_adopt_a_different_running_identity(tmp_path, monkeypatch):
     """PLAN M3VI / SPEC D.2 099: port reuse must not silently open the owner's rack."""
     config = initialize(tmp_path / "verification", monkeypatch)
-    monkeypatch.setattr(onboarding, "_existing_nocturne", lambda _url: True)
+    monkeypatch.setattr(onboarding, "_existing_osimos", lambda _url: True)
     monkeypatch.setattr(
         onboarding.urllib.request,
         "urlopen",
@@ -248,8 +261,8 @@ def test_up_and_doctor_refuse_to_adopt_a_different_running_identity(tmp_path, mo
         ),
     )
     assert onboarding._daemon_preflight(config).failures
-    with pytest.raises(onboarding.OnboardingError, match="Another Nocturne identity"):
-        onboarding.up_nocturne(home=config.home, open_browser=False)
+    with pytest.raises(onboarding.OnboardingError, match="Another Osimos identity"):
+        onboarding.up_osimos(home=config.home, open_browser=False)
 
 
 @pytest.mark.asyncio
@@ -339,7 +352,7 @@ def test_foreign_queue_http_decision_is_plain_ownership_refusal(tmp_path, monkey
     settings = HarnessSettings(
         _env_file=None,
         principal_id="nocturne-verification-m3st",
-        nocturne_home=tmp_path,
+        osimos_home=tmp_path,
         spine_url="https://palace.example.test",
         spine_token="test-token",
     )

@@ -33,15 +33,16 @@ from harness.deploy import (
     GcloudDeployBackend,
 )
 from harness.onboarding import (
-    NocturneConfig,
     OnboardingError,
+    OsimosConfig,
     _atomic_write_config,
     _write_config,
     load_config,
-    nocturne_home,
+    osimos_home,
 )
 
-_SERVICE_PREFIX = "nocturne-palace-"
+_SERVICE_PREFIX = "osimos-palace-"
+_PREVIOUS_PREFIX = "nocturne-palace-"
 
 
 def palace_home(home: Path, name: str) -> Path:
@@ -61,22 +62,24 @@ def palace_for_url(url: str) -> str | None:
     service = label.rsplit("-", 2 if zone == "a.run.app" else 1)[0]
     if service == CLOUD_RUN_SERVICE:
         return "main"
-    name = service.removeprefix(_SERVICE_PREFIX)
-    if name != service and re.fullmatch(r"[a-z][a-z0-9-]{0,29}", name):
-        return name
+    for prefix in (_SERVICE_PREFIX, _PREVIOUS_PREFIX):
+        if service.startswith(prefix):
+            name = service[len(prefix) :]
+            if re.fullmatch(r"[a-z][a-z0-9-]{0,29}", name):
+                return name
     return None
 
 
 class PalaceCloud(GcloudDeployBackend):
     """Reuse deploy's credential handling, SQL proxy and private secret transport."""
 
-    def __init__(self, config: NocturneConfig):
+    def __init__(self, config: OsimosConfig):
         super().__init__(image_tag="palaces", openrouter_key=config.openrouter_api_key)
 
     def command(self, *args: str):
         return self._json_document(("gcloud", *args, f"--project={PROJECT_ID}", "--format=json"))
 
-    def services(self) -> dict[str, dict]:
+    def services(self, *, checking: str | None = None) -> dict[str, dict]:
         rows = self._json_list(
             (
                 "gcloud",
@@ -91,10 +94,34 @@ class PalaceCloud(GcloudDeployBackend):
         result = {}
         for service in rows:
             metadata = service["metadata"]
-            name = metadata.get("labels", {}).get("nocturne-palace")
+            labels = metadata.get("labels", {})
+            name = labels.get("osimos-palace", labels.get("nocturne-palace"))
             if metadata["name"] == CLOUD_RUN_SERVICE:
                 name = "main"
+            elif (
+                not name
+                and checking
+                and metadata["name"]
+                in (
+                    _SERVICE_PREFIX + checking,
+                    _PREVIOUS_PREFIX + checking,
+                )
+            ):
+                raise OnboardingError(
+                    f"Palace {checking} already exists. Check its recorded service."
+                )
             if name:
+                if name != "main" and metadata["name"] not in (
+                    _SERVICE_PREFIX + name,
+                    _PREVIOUS_PREFIX + name,
+                ):
+                    raise OnboardingError("Palace label does not match its service name.")
+                if name == "main" and metadata["name"] != CLOUD_RUN_SERVICE:
+                    raise OnboardingError("The main Palace label belongs to another service.")
+                if name in result:
+                    raise OnboardingError(
+                        f"Multiple services claim Palace {name}; check its custody."
+                    )
                 result[name] = service
         return result
 
@@ -105,10 +132,8 @@ class PalaceCloud(GcloudDeployBackend):
             raise OnboardingError("The main Palace cannot be dropped or replaced.")
         return f"{_SERVICE_PREFIX}{name}"
 
-    def token(self, name: str) -> str:
-        return self._access_secret(
-            SPINE_TOKEN_SECRET if name == "main" else f"{self.resource(name)}-token"
-        )
+    def token(self, name: str, service: str) -> str:
+        return self._access_secret(SPINE_TOKEN_SECRET if name == "main" else f"{service}-token")
 
     def database_url(self, name: str, port: int) -> str:
         from sqlalchemy.engine import make_url
@@ -120,13 +145,11 @@ class PalaceCloud(GcloudDeployBackend):
             hide_password=False
         )
 
-    def create(self, name: str, config: NocturneConfig, home: Path) -> dict:
+    def create(self, name: str, config: OsimosConfig, home: Path) -> dict:
         resource = self.resource(name)
-        services = self.services()
+        services = self.services(checking=name)
         if name in services:
-            raise OnboardingError(
-                f"Palace {name} already exists. Use `nocturne palace use {name}`."
-            )
+            raise OnboardingError(f"Palace {name} already exists. Use `osimos palace use {name}`.")
         main = services.get("main")
         if main is None:
             raise OnboardingError("Deploy your main Palace before creating another Palace.")
@@ -191,7 +214,7 @@ class PalaceCloud(GcloudDeployBackend):
             f"SPINE_TOKEN={resource}-token:latest,SPINE_OPENAI_API_KEY={OPENROUTER_SECRET}:latest",
             f"--set-env-vars=SPINE_EMBED_BASE_URL={EMBED_BASE_URL},"
             f"SPINE_EMBED_MODEL={EMBED_MODEL},SPINE_OWNER_PRINCIPAL_ID={principal}",
-            f"--labels=nocturne-palace={name}",
+            f"--labels=osimos-palace={name}",
             "--allow-unauthenticated",
             "--no-invoker-iam-check",
             "--quiet",
@@ -202,7 +225,7 @@ class PalaceCloud(GcloudDeployBackend):
             if response.status_code != 200:
                 raise OnboardingError(
                     f"Palace {name} was created but is not healthy (HTTP {response.status_code}). "
-                    f"Its custody record is saved; use `nocturne palace drop {name}` to remove it."
+                    f"Its custody record is saved; use `osimos palace drop {name}` to remove it."
                 )
         _write_config(
             replace(
@@ -213,8 +236,9 @@ class PalaceCloud(GcloudDeployBackend):
                 spine_url=url,
                 spine_token=token,
                 principal_id=principal,
-                machine_id=f"palace-agent-{uuid.uuid4()}",
+                machine_id=f"osimos-{uuid.uuid4()}",
                 postgres_volume=None,
+                database_project=None,
                 transcript_backup=False,
             )
         )
@@ -241,10 +265,11 @@ class PalaceCloud(GcloudDeployBackend):
             return asyncio.run(count(self.database_url(record["database"], port)))
 
     def drop(self, name: str, record: dict) -> None:
-        resource = self.resource(name)
-        if record["database"] != resource.replace("-", "_") or record["service"] != resource:
-            raise OnboardingError("Palace custody record does not match its name.")
-        if name in self.services():
+        resource = _recorded_service(name, record)
+        service = self.services(checking=name).get(name)
+        if service:
+            if service["metadata"]["name"] != resource:
+                raise OnboardingError("The listed service differs from the Palace custody record.")
             self.command("run", "services", "delete", resource, f"--region={REGION}", "--quiet")
         # Deleted Cloud Run revisions can retain pooled connections while draining.
         # Terminate only sessions on the explicitly named disposable database.
@@ -285,10 +310,20 @@ class PalaceCloud(GcloudDeployBackend):
                 self.command("secrets", "delete", f"{resource}-{suffix}", "--quiet")
 
 
-def palace_nocturne(
+def _recorded_service(name: str, record: dict) -> str:
+    current = PalaceCloud.resource(name)
+    service = record.get("service")
+    if service not in (current, _PREVIOUS_PREFIX + name) or record.get(
+        "database"
+    ) != service.replace("-", "_"):
+        raise OnboardingError("Palace custody record does not match its name.")
+    return service
+
+
+def palace_osimos(
     action: str, name: str | None, *, stdout: TextIO = sys.stdout, prompt=input, cloud=None
 ) -> int:
-    root = nocturne_home()
+    root = osimos_home()
     config = load_config(home=root)
     cloud = cloud or PalaceCloud(config)
     if action == "list":
@@ -303,7 +338,7 @@ def palace_nocturne(
         cloud.create(name, config, home)
         print(
             f"Created Palace {name} in {time.monotonic() - started:.1f}s. "
-            f"Run `nocturne palace use {name}`.",
+            f"Run `osimos palace use {name}`.",
             file=stdout,
         )
     elif action == "use":
@@ -312,6 +347,7 @@ def palace_nocturne(
             raise OnboardingError(f"No Palace named {name} exists in your project.")
         if not (home / "env").is_file():
             service = services[name]
+            resource = service["metadata"]["name"]
             environment = service["spec"]["template"]["spec"]["containers"][0].get("env", [])
             principal = next(
                 (
@@ -328,15 +364,15 @@ def palace_nocturne(
                     palace_name=name,
                     palace_mode="remote",
                     spine_url=service["status"]["url"],
-                    spine_token=cloud.token(name),
+                    spine_token=cloud.token(name, resource),
                     principal_id=principal,
-                    machine_id=f"palace-agent-{uuid.uuid4()}",
+                    machine_id=f"osimos-{uuid.uuid4()}",
                     postgres_volume=None,
+                    database_project=None,
                     transcript_backup=False,
                 )
             )
             if name != "main":
-                resource = cloud.resource(name)
                 _atomic_write_config(
                     home / "custody.json",
                     json.dumps(
@@ -353,7 +389,7 @@ def palace_nocturne(
                     + "\n",
                 )
         _atomic_write_config(root / "palace-selection", name + "\n")
-        print(f"Selected Palace {name}. Restart `nocturne up` to use it.", file=stdout)
+        print(f"Selected Palace {name}. Restart `osimos up` to use it.", file=stdout)
     elif action == "drop":
         cloud.resource(name)  # Main is refused before reading or mutating anything.
         if config.palace_name == name:
@@ -362,9 +398,7 @@ def palace_nocturne(
         if not receipt.is_file():
             raise OnboardingError(f"No custody record for {name}; no resources were removed.")
         record = json.loads(receipt.read_text())
-        resource = cloud.resource(name)
-        if record["database"] != resource.replace("-", "_") or record["service"] != resource:
-            raise OnboardingError("Palace custody record does not match its name.")
+        _recorded_service(name, record)
         count = cloud.memory_count(record)
         try:
             answer = prompt(

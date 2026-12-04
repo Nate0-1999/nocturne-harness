@@ -18,7 +18,7 @@ from pathlib import Path
 
 from spine.jobs import BundleRecord, BundleTool, WorkflowDefinition
 
-from harness.onboarding import OnboardingError, _atomic_write_config, nocturne_home
+from harness.onboarding import OnboardingError, _atomic_write_config, osimos_home
 from harness.toolset import ToolsetError
 
 _PARTS = ("workflow.json", "keys.example", "tools", ".agents/skills")
@@ -33,7 +33,7 @@ def vault_path(workflow: str, home: Path | None = None) -> Path:
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", workflow).strip("-.")
     if not name:
         raise OnboardingError("Name the workflow whose vault this is.")
-    return (home or nocturne_home()) / "vault" / f"{name}.env"
+    return (home or osimos_home()) / "vault" / f"{name}.env"
 
 
 def read_vault(workflow: str, home: Path | None = None) -> dict[str, str]:
@@ -44,7 +44,7 @@ def read_vault(workflow: str, home: Path | None = None) -> dict[str, str]:
         # WALL credentials / A-084: an agent's shell cannot read the vault.
         raise OnboardingError(
             "The vault is sealed from an agent's shell. In a saved job, run a bundle tool as "
-            "one plain command: nocturne tool run <name> [args]."
+            "one plain command: osimos tool run <name> [args]."
         ) from exc
     return dict(line.split("=", 1) for line in lines if "=" in line)
 
@@ -53,7 +53,7 @@ def set_vault(workflow: str, name: str, value: str, home: Path | None = None) ->
     if not _KEY_NAME.fullmatch(name):
         raise OnboardingError("A key name is letters, digits and underscores, like API_KEY.")
     if not value or "\n" in value:
-        raise OnboardingError("Pipe the key's value, one line, into `nocturne vault set`.")
+        raise OnboardingError("Pipe the key's value, one line, into `osimos vault set`.")
     values = {**read_vault(workflow, home), name: value}
     path = vault_path(workflow, home)
     _atomic_write_config(path, "".join(f"{key}={item}\n" for key, item in values.items()))
@@ -121,13 +121,13 @@ def key_names(root: Path) -> list[str]:
             # Never echo the line: it may hold a value someone pasted by mistake.
             raise OnboardingError(
                 "keys.example lists key NAMES only, one per line; values go in the vault "
-                "with `nocturne vault set`."
+                "with `osimos vault set`."
             )
         names.append(name.strip())
     return names
 
 
-def _summary(tool: Path) -> str:
+def _summary(tool: Path, home: Path) -> str:
     """The first line the tool prints for --help: what the agent reads about it."""
     if not os.access(tool, os.X_OK):
         raise OnboardingError(f"tools/{tool.name} is not executable; run chmod +x on it.")
@@ -138,7 +138,10 @@ def _summary(tool: Path) -> str:
             text=True,
             timeout=30,
             stdin=subprocess.DEVNULL,
-            env={name: os.environ[name] for name in _TOOL_ENVIRONMENT if name in os.environ},
+            env={
+                **{name: os.environ[name] for name in _TOOL_ENVIRONMENT if name in os.environ},
+                "OSIMOS_HOME": str(home),
+            },
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise OnboardingError(f"tools/{tool.name} --help did not run: {exc}") from exc
@@ -151,12 +154,12 @@ def _summary(tool: Path) -> str:
     return lines[0][:200]
 
 
-def bundle_record(root: Path) -> BundleRecord:
+def bundle_record(root: Path, home: Path | None = None) -> BundleRecord:
     tools = root / "tools"
     return BundleRecord(
         digest=digest(root),
         tools=[
-            BundleTool(name=tool.name, summary=_summary(tool))
+            BundleTool(name=tool.name, summary=_summary(tool, (home or osimos_home()).resolve()))
             for tool in (sorted(tools.iterdir()) if tools.is_dir() else [])
             if tool.is_file() and tool.name not in _LITTER
         ],
@@ -167,13 +170,13 @@ def bundle_record(root: Path) -> BundleRecord:
 def check(root: Path, home: Path | None = None) -> tuple[WorkflowDefinition, BundleRecord]:
     """The recipe is valid, every tool runs, and every named key is in the vault."""
     definition = bundle_definition(root)
-    record = bundle_record(root)
+    record = bundle_record(root, home)
     held = read_vault(definition.name, home)
     if missing := [name for name in record.keys if name not in held]:
         raise OnboardingError(
             "The vault lacks "
             + ", ".join(missing)
-            + f". Set each with: nocturne vault set {shlex.quote(definition.name)} <NAME>"
+            + f". Set each with: osimos vault set {shlex.quote(definition.name)} <NAME>"
         )
     return definition, record
 
@@ -185,25 +188,33 @@ class SealedTools:
     directory: Path
     names: frozenset[str]
     workflow: str
+    home: Path | None = None
 
     @classmethod
-    def seal(cls, root: Path, record: BundleRecord, workflow: str) -> SealedTools:
+    def seal(
+        cls, root: Path, record: BundleRecord, workflow: str, *, home: Path | None = None
+    ) -> SealedTools:
         if digest(root) != record.digest:
             # ADR-015: only what the owner saved runs with the owner's keys.
             raise ValueError(
                 "The bundle changed since it was saved; save its folder again with "
-                "`nocturne jobs save <folder> --job-id <id>`."
+                "`osimos jobs save <folder> --job-id <id>`."
             )
-        directory = Path(tempfile.mkdtemp(prefix="nocturne-tools-"))
+        directory = Path(tempfile.mkdtemp(prefix="osimos-tools-"))
         if (root / "tools").is_dir():
             shutil.copytree(root / "tools", directory / "tools")
-        return cls(directory, frozenset(tool.name for tool in record.tools), workflow)
+        return cls(
+            directory,
+            frozenset(tool.name for tool in record.tools),
+            workflow,
+            (home or osimos_home()).resolve(),
+        )
 
     def close(self) -> None:
         shutil.rmtree(self.directory, ignore_errors=True)
 
     def call(self, command: object) -> list[str] | None:
-        """The tool and its arguments when the whole command is `nocturne tool run …`."""
+        """The tool and its arguments when the whole command is `osimos tool run …`."""
         if not isinstance(command, str):
             return None
         lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
@@ -212,7 +223,7 @@ class SealedTools:
             words = list(lexer)
         except ValueError:
             return None
-        if words[:3] != ["nocturne", "tool", "run"]:
+        if words[:1] not in (["osimos"], ["nocturne"]) or words[1:3] != ["tool", "run"]:
             return None
         if len(words) < 4 or words[3] not in self.names:
             raise ToolsetError(
@@ -220,14 +231,14 @@ class SealedTools:
             )
         if any(word and _OPERATORS.issuperset(word) for word in words):
             raise ToolsetError(
-                "Run a bundle tool as one plain command, `nocturne tool run <name> [args]`, "
+                "Run a bundle tool as one plain command, `osimos tool run <name> [args]`, "
                 "with no pipe or redirect; its output comes back to you."
             )
         return words[3:]
 
     async def run(self, call: list[str], *, cwd: Path, timeout: float | None) -> str:
         """Owner's code, outside the agent's fence; the keys exist in this process only."""
-        vault = read_vault(self.workflow)
+        vault = read_vault(self.workflow, self.home)
         process = await asyncio.create_subprocess_exec(
             str(self.directory / "tools" / call[0]),
             *call[1:],
@@ -238,6 +249,7 @@ class SealedTools:
             env={
                 **{name: os.environ[name] for name in _TOOL_ENVIRONMENT if name in os.environ},
                 **vault,
+                "OSIMOS_HOME": str(self.home or osimos_home()),
             },
             start_new_session=True,
         )

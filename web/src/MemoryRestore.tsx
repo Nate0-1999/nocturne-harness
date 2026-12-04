@@ -70,7 +70,7 @@ export function MemoryRestore() {
     <div className="app-settings-actions"><Button action="restore" type="button" data-tooltip-detail="Preview a local Palace backup before restoring anything." onClick={() => void open()}>Restore memories</Button></div>
     <dialog ref={dialog} className="memory-restore-dialog" aria-labelledby="memory-restore-title">
       <h2 id="memory-restore-title">Roll back these memories?</h2>
-      {backups?.length === 0 && <p>Run <code>nocturne backup</code> to add a backup.</p>}
+      {backups?.length === 0 && <p>Run <code>osimos backup</code> to add a backup.</p>}
       {backups !== null && backups.length > 0 && <label>Backup <Select data-tooltip-detail="The backup to roll back to, newest first." value={backup} disabled={busy} onChange={(event) => {
         setBackup(event.target.value); setPreview(null); setError(''); setCopyStatus('')
       }}>{backups.map((item) => <option key={item.backup_id} value={item.backup_id}>
@@ -92,15 +92,15 @@ export function MemoryRestore() {
         </section>)}
         <h3>Records · now → after restore</h3>
         <ul>{preview.manifest.event_counts.map((count) => <li key={count.table}>{EVENT_NAMES[count.table] ?? 'Other records'}: {count.current} → {count.candidate}</li>)}</ul>
-        <p>Stop Nocturne, then run the copied restore command.</p>
+        <p>Stop Osimos, then run the copied restore command.</p>
         <Button type="button" data-tooltip-detail="Copy the command for this backup; it rechecks the list and asks before restoring." onClick={() => {
           setCopyStatus('')
-          void navigator.clipboard.writeText(`nocturne restore ${preview.backup_id}`)
+          void navigator.clipboard.writeText(`osimos restore ${preview.backup_id}`)
             .then(() => setCopyStatus('Restore command copied.'))
             .catch(() => setCopyStatus('The command could not be copied. Allow clipboard access and try again.'))
         }}>Copy restore command</Button>
         {copyStatus && <p role="status">{copyStatus}</p>}
-        <p>Restoring uses a command so Nocturne stays stopped while the Palace is replaced.</p>
+        <p>Restoring uses a command so Osimos stays stopped while the Palace is replaced.</p>
       </>}
       <Button action="close" type="button" data-tooltip-detail="Close without restoring anything." onClick={() => dialog.current?.close()} />
     </dialog>

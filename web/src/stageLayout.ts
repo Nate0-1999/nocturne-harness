@@ -1,15 +1,15 @@
 import type { RackScope } from './rackLayout'
 import { installedRackPlugins, type CustomRackModuleId } from './rackPlugins.ts'
 
-export const STAGE_LAYOUT_STORAGE_KEY = 'nocturne.stage.layout.v5'
-export const STAGE_SAVED_SET_STORAGE_KEY = 'nocturne.stage.saved-set.v5'
-const LEGACY_STAGE_V4_LAYOUT_STORAGE_KEY = 'nocturne.stage.layout.v4'
-const LEGACY_STAGE_V4_SAVED_SET_STORAGE_KEY = 'nocturne.stage.saved-set.v4'
-const LEGACY_STAGE_V3_LAYOUT_STORAGE_KEY = 'nocturne.stage.layout.v3'
-const LEGACY_STAGE_V3_SAVED_SET_STORAGE_KEY = 'nocturne.stage.saved-set.v3'
-const LEGACY_STAGE_LAYOUT_STORAGE_KEY = 'nocturne.stage.layout.v2'
-const LEGACY_STAGE_SAVED_SET_STORAGE_KEY = 'nocturne.stage.saved-set.v2'
-const LEGACY_RACK_LAYOUT_STORAGE_KEY = 'nocturne.rack.layout.v1'
+export const STAGE_LAYOUT_STORAGE_KEY = 'osimos.stage.layout.v5'
+export const STAGE_SAVED_SET_STORAGE_KEY = 'osimos.stage.saved-set.v5'
+const LEGACY_STAGE_V4_LAYOUT_STORAGE_KEY = 'osimos.stage.layout.v4'
+const LEGACY_STAGE_V4_SAVED_SET_STORAGE_KEY = 'osimos.stage.saved-set.v4'
+const LEGACY_STAGE_V3_LAYOUT_STORAGE_KEY = 'osimos.stage.layout.v3'
+const LEGACY_STAGE_V3_SAVED_SET_STORAGE_KEY = 'osimos.stage.saved-set.v3'
+const LEGACY_STAGE_LAYOUT_STORAGE_KEY = 'osimos.stage.layout.v2'
+const LEGACY_STAGE_SAVED_SET_STORAGE_KEY = 'osimos.stage.saved-set.v2'
+const LEGACY_RACK_LAYOUT_STORAGE_KEY = 'osimos.rack.layout.v1'
 const LEGACY_STAGE_COLUMNS = 32
 const LEGACY_STAGE_ROWS = 22
 const STAGE_COORDINATE_SCALE = 2
@@ -549,7 +549,7 @@ export function openingStageCamera(
   return readable.zoom >= 0.75 ? readable : FACTORY_STAGE_LAYOUT.layers[0]!.camera
 }
 
-const OPENING_CAMERA_STORAGE_KEY = 'nocturne.stage.opening-camera.v1'
+const OPENING_CAMERA_STORAGE_KEY = 'osimos.stage.opening-camera.v1'
 
 /** M3W5B-33: the Work layer is framed for this window until the owner moves its camera. A
  * camera still equal to the factory one, or to the last automatic frame, is re-framed for the

@@ -20,11 +20,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from harness.config import HarnessSettings
 from harness.context_window import ReturnShare, bounds_from
 from harness.model_policy import parse_model_policy
+from harness.onboarding import osimos_home
 from harness.supervisor import SupervisorError, WorkerSupervisor
 
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 # F177 (M4AH): workers and judges keep the app's home; it names a folder, not a secret.
-_SAFE_ENVIRONMENT = ("PATH", "LANG", "LC_ALL", "TMPDIR", "NOCTURNE_HOME")
+_SAFE_ENVIRONMENT = ("PATH", "LANG", "LC_ALL", "TMPDIR", "OSIMOS_HOME")
 
 
 class ConductorError(RuntimeError):
@@ -500,6 +501,10 @@ SearchClock = Callable[[], float]
 
 class Conductor:
     """The one fully booted mind coordinating bounded worker attempts."""
+
+    @property
+    def worker_environment(self) -> dict[str, str]:
+        return self._environment.copy()
 
     def __init__(
         self,
@@ -1629,6 +1634,7 @@ def _scrub_environment(environment: Mapping[str, str]) -> dict[str, str]:
         for key in _SAFE_ENVIRONMENT
         if isinstance((value := environment.get(key)), str) and value
     }
+    scrubbed["OSIMOS_HOME"] = str(osimos_home(environment))
     scrubbed["PYTHONUNBUFFERED"] = "1"
     return scrubbed
 

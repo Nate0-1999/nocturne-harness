@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 def _native_names(title: str, project_id: str) -> tuple[str, str]:
     title = title.strip()
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].rstrip("-")
-    return title or "Nocturne conversation", f"nocturne-{slug or 'conversation'}-{project_id[:8]}"
+    return title or "Osimos conversation", f"osimos-{slug or 'conversation'}-{project_id[:8]}"
 
 
 class SubscriptionTurns:
@@ -108,7 +108,7 @@ class SubscriptionTurns:
         observer = NativeTurn(client, thread, message, emit)
         if fresh:
             await emit.text(
-                f"{source['name']} controls its own actions outside Nocturne’s fence.\n\n"
+                f"{source['name']} controls its own actions outside Osimos’s fence.\n\n"
             )
         send = asyncio.create_task(
             client.launch(binding["native_project"], thread, message, text, selection, title)
@@ -182,7 +182,7 @@ class NativeTurn:
         if item["status"] == "pending" and item["id"] not in self.declined:
             await self.client.decline(self.thread, item["id"])
             self.declined.add(item["id"])
-            await self.emit.text("\nNocturne declined the tool’s approval request.\n")
+            await self.emit.text("\nOsimos declined the tool’s approval request.\n")
 
     async def sync(self):
         projection = await self.projection()

@@ -2,6 +2,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from harness.symphony_runtime import remove_kept_worktrees
 
 
@@ -9,7 +11,10 @@ def _git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def test_completed_symphony_worktrees_leave_and_their_commits_stay_reachable(tmp_path):
+@pytest.mark.parametrize("worktree_dir", [".osimos-worktrees", ".nocturne-worktrees"])
+def test_completed_symphony_worktrees_leave_and_their_commits_stay_reachable(
+    tmp_path, worktree_dir
+):
     """P3 / M3HW (M3W5B-13): seven small Symphonies left 17 GB of worktrees; a completed one's
     worktrees are removed beyond the newest `keep`, each attempt's commit kept under a ref."""
     root, home = tmp_path / "project", tmp_path / "home"
@@ -31,10 +36,10 @@ def test_completed_symphony_worktrees_leave_and_their_commits_stay_reachable(tmp
     products = {}
     branches = {}
     for symphony_id in ("older", "newer", "running"):
-        attempt = root / ".nocturne-worktrees" / symphony_id / "step-1-round-1" / "attempt-1"
+        attempt = root / worktree_dir / symphony_id / "step-1-round-1" / "attempt-1"
         _git(root, "worktree", "add", "-q", "--detach", str(attempt), "HEAD")
         git_dir = Path(_git(attempt, "rev-parse", "--absolute-git-dir"))
-        branches[symphony_id] = f"nocturne-worktrees/{git_dir.name}/work"
+        branches[symphony_id] = f"{worktree_dir[1:]}/{git_dir.name}/work"
         _git(attempt, "checkout", "-qb", branches[symphony_id])
         (attempt / "work.txt").write_text(symphony_id)
         _git(attempt, "add", "work.txt")
@@ -67,16 +72,16 @@ def test_completed_symphony_worktrees_leave_and_their_commits_stay_reachable(tmp
 
     removed = remove_kept_worktrees(home, ["older", "newer"], keep=1)
 
-    worktrees = root / ".nocturne-worktrees"
+    worktrees = root / worktree_dir
     assert removed == [worktrees / "older"]
     assert not (worktrees / "older").exists()
     assert (worktrees / "newer" / "step-1-round-1" / "attempt-1" / "work.txt").exists()
     assert (worktrees / "running").exists()
-    assert "/.nocturne-worktrees/older/" not in _git(root, "worktree", "list")
-    ref = "refs/nocturne/symphonies/older/step-1-round-1/attempt-1"
+    assert f"/{worktree_dir}/older/" not in _git(root, "worktree", "list")
+    ref = "refs/osimos/symphonies/older/step-1-round-1/attempt-1"
     assert _git(root, "rev-parse", ref) == commits["older"]
     assert _git(root, "rev-parse", f"{ref}-product") == products["older"]
-    remaining = _git(root, "for-each-ref", "--format=%(refname)", "refs/heads/nocturne-worktrees/")
+    remaining = _git(root, "for-each-ref", "--format=%(refname)", f"refs/heads/{worktree_dir[1:]}/")
     assert f"refs/heads/{branches['older']}" not in remaining
     assert f"refs/heads/{branches['running']}" in remaining
     assert (home / "symphonies" / "older" / "step-1-round-1" / "attempt-1" / "completion").exists()

@@ -108,7 +108,7 @@ def _app(
     seed_discovery_root: Path | None = None,
 ):
     state_home = tmp_path / machine_id
-    monkeypatch.setenv("NOCTURNE_HOME", str(state_home))
+    monkeypatch.setenv("OSIMOS_HOME", str(state_home))
     settings = HarnessSettings(
         _env_file=None,
         spine_token="test-token",

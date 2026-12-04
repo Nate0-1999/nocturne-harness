@@ -32,11 +32,11 @@ class ToolInventory(BaseModel):
 
 def inventory(context: MemoryToolContext) -> ToolInventory:
     """Use the same tool functions and adopted skill catalog as the runner. [PLAN M3TH]"""
-    harness_version = version("nocturne-harness")
+    harness_version = version("osimos-harness")
     upstream_version = version("pydantic-ai-harness")
     browser_version = version("playwright")
     entries = []
-    own_source = f"https://github.com/Nate0-1999/nocturne-harness/tree/v{harness_version}"
+    own_source = f"https://github.com/Nate0-1999/osimos-harness/tree/v{harness_version}"
     for tool in DEFAULT_MEMORY_FEATURE.definition.tools:
         entries.append(
             ToolInventoryEntry(
@@ -53,7 +53,7 @@ def inventory(context: MemoryToolContext) -> ToolInventory:
         if name in {"navigate", "click", "type", "read_page", "screenshot"}:
             release, source = browser_version, "https://github.com/microsoft/playwright-python"
         elif name == "move":
-            release, source = harness_version, "https://github.com/Nate0-1999/nocturne-harness"
+            release, source = harness_version, "https://github.com/Nate0-1999/osimos-harness"
         else:
             release, source = upstream_version, "https://github.com/pydantic/pydantic-ai-harness"
         entries.append(

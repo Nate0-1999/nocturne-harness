@@ -12,7 +12,8 @@ from harness.spine_client import ListMemoriesParams, MemoryGraphQuery, SpineClie
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("feed", ["graph", "spend"])
-async def test_active_projection_scopes_reuse_validated_bodies(feed):
+@pytest.mark.parametrize("brand", ["Nocturne", "Osimos"])
+async def test_active_projection_scopes_reuse_validated_bodies(feed, brand):
     """A-035 / ADR-024: nine scopes retain separate validators and serialize overlapping reads."""
     sent = []
     active = 0
@@ -30,9 +31,9 @@ async def test_active_projection_scopes_reuse_validated_bodies(feed):
             await asyncio.sleep(0)
             key = req.content.decode() if feed == "graph" else str(req.url)
             tag = str(uuid5(NAMESPACE_URL, key))
-            sent.append(req.headers["X-Nocturne-Revision"])
+            sent.append(req.headers[f"X-{brand}-Revision"])
             if sent[-1] == tag:
-                return httpx.Response(204, headers={"X-Nocturne-As-Of": later})
+                return httpx.Response(204, headers={f"X-{brand}-As-Of": later})
             payload = (
                 {
                     "graph_edge_sim": 0.5,
@@ -44,7 +45,7 @@ async def test_active_projection_scopes_reuse_validated_bodies(feed):
                 else {"window_minutes": 60, "threads": [], "purposes": []}
             )
             return httpx.Response(
-                200, json={"as_of": first, **payload}, headers={"X-Nocturne-Revision": tag}
+                200, json={"as_of": first, **payload}, headers={f"X-{brand}-Revision": tag}
             )
         finally:
             active -= 1
@@ -74,7 +75,7 @@ async def test_palace_without_revision_header_receives_full_reads():
     sent = []
 
     def handle(request):
-        sent.append(request.headers["X-Nocturne-Revision"])
+        sent.append(request.headers["X-Osimos-Revision"])
         return httpx.Response(
             200,
             json={
@@ -111,14 +112,14 @@ async def test_mirror_offsets_share_one_graph_until_its_idle_deadline(monkeypatc
     monkeypatch.setattr(loop, "call_later", timer)
 
     def handle(request):
-        revision = request.headers["X-Nocturne-Revision"]
+        revision = request.headers["X-Osimos-Revision"]
         sent.append(revision)
         timestamp = "2026-01-01T00:00:00Z"
         if revision:
-            return httpx.Response(204, headers={"X-Nocturne-As-Of": timestamp})
+            return httpx.Response(204, headers={"X-Osimos-As-Of": timestamp})
         return httpx.Response(
             200,
-            headers={"X-Nocturne-Revision": "revision"},
+            headers={"X-Osimos-Revision": "revision"},
             json={
                 "as_of": timestamp,
                 "graph_edge_sim": 0.5,
@@ -148,7 +149,7 @@ async def test_malformed_unchanged_answer_is_rejected():
             httpx.Response(204),
             httpx.Response(
                 200,
-                headers={"X-Nocturne-Revision": "r"},
+                headers={"X-Osimos-Revision": "r"},
                 json={
                     "as_of": "2026-01-01T00:00:00Z",
                     "graph_edge_sim": 0.5,
@@ -194,9 +195,7 @@ async def test_daemon_forwards_progress_cursor_to_the_palace(tmp_path, monkeypat
     monkeypatch.setattr(
         visualization, "mount_visualization_routes", lambda app, **kw: mounted.update(kw)
     )
-    settings = HarnessSettings(
-        nocturne_home=tmp_path, principal_id="p", machine_id="m", agent_id="a"
-    )
+    settings = HarnessSettings(osimos_home=tmp_path, principal_id="p", machine_id="m", agent_id="a")
     async with SpineClient(
         "http://palace.test", "fixture", transport=httpx.MockTransport(handle)
     ) as client:

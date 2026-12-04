@@ -536,3 +536,10 @@ async def test_cli_generated_seed_ids_are_scoped_before_the_palace_write() -> No
         ids.append((await service.ingest(upload)).batch_uid)
     assert ids[0] == ids[1]
     assert ids[0] != ids[2]
+
+
+def test_published_seed_identity_is_stable_across_palace_versions():
+    """A-033: a seed retried on the previous Palace addresses its original stored batch."""
+    assert str(seed_batch_uid("notes.md", "# Rules\n", principal_id="owner")) == (
+        "481efb20-72bd-8e9f-87bd-23df46904c3f"
+    )

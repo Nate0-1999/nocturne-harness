@@ -2,13 +2,13 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "nocturne",
+      "name": "osimos",
       "runtimeExecutable": "env",
       "runtimeArgs": [
-        "NOCTURNE_HOME=/private/tmp/nocturne-preview/home",
+        "OSIMOS_HOME=/private/tmp/osimos-preview/home",
         "uv",
         "run",
-        "nocturne",
+        "osimos",
         "up",
         "--no-open"
       ],

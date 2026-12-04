@@ -346,7 +346,7 @@ class TranscriptJournal:
                         raise TranscriptJournalUnavailable(
                             f"Conversation journal for thread {thread_id} changes image "
                             f"attachment {prompt_id}. Restore the journal from a verified backup "
-                            "before starting Nocturne."
+                            "before starting Osimos."
                         )
                     return existing.view
                 encoded = self._encode_record(
@@ -538,7 +538,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal cannot be read at {self._root}. "
-                    "Fix that directory, then run `nocturne up` again."
+                    "Fix that directory, then run `osimos up` again."
                 ) from exc
 
             hydrated: list[HydratedTranscript] = []
@@ -740,7 +740,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal cannot be read at {self._root}. "
-                    "Fix that directory, then run `nocturne up` again."
+                    "Fix that directory, then run `osimos up` again."
                 ) from exc
             for filename in set(self._catalog_cache) - set(stamps):
                 del self._catalog_cache[filename]
@@ -1224,7 +1224,7 @@ class TranscriptJournal:
             )
             created = True
             os.fchmod(descriptor, 0o600)
-            self._write_all(descriptor, b"nocturne journal preflight\n")
+            self._write_all(descriptor, b"osimos journal preflight\n")
             os.fsync(descriptor)
         except BaseException as exc:
             failure = exc
@@ -1254,7 +1254,7 @@ class TranscriptJournal:
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal is not writable at {self._root}. "
-                "Fix that directory's permissions, then run `nocturne up` again."
+                "Fix that directory's permissions, then run `osimos up` again."
             ) from failure
 
     def _hydrate_file(self, filename: str) -> HydratedTranscript | None:
@@ -1268,6 +1268,7 @@ class TranscriptJournal:
         thread_id: str | None = None
         latest_messages: dict[str, dict[str, Any]] = {}
         recovered_runs: dict[str, str] = {}
+        run_authors: dict[str, str] = {}
         attachments: dict[str, ImageAttachment] = {}
         message_image_rows: list[tuple[str, object, bool, object]] = []
         tail_message_id: str | None = None
@@ -1314,7 +1315,7 @@ class TranscriptJournal:
                     # WALL files / A-121: a malformed saved message invalidates this history.
                     raise TranscriptJournalUnavailable(
                         "Conversation journal contains an unreadable transcript. "
-                        "Restore the journal from a verified backup before starting Nocturne."
+                        "Restore the journal from a verified backup before starting Osimos."
                     )
                 try:
                     message_id = self._message_id(message)
@@ -1387,13 +1388,20 @@ class TranscriptJournal:
                         f"Conversation journal for thread {candidate} duplicates image attachment "
                         f"{attachment.prompt_id}. Restore the journal from a verified backup "
                         "before "
-                        "starting Nocturne."
+                        "starting Osimos."
                     )
                 attachments[attachment.prompt_id] = attachment
             elif row.get("record_type") == "event":
                 event = row.get("event")
                 if isinstance(event, dict):
                     resolved_model = self._resolved_model(event, resolved_model)
+                    if event.get("type") == "run.started" and isinstance(
+                        event.get("payload"), dict
+                    ):
+                        run_id = event["payload"].get("run_id")
+                        author = event.get("agent_id")
+                        if isinstance(run_id, str) and isinstance(author, str):
+                            run_authors[run_id] = author
             elif row.get("record_type") == "thread_context":
                 candidate_project = row.get("project_key")
                 try:
@@ -1403,7 +1411,7 @@ class TranscriptJournal:
                     raise TranscriptJournalUnavailable(
                         f"Conversation journal for thread {candidate} has an invalid project "
                         "context. Restore the journal from a verified backup before starting "
-                        "Nocturne."
+                        "Osimos."
                     ) from exc
                 raw_label = row.get("project_label")
                 raw_root = row.get("workspace_root")
@@ -1423,7 +1431,7 @@ class TranscriptJournal:
                     # WALL files / M3TL: restore the recorded workspace grant.
                     raise TranscriptJournalUnavailable(
                         f"Conversation journal for thread {candidate} changes project context. "
-                        "Restore the journal from a verified backup before starting Nocturne."
+                        "Restore the journal from a verified backup before starting Osimos."
                     )
                 project_key = canonical_project
                 if raw_label is not None:
@@ -1467,6 +1475,12 @@ class TranscriptJournal:
             # WALL files / A-121: a missing completed record can hide an entire message.
             raise TranscriptJournalUnavailable("Conversation journal contains an unreadable row.")
 
+        # Published journals carry the author on run.started, keyed by the assistant message ID.
+        for run_id, author in run_authors.items():
+            message = latest_messages.get(run_id)
+            if message and message.get("role") == "assistant":
+                message.setdefault("agent_id", author)
+
         # Validate every immutable message revision, not only the latest one.
         # A later compact snapshot cannot repair an earlier attachment conflict.
         for message_id, role, has_view, raw_view in message_image_rows:
@@ -1478,7 +1492,7 @@ class TranscriptJournal:
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal for thread {thread_id or 'unknown'} drops image view "
                     f"{message_id}. Restore the journal from a verified backup before starting "
-                    "Nocturne."
+                    "Osimos."
                 )
             try:
                 view = ImageView.model_validate(raw_view)
@@ -1488,14 +1502,14 @@ class TranscriptJournal:
                     f"Conversation journal for thread {thread_id or 'unknown'} has an invalid "
                     "image "
                     f"view for {message_id}. Restore the journal from a verified backup before "
-                    "starting Nocturne."
+                    "starting Osimos."
                 ) from exc
             if role != "user" or attachment is None or attachment.view != view:
                 # WALL files / A-052: preserve exact image bytes and their message link.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal for thread {thread_id or 'unknown'} cannot match image "
                     f"attachment {message_id} to its compact view. Restore the journal from a "
-                    "verified backup before starting Nocturne."
+                    "verified backup before starting Osimos."
                 )
 
         if not rows:
@@ -1520,13 +1534,13 @@ class TranscriptJournal:
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 "Conversation journal contains an unreadable transcript. "
-                "Restore the journal from a verified backup before starting Nocturne."
+                "Restore the journal from a verified backup before starting Osimos."
             )
         if not saw_tail or (tail_message_id is None and not saw_cursor_move):
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal for thread {thread_id} has no durable tail. "
-                "Restore the journal from a verified backup before starting Nocturne."
+                "Restore the journal from a verified backup before starting Osimos."
             )
 
         branch: list[dict[str, Any]] = []
@@ -1537,7 +1551,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal for thread {thread_id} contains a history cycle. "
-                    "Restore the journal from a verified backup before starting Nocturne."
+                    "Restore the journal from a verified backup before starting Osimos."
                 )
             visited.add(cursor)
             message = latest_messages.get(cursor)
@@ -1545,7 +1559,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     f"Conversation journal for thread {thread_id} is missing a parent message. "
-                    "Restore the journal from a verified backup before starting Nocturne."
+                    "Restore the journal from a verified backup before starting Osimos."
                 )
             branch.append(message)
             parent_id = message.get("parentId")
@@ -1601,7 +1615,7 @@ class TranscriptJournal:
             # WALL files / A-052: preserve exact image bytes and their message link.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal for thread {thread_id} has an invalid image attachment. "
-                "Restore the journal from a verified backup before starting Nocturne."
+                "Restore the journal from a verified backup before starting Osimos."
             )
         try:
             image = ImageInput.model_validate(
@@ -1623,14 +1637,14 @@ class TranscriptJournal:
             # WALL files / A-052: preserve exact image bytes and their message link.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal for thread {thread_id} has an invalid image attachment "
-                f"{prompt_id}. Restore the journal from a verified backup before starting Nocturne."
+                f"{prompt_id}. Restore the journal from a verified backup before starting Osimos."
             ) from exc
         if image.view() != view:
             # WALL files / A-052: preserve exact image bytes and their message link.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal for thread {thread_id} has a digest-mismatched image "
                 f"attachment {prompt_id}. Restore the journal from a verified backup before "
-                "starting Nocturne."
+                "starting Osimos."
             )
         return ImageAttachment(prompt_id=prompt_id, view=view, data=image.decoded_bytes())
 
@@ -1648,12 +1662,12 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     "Conversation journal contains a non-file transcript. "
-                    "Replace it with a verified journal file, then run `nocturne up` again."
+                    "Replace it with a verified journal file, then run `osimos up` again."
                 ) from exc
             # WALL files / D.2 082: reject an unsafe journal before appending.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal cannot read {filename}. "
-                "Fix that file, then run `nocturne up` again."
+                "Fix that file, then run `osimos up` again."
             ) from exc
         os.close(root_descriptor)
         locked = False
@@ -1662,7 +1676,7 @@ class TranscriptJournal:
                 # WALL files / D.2 082: reject an unsafe journal before appending.
                 raise TranscriptJournalUnavailable(
                     "Conversation journal contains a non-file transcript. "
-                    "Replace it with a verified journal file, then run `nocturne up` again."
+                    "Replace it with a verified journal file, then run `osimos up` again."
                 )
             fcntl.flock(descriptor, fcntl.LOCK_EX)
             locked = True
@@ -1847,7 +1861,7 @@ class TranscriptJournal:
             # WALL files / A-121: refuse a shared directory that cannot be opened.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal cannot be read at {self._root}. "
-                "Fix that directory's permissions, then run `nocturne up` again."
+                "Fix that directory's permissions, then run `osimos up` again."
             ) from exc
         except OSError as exc:
             if exc.errno in {ELOOP, ENOTDIR}:
@@ -1863,7 +1877,7 @@ class TranscriptJournal:
             # WALL files / A-121: shared read and search access are mandatory.
             raise TranscriptJournalUnavailable(
                 f"Conversation journal cannot be read or searched at {self._root}. "
-                "Fix that directory's permissions, then run `nocturne up` again."
+                "Fix that directory's permissions, then run `osimos up` again."
             )
         try:
             os.fchmod(descriptor, 0o700)

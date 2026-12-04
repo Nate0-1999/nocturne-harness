@@ -113,7 +113,7 @@ def test_progressive_instructions_are_complete_but_cannot_read_outside_credentia
 
 @pytest.mark.asyncio
 async def test_in_process_toolset_owns_location_and_presence(tmp_path: Path) -> None:
-    """ADR-013 keeps the adopted implementation behind Nocturne's typed seam."""
+    """ADR-013 keeps the adopted implementation behind Osimos's typed seam."""
 
     child = tmp_path / "child"
     child.mkdir()
@@ -307,7 +307,7 @@ async def test_strict_reads_and_credentials_remain_walled(tmp_path: Path) -> Non
 async def test_shell_is_one_shot_os_fenced_and_remote_state_walled(tmp_path: Path) -> None:
     """ADR-013, ADR-015: shell is one shot os fenced and remote state walled. M3GD / SPEC B.6
     r14: exercised refusal: "That command may leave this project or change remote state. Ask
-    the owner to run it explicitly outside Nocturne.".
+    the owner to run it explicitly outside Osimos.".
     """
     if not Path("/usr/bin/sandbox-exec").is_file():
         pytest.skip("the standing hard shell fence is macOS sandbox-exec")
@@ -358,7 +358,7 @@ async def test_shell_scratch_leaves_the_repo_and_a_fenced_agent_stays_inside(
     finally:
         await toolset.close()
 
-    scratch_dir = Path(re.search(r"/\S*nocturne-shell-[^\s/]+", scratch.content).group())
+    scratch_dir = Path(re.search(r"/\S*osimos-shell-[^\s/]+", scratch.content).group())
     assert scratch.success and list(root.iterdir()) == []
     assert not scratch_dir.exists()
     assert not walk.success and walk.boundary == "location"
@@ -425,7 +425,7 @@ async def test_worktree_worker_creates_a_folder_and_commits_without_touching_par
     )
     toolset = await open_standard_toolset(cwd=attempt, workspace_root=attempt, fence_reads=True)
     try:
-        namespace = "nocturne-worktrees/attempt"
+        namespace = "osimos-worktrees/attempt"
         # F154: provision the namespace as the supervisor does before sandboxed tools start.
         subprocess.run(
             ["git", "-C", str(attempt), "checkout", "-qb", f"{namespace}/work"], check=True
@@ -485,7 +485,7 @@ async def test_a_fresh_clone_shell_keeps_tool_caches_in_scratch_and_names_the_do
     assert "venv-ok" in venv.content and (tmp_path / ".venv").is_dir(), venv.content
     assert "Operation not permitted" in other.content and not (tmp_path / "other").exists()
     assert offline.content.endswith(
-        "Nocturne's shell has no network access, so this command could not download what it "
+        "Osimos's shell has no network access, so this command could not download what it "
         "needs. Tell the person to run it once in their own terminal, where downloads work: "
         f"cd {(tmp_path / 'tests').resolve()} && {lookup}"
     ), offline.content
@@ -818,15 +818,20 @@ async def test_commands_the_agent_starts_inherit_the_apps_home(
 ) -> None:
     """F177: an agent-written test ran the doctor from the terminal against the owner's
     ~/.nocturne because the terminal was not handed the app's home; the terminal and a
-    background shell now both see NOCTURNE_HOME. [ADR-013, P3]"""
+    background shell now both see OSIMOS_HOME. [ADR-013, P3]"""
     if not Path("/usr/bin/sandbox-exec").is_file():
         pytest.skip("the standing hard shell fence is macOS sandbox-exec")
     home = tmp_path / "app-home"
-    monkeypatch.setenv("NOCTURNE_HOME", str(home))
-    toolset = await open_standard_toolset(cwd=tmp_path, workspace_root=tmp_path)
+    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "retired"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "parent"))
+    toolset = await open_standard_toolset(home=home, cwd=tmp_path, workspace_root=tmp_path)
     try:
-        terminal = await toolset.execute("bash", {"command": 'echo "home=$NOCTURNE_HOME"'})
-        started = await toolset.execute("start_shell", {"command": 'echo "bg-home=$NOCTURNE_HOME"'})
+        terminal = await toolset.execute(
+            "bash", {"command": 'echo "home=$OSIMOS_HOME;old=${NOCTURNE_HOME+set}"'}
+        )
+        started = await toolset.execute(
+            "start_shell", {"command": 'echo "bg-home=$OSIMOS_HOME;old=${NOCTURNE_HOME+set}"'}
+        )
         command_id = started.content.split("ID: ", 1)[1].split(".", 1)[0]
         for _ in range(100):
             background = await toolset.execute("read_shell", {"command_id": command_id})
@@ -836,8 +841,8 @@ async def test_commands_the_agent_starts_inherit_the_apps_home(
     finally:
         await toolset.close()
 
-    assert f"home={home}" in terminal.content
-    assert f"bg-home={home}" in background.content
+    assert f"home={home};old=" in terminal.content and "old=set" not in terminal.content
+    assert f"bg-home={home};old=" in background.content and "old=set" not in background.content
 
 
 @pytest.mark.asyncio
@@ -901,13 +906,13 @@ async def test_a_folder_named_from_the_workspace_root_is_found_from_a_sibling(
 
 
 def test_the_harness_repository_offers_its_own_skill_where_skills_are_found() -> None:
-    """M3W5B FL-069/FL-190 FAIL (F158): asked for the nocturne-plugin-contributor skill in the
+    """M3W5B FL-069/FL-190 FAIL (F158): asked for the osimos-plugin-contributor skill in the
     harness repository, the agent could not load it; skills/ is not an upstream library path,
     so .agents/skills points at it (the adopted capability's path, whole)."""
 
     libraries = discover_skill_libraries(ROOT)
     assert (ROOT / "skills").resolve() in libraries
-    assert "nocturne-plugin-contributor" in {skill.id for skill in adopted_skills(libraries)}
+    assert "osimos-plugin-contributor" in {skill.id for skill in adopted_skills(libraries)}
 
 
 @pytest.mark.asyncio

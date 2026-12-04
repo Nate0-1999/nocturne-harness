@@ -152,6 +152,13 @@ def _compose_command(config: object) -> Iterator[list[str]]:
         ]
 
 
+def compose_environment(command: list[str]) -> dict[str, str] | None:
+    if command[:2] != ["docker", "compose"]:
+        return None
+    # Compose gives the shell precedence over --env-file, including the physical volume.
+    return {k: v for k, v in os.environ.items() if not k.startswith(("OSIMOS_", "NOCTURNE_"))}
+
+
 def _run(
     command: list[str],
     *,
@@ -164,6 +171,7 @@ def _run(
             command,
             check=True,
             stdin=stdin,
+            env=compose_environment(command),
             stdout=stdout,
             stderr=subprocess.PIPE,
             text=text,
@@ -316,12 +324,12 @@ def inspect_local_palace(config: object) -> DoctorReport:
         home_mode = stat.S_IMODE(home.stat().st_mode)
         config_mode = stat.S_IMODE(Path(getattr(config, "path")).stat().st_mode)
         if home_mode != 0o700:
-            failures.append(f"Nocturne home permissions are {home_mode:o}; expected 700.")
+            failures.append(f"Osimos home permissions are {home_mode:o}; expected 700.")
         if config_mode != 0o600:
-            failures.append(f"Nocturne config permissions are {config_mode:o}; expected 600.")
+            failures.append(f"Osimos config permissions are {config_mode:o}; expected 600.")
         storage = local_storage_snapshot(home)
     except OSError:
-        raise LifecycleError("Doctor could not inspect the local Nocturne home.") from None
+        raise LifecycleError("Doctor could not inspect the local Osimos home.") from None
 
     journal_bytes = storage.journal_bytes
     backup_bytes = storage.backup_bytes
@@ -446,7 +454,7 @@ def create_local_backup(
                 text=True,
             )
             if "postgres" not in str(running.stdout).splitlines():
-                raise LifecycleError("The local Palace is not running. Run `nocturne up` first.")
+                raise LifecycleError("The local Palace is not running. Run `osimos up` first.")
             with archive.open("wb") as archive_handle:
                 os.fchmod(archive_handle.fileno(), 0o600)
                 _run(
@@ -568,9 +576,9 @@ def prepare_local_restore(config: object, backup_id: str) -> PreparedRestore:
                 "volume",
                 "create",
                 "--label",
-                "io.nocturne.managed=true",
+                "io.osimos.managed=true",
                 "--label",
-                f"io.nocturne.restore={restore_id}",
+                f"io.osimos.restore={restore_id}",
                 candidate_volume,
             ],
             stdout=subprocess.DEVNULL,
@@ -743,7 +751,7 @@ def _require_running_postgres(compose: list[str]) -> None:
         text=True,
     )
     if "postgres" not in str(running.stdout).splitlines():
-        raise LifecycleError("The local Palace is not running. Run `nocturne up` first.")
+        raise LifecycleError("The local Palace is not running. Run `osimos up` first.")
 
 
 def _upgrade_restore_candidate(config: object, container: str) -> None:
