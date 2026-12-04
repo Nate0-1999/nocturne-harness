@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRackPlugin, useRackSnapshot } from './rack'
 import { Button, Chip, EmptyState, ModuleHeader } from './kit'
 import { MemoryCard } from './MemoryCard'
+import { RequestLegend, RequestMarks, type RequestTrace } from './SwarmRequest'
 import './assets/profiler.css'
 
 /** SD-098: the owner's profiler. One row for the kickoff agent, its sub-agents (and a Symphony's
@@ -24,7 +25,7 @@ interface Agent {
   children: Agent[]
 }
 interface RunEntry { id: string; start: number; end: number | null; task: string }
-interface Profile { now: number; runs: RunEntry[]; run: Agent | null }
+interface Profile { unavailable?: boolean; now: number; runs: RunEntry[]; run: Agent | null; swarm?: RequestTrace }
 
 const KIND_WORDS: Record<StepKind, string> = { model: 'Model wait', tool: 'Tool', skill: 'Skill', memory: 'Memory check' }
 const LABEL_CHARACTER_PX = 6.6
@@ -72,6 +73,7 @@ function Profiler({ threadId }: { threadId: string | null }) {
   const { events, query } = useRackPlugin()
   const [profile, setProfile] = useState<Profile | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
+  const [dismissed, setDismissed] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [failed, setFailed] = useState(false)
@@ -95,14 +97,16 @@ function Profiler({ threadId }: { threadId: string | null }) {
   }), [events])
 
   const run = profile?.run ?? null
-  const live = run !== null && running(run)
+  const incomplete = profile?.swarm?.incomplete_state
+  const live = run !== null && !incomplete && running(run)
+  const watchingRequest = !!profile?.swarm && (opened !== null || ((profile.swarm.standalone || !!incomplete) && dismissed !== run?.id))
   useEffect(() => {
-    if (!live) return
+    if (incomplete || (!live && !watchingRequest)) return
     const timer = globalThis.setTimeout(() => setRefresh((value) => value + 1), 1000)
     return () => globalThis.clearTimeout(timer)
-  }, [live, refresh])
+  }, [live, watchingRequest, incomplete, refresh])
 
-  const shown = run !== null && (live || opened !== null) ? run : null
+  const shown = run !== null && (live || opened !== null || watchingRequest) ? run : null
   const charted = shown !== null
   useEffect(() => {
     const element = chart.current
@@ -112,7 +116,7 @@ function Profiler({ threadId }: { threadId: string | null }) {
     return () => observer.disconnect()
   }, [charted])
 
-  const now = profile?.now ?? 0
+  const now = (incomplete ? run?.end : profile?.now) ?? 0
   const start = shown?.start ?? 0
   const span = shown ? Math.max(latest(shown, now) - start, 0.001) : 1
   const picked = shown && chosen ? find(shown, chosen) : null
@@ -163,18 +167,20 @@ function Profiler({ threadId }: { threadId: string | null }) {
 
   const finished = profile?.runs.filter((entry) => entry.end !== null).slice().reverse() ?? []
   return <section className="profiler-instrument" aria-label="Agent profiler">
-    <ModuleHeader title="Profiler" detail={shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
-      {shown && (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>)}
+    <ModuleHeader title="Profiler" detail={shown && incomplete ? (incomplete === 'interrupted' ? 'Interrupted' : 'Finished run') : shown ? `${live ? 'Running' : 'Finished run'} · ${seconds(span)}` : undefined}>
+      {shown && (profile?.swarm
+        ? <RequestLegend trace={profile.swarm} />
+        : (Object.keys(KIND_WORDS) as StepKind[]).map((kind) => <Chip key={kind} className="profiler-key" data-kind={kind}>{KIND_WORDS[kind]}</Chip>))}
       {shown && !live && <Button action="close" iconOnly type="button" data-tooltip="Close" data-tooltip-detail="Close this run and list the finished runs."
-        onClick={() => { setOpened(null); setChosen(null) }} />}
+        onClick={() => { setDismissed(shown.id); setOpened(null); setChosen(null) }} />}
     </ModuleHeader>
     {failed && <p role="alert">The profile could not be loaded. Reload to try again.</p>}
-    {shown && <div className="profiler-chart" ref={chart} data-testid="profiler-chart" data-live={live || undefined}>
-      <ol>{row(shown, 0)}</ol>
+    {shown && !(profile?.swarm && failed) && <div className="profiler-chart" ref={chart} data-testid="profiler-chart" data-live={live || undefined}>
+      {profile?.swarm && threadId ? <RequestMarks thread={threadId} trace={profile.swarm} now={now} /> : <ol>{row(shown, 0)}</ol>}
     </div>}
     {picked?.given && <GoingIn agent={picked} onClose={() => setChosen(null)} />}
     {!shown && profile && <>
-      <EmptyState title={threadId ? 'No agents are running in this conversation.' : 'Select a conversation to profile its agents.'} />
+      <EmptyState title={profile.unavailable ? 'Trace unavailable.' : threadId ? 'No agents are running in this conversation.' : 'Select a conversation to profile its agents.'} />
       {finished.length > 0 && <ol className="profiler-runs" aria-label="Finished runs">
         {finished.map((entry) => <li key={entry.id}>
           <Button variant="bare" type="button" data-testid="profiler-run" data-tooltip-detail="Open this finished run's agents and times."

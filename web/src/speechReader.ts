@@ -2,7 +2,7 @@ import { speechSentences } from './speechText'
 
 export const readingRates = [1, 1.25, 1.5, 2, 2.5, 3]
 export function storedRate(scope: string | undefined) {
-  const rate = Number(localStorage.getItem(`nocturne.reading-rate:${scope}`))
+  const rate = Number(localStorage.getItem(`osimos.reading-rate:${scope}`))
   return readingRates.includes(rate) ? rate : 1
 }
 

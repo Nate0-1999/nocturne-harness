@@ -320,12 +320,17 @@
 }
 
 /* FL-205: the conversation chip's model mark, whole words only. */
-.thread-item__model {
+.thread-item__model,
+.thread-item__recovery {
   grid-column: 1 / -1;
   min-width: 0;
   color: var(--dim);
   font-family: var(--data-font);
   font-size: var(--text-sm);
+}
+
+.thread-item__recovery {
+  color: var(--muted);
 }
 
 .catalog-note {

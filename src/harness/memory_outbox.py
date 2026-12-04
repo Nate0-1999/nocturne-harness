@@ -1,6 +1,6 @@
 """M4BW (SD-082, FL-165): Palace writes made while the cloud Palace was unreachable.
 
-Each write is one file under the Nocturne home, named in queue order, so nothing is lost on a
+Each write is one file under the Osimos home, named in queue order, so nothing is lost on a
 restart. On reconnect they go to the Palace oldest first, through its own write law; the first
 that cannot reach it stops the push and keeps itself and everything after it. A write the
 Palace refuses comes back as a card with its words, never a silent drop. No merge happens here:

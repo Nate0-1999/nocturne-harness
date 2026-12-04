@@ -565,6 +565,66 @@ async def test_a_lost_request_is_retried_only_where_resending_is_safe(monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["gate", "autonomous"])
+async def test_only_an_existing_conversation_can_use_the_published_palaces_old_agent(mode):
+    """A-030 preserves the old thread identity when a previous remote Palace enforces it."""
+    import json
+
+    import httpx
+
+    from harness.spine_client import SpineClient, SpineProblemError
+
+    requests = []
+
+    def answer(request):
+        data = json.loads(request.content)
+        requests.append(data)
+        if data["agent_id"] == "nocturne":
+            return httpx.Response(
+                200,
+                json={
+                    "injection_id": data["thread_id"],
+                    "snapshot_ts": "2026-07-17T12:00:00Z",
+                    "scorer_version": "v0",
+                    "injected": [],
+                    "near_misses": [],
+                    "final_block": None,
+                    "memory_allocation": memory_allocation().model_dump(mode="json"),
+                },
+            )
+        return httpx.Response(
+            409,
+            headers={"Content-Type": "application/problem+json"},
+            json={
+                "status": 409,
+                "title": "Conflict",
+                "detail": "The thread ID is already assigned to different request metadata.",
+            },
+        )
+
+    request = InjectPrepareRequest(
+        thread_id="12345678-1234-5678-1234-567812345678",
+        mode=mode,
+        agent_id="osimos",
+        principal_id="owner",
+        machine_id="machine",
+        prompt="hello",
+        model_context_tokens=1000,
+    )
+    async with SpineClient(
+        "http://palace.test", "fixture", transport=httpx.MockTransport(answer)
+    ) as client:
+        if mode == "gate":
+            with pytest.raises(SpineProblemError):
+                await client.prepare_injection(request)
+            assert len(requests) == 1
+        else:
+            assert (await client.prepare_injection(request)).scorer_version == "v0"
+            first, second = requests
+            assert first["agent_id"] == "osimos" and second == first | {"agent_id": "nocturne"}
+
+
+@pytest.mark.asyncio
 async def test_a_first_memory_check_with_no_answer_is_asked_once_more(monkeypatch) -> None:
     """F230 / FL-173: the first-turn check is repeated once before any fallback; if the lost
     one had landed, the Palace refuses the repeat and the check it holds is read back, so

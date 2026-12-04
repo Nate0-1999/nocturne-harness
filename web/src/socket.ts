@@ -100,7 +100,9 @@ export class HarnessSocketClient {
   }
 
   selectThread(threadId: string): void {
-    useHarnessStore.getState().selectThread(threadId)
+    const state = useHarnessStore.getState()
+    if (state.catalog.some((entry) => entry.thread_id === threadId && entry.damage)) return
+    state.selectThread(threadId)
     this.requestSnapshot(threadId)
   }
 
@@ -277,7 +279,7 @@ export class HarnessSocketClient {
       useHarnessStore
         .getState()
         .setTransportError(
-          failureMessage(error, 'Nocturne could not connect. Check the connection while it retries.'),
+          failureMessage(error, 'Osimos could not connect. Check the connection while it retries.'),
         )
       this.scheduleReconnect()
       return
@@ -309,7 +311,7 @@ export class HarnessSocketClient {
       if (envelope === null) {
         useHarnessStore
           .getState()
-          .setTransportError('Nocturne received an invalid message. Reload to try again.')
+          .setTransportError('Osimos received an invalid message. Reload to try again.')
         return
       }
 
@@ -360,7 +362,7 @@ export class HarnessSocketClient {
       if (generation === this.generation && socket === this.socket) {
         useHarnessStore
           .getState()
-          .setTransportError('Nocturne lost its connection. Wait while it reconnects.')
+          .setTransportError('Osimos lost its connection. Wait while it reconnects.')
       }
     })
 

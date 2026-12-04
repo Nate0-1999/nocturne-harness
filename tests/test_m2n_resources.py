@@ -70,8 +70,7 @@ def test_startup_warns_early_without_prompting_or_stopping(
     onboarding._warn_if_low_disk(tmp_path, stdout=output)
 
     assert output.getvalue() == (
-        "Warning: Free disk space is low. Nocturne will continue; "
-        "run `nocturne doctor` for details.\n"
+        "Warning: Free disk space is low. Osimos will continue; run `osimos doctor` for details.\n"
     )
 
 

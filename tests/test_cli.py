@@ -6,7 +6,12 @@ import json
 import pytest
 
 from harness import cli
-from harness.onboarding import NocturneConfig, OnboardingError
+from harness.onboarding import OnboardingError, OsimosConfig
+
+
+@pytest.fixture(autouse=True)
+def disposable_cli_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "cli-home"))
 
 
 def test_parser_exposes_onboarding_and_lifecycle_commands() -> None:
@@ -17,6 +22,7 @@ def test_parser_exposes_onboarding_and_lifecycle_commands() -> None:
     )
 
     assert set(subparsers.choices) == {
+        "adopt",
         "init",
         "up",
         "deploy",
@@ -63,27 +69,27 @@ def test_local_commands_dispatch(
 ) -> None:
     """ADR-019, A-042, and A-045 route each local command to one owner-facing operation."""
     calls: list[tuple[object, ...]] = []
-    monkeypatch.setattr(cli, "update_nocturne", lambda **kwargs: False)
+    monkeypatch.setattr(cli, "update_osimos", lambda **kwargs: False)
     monkeypatch.setattr(
         cli,
-        "init_nocturne",
+        "init_osimos",
         lambda *, remote, verification, stdout, **kwargs: calls.append(("init", remote)),
     )
     monkeypatch.setattr(
         cli,
-        "up_nocturne",
+        "up_osimos",
         lambda *, open_browser, stdout: calls.append(("up", open_browser)),
     )
-    monkeypatch.setattr(cli, "open_nocturne", lambda **kwargs: calls.append(("open",)))
-    monkeypatch.setattr(cli, "backup_nocturne", lambda **kwargs: calls.append(("backup",)))
+    monkeypatch.setattr(cli, "open_osimos", lambda **kwargs: calls.append(("open",)))
+    monkeypatch.setattr(cli, "backup_osimos", lambda **kwargs: calls.append(("backup",)))
     monkeypatch.setattr(
         cli,
-        "restore_nocturne",
+        "restore_osimos",
         lambda backup_id, **kwargs: calls.append(("restore",)) or 0,
     )
     monkeypatch.setattr(
         cli,
-        "doctor_nocturne",
+        "doctor_osimos",
         lambda **kwargs: calls.append(("doctor",)) or 0,
     )
 
@@ -96,7 +102,7 @@ def test_deploy_loads_initialized_key_and_forwards_dry_run(
 ) -> None:
     """ADR-019 keeps cloud deployment on the initialized owner's private home and key."""
 
-    config = NocturneConfig(
+    config = OsimosConfig(
         home=tmp_path,
         openrouter_api_key="owner-secret",
         spine_token="generated-token",
@@ -122,6 +128,9 @@ def test_seed_command_posts_each_markdown_file_to_the_running_owner_pipeline(
 ) -> None:
     """PLAN M2CI/P4 and B.6 rule 12 keep seed order independent of host glob order."""
 
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_PORT", "45837")
+    cli.init_osimos(verification=True, offline=True)
     first = tmp_path / "first.md"
     second = tmp_path / "second.markdown"
     first.write_text("# First\n\nOne durable claim.")
@@ -139,6 +148,7 @@ def test_seed_command_posts_each_markdown_file_to_the_running_owner_pipeline(
             return b'{"cards":[{},{}]}'
 
     def open_request(request, timeout):
+        assert request.full_url == "http://127.0.0.1:45837/v1/seeds"
         assert timeout == 120.0
         requests.append(json.loads(request.data))
         return Response()
@@ -156,7 +166,7 @@ def test_seed_command_posts_each_markdown_file_to_the_running_owner_pipeline(
     assert len({request["batch_uid"] for request in requests}) == 2
     assert output.getvalue().count("waiting for review") == 2
 
-    cli.seed_nocturne([str(first)], stdout=output)
+    cli.seed_osimos([str(first)], stdout=output)
     assert requests[0]["batch_uid"] == requests[2]["batch_uid"]
 
 
@@ -175,7 +185,7 @@ def test_seed_command_refuses_non_markdown_before_contacting_the_daemon(
     error = io.StringIO()
 
     assert cli.main(["seed", str(source)], stdout=io.StringIO(), stderr=error) == 2
-    assert error.getvalue() == "nocturne: notes.txt is not a Markdown file.\n"
+    assert error.getvalue() == "osimos: notes.txt is not a Markdown file.\n"
 
 
 def test_safe_command_error_has_no_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,12 +195,12 @@ def test_safe_command_error_has_no_traceback(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(
         cli,
         "load_config",
-        lambda: (_ for _ in ()).throw(OnboardingError("run `nocturne init` first")),
+        lambda: (_ for _ in ()).throw(OnboardingError("run `osimos init` first")),
     )
     error = io.StringIO()
 
     assert cli.main(["deploy", "--dry-run"], stdout=io.StringIO(), stderr=error) == 2
-    assert error.getvalue() == "nocturne: run `nocturne init` first\n"
+    assert error.getvalue() == "osimos: run `osimos init` first\n"
 
 
 def test_unknown_command_is_rejected_by_argparse() -> None:
@@ -230,16 +240,16 @@ def test_export_into_a_missing_folder_names_the_folder(
 
 
 def test_update_says_when_already_current(monkeypatch: pytest.MonkeyPatch) -> None:
-    """M3EX-25 / P4: `nocturne update` answers when nothing is newer; `up` stays quiet."""
+    """M3EX-25 / P4: `osimos update` answers when nothing is newer; `up` stays quiet."""
     calls = []
-    monkeypatch.setattr(cli, "update_nocturne", lambda **kwargs: calls.append(kwargs) or False)
+    monkeypatch.setattr(cli, "update_osimos", lambda **kwargs: calls.append(kwargs) or False)
 
     assert cli.main(["update"], stdout=io.StringIO(), stderr=io.StringIO()) == 0
     assert calls[0]["announce_current"] is True
 
 
-def test_jobs_list_prints_one_line_per_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    """M3EX-25 / A-069: `nocturne jobs list` reads like the Jobs module, not raw JSON."""
+def test_jobs_list_prints_one_line_per_job(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """M3EX-25 / A-069: `osimos jobs list` reads like the Jobs module, not raw JSON."""
     from harness import jobs_cli
 
     snapshot = {
@@ -266,7 +276,15 @@ def test_jobs_list_prints_one_line_per_job(monkeypatch: pytest.MonkeyPatch) -> N
         ],
         "scheduler_error": None,
     }
-    monkeypatch.setattr(jobs_cli, "_request", lambda *_args: snapshot)
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_PORT", "45837")
+    cli.init_osimos(verification=True, offline=True)
+
+    def request(url, *_args):
+        assert url == "http://127.0.0.1:45837"
+        return snapshot
+
+    monkeypatch.setattr(jobs_cli, "_request", request)
     output = io.StringIO()
 
     assert cli.main(["jobs", "list"], stdout=output, stderr=io.StringIO()) == 0

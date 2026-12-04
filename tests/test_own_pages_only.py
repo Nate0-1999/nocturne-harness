@@ -20,20 +20,20 @@ FRAME = {
 }
 
 
-@pytest.fixture(params=["nocturne up", "harness dev"])
+@pytest.fixture(params=["osimos up", "harness dev"])
 def served(request, tmp_path, monkeypatch):
     """Each factory the product serves, with every part real except the built page files."""
     web = tmp_path / "web"
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("stage")
     (web / "assets" / "module.js").write_text("module")
-    monkeypatch.setenv("NOCTURNE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OSIMOS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("SPINE_TOKEN", "fixture")
     monkeypatch.setenv("MACHINE_ID", "fixture-machine")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(packaged, "_runtime_web_assets", lambda: (web, None))
     monkeypatch.setattr(daemon, "DEFAULT_WEB_DIST", web)
-    app = packaged.create_app() if request.param == "nocturne up" else daemon.serve_dev_app()
+    app = packaged.create_app() if request.param == "osimos up" else daemon.serve_dev_app()
     return TestClient(app, base_url=PAGE, client=("127.0.0.1", 51001))
 
 
@@ -128,7 +128,7 @@ def test_module_frames_load_under_their_content_policy(served):
 
 
 def test_the_launcher_opens_the_t3_window(served, monkeypatch):
-    """ADR-015: `nocturne t3 open` sends no Origin and still reaches this home's own route."""
+    """ADR-015: `osimos t3 open` sends no Origin and still reaches this home's own route."""
     import webbrowser
 
     from harness.t3_front import FrontServer
@@ -140,7 +140,7 @@ def test_the_launcher_opens_the_t3_window(served, monkeypatch):
 
     monkeypatch.setattr(FrontServer, "browser_url", browser_url)
     monkeypatch.setattr(webbrowser, "open_new", lambda url: opened.append(url) or True)
-    window = {"x-nocturne-window": "fixture-machine"}
+    window = {"x-osimos-window": "fixture-machine"}
     assert served.post("/v1/t3/front/open", headers=window).json() == {"opened": True}
     assert opened == ["http://127.0.0.1:1/#token=fixture"]
     assert served.post("/v1/t3/front/open", headers={**window, "origin": OTHER}).status_code == 403

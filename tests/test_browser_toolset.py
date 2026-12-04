@@ -48,10 +48,10 @@ def test_a_page_address_never_opens_a_key_file(tmp_path: Path, monkeypatch) -> N
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("NOCTURNE_HOME", str(project / "nocturne-home"))
+    monkeypatch.setenv("OSIMOS_HOME", str(project / "osimos-home"))
     toolset = BrowserToolset(location=lambda: _location(tmp_path))
 
-    for name in (".env", "keys/id_ed25519", "nocturne-home/env"):
+    for name in (".env", "keys/id_ed25519", "osimos-home/env"):
         with pytest.raises(ToolsetError, match="never reads"):
             toolset._require_allowed_url((project / name).as_uri(), "thread")
     toolset._require_allowed_url((project / "index.html").as_uri(), "thread")

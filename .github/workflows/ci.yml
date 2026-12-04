@@ -22,7 +22,7 @@ jobs:
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          remote=https://github.com/Nate0-1999/nocturne-memory.git
+          remote=https://github.com/Nate0-1999/osimos-memory.git
           refs=$(git ls-remote --heads "$remote" "refs/heads/$BRANCH" refs/heads/main)
           ref=$(awk -v twin="refs/heads/$BRANCH" '$2 == twin {print $1}' <<< "$refs")
           if [[ -z "$ref" ]]; then ref=$(awk '$2 == "refs/heads/main" {print $1}' <<< "$refs"); fi
@@ -69,7 +69,7 @@ jobs:
       - name: Checkout lockstep Spine
         uses: actions/checkout@v4
         with:
-          repository: Nate0-1999/nocturne-memory
+          repository: Nate0-1999/osimos-memory
           ref: ${{ needs.companion.outputs.ref }}
           path: _d3/spine
           persist-credentials: false
@@ -80,7 +80,7 @@ jobs:
       - name: Install harness
         run: |
           python -m pip install --upgrade pip uv
-          uv export --frozen --extra dev --no-emit-project --no-emit-package nocturne-memory --no-hashes -o /tmp/harness-ci-constraints.txt
+          uv export --frozen --extra dev --no-emit-project --no-emit-package osimos-memory --no-hashes -o /tmp/harness-ci-constraints.txt
           python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine -e ".[dev]"
       - name: Lint
         run: ruff check . && ruff format --check src tests
@@ -94,15 +94,15 @@ jobs:
         run: |
           python -m pip install build
           python -m build --sdist --wheel
-          python scripts/verify_sdist.py dist/nocturne_harness-*.tar.gz
-          python -m pip wheel --no-deps --wheel-dir /tmp/nocturne-harness-sdist-wheel dist/nocturne_harness-*.tar.gz
-          cmp dist/nocturne_harness-*.whl /tmp/nocturne-harness-sdist-wheel/nocturne_harness-*.whl
+          python scripts/verify_sdist.py dist/osimos_harness-*.tar.gz
+          python -m pip wheel --no-deps --wheel-dir /tmp/osimos-harness-sdist-wheel dist/osimos_harness-*.tar.gz
+          cmp dist/osimos_harness-*.whl /tmp/osimos-harness-sdist-wheel/osimos_harness-*.whl
       - name: Verify installed rebuilt wheel outside the checkout
         run: |
-          python -m venv /tmp/nocturne-wheel
-          /tmp/nocturne-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine /tmp/nocturne-harness-sdist-wheel/nocturne_harness-*.whl
+          python -m venv /tmp/osimos-wheel
+          /tmp/osimos-wheel/bin/python -m pip install -c /tmp/harness-ci-constraints.txt ./_d3/spine /tmp/osimos-harness-sdist-wheel/osimos_harness-*.whl
           cd /tmp
-          /tmp/nocturne-wheel/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
+          /tmp/osimos-wheel/bin/python "$GITHUB_WORKSPACE/scripts/verify_wheel.py"
 
   shell-fence:
     name: Linux shell fence
@@ -112,7 +112,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          repository: Nate0-1999/nocturne-memory
+          repository: Nate0-1999/osimos-memory
           ref: ${{ needs.companion.outputs.ref }}
           path: _fence/spine
           persist-credentials: false
@@ -127,7 +127,7 @@ jobs:
       - name: Install fence tests
         run: |
           python -m pip install uv
-          uv export --frozen --extra dev --no-emit-project --no-emit-package nocturne-memory --no-hashes -o /tmp/fence-constraints.txt
+          uv export --frozen --extra dev --no-emit-project --no-emit-package osimos-memory --no-hashes -o /tmp/fence-constraints.txt
           python -m pip install -c /tmp/fence-constraints.txt ./_fence/spine -e ".[dev]"
       - name: Exercise the shared shell rules on Linux
         run: |
@@ -155,7 +155,7 @@ jobs:
       - name: Checkout lockstep Spine for the UI canon
         uses: actions/checkout@v4
         with:
-          repository: Nate0-1999/nocturne-memory
+          repository: Nate0-1999/osimos-memory
           ref: ${{ needs.companion.outputs.ref }}
           path: _canon/spine
           persist-credentials: false
@@ -165,7 +165,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           python -m pip install --upgrade pip uv
-          uv export --frozen --extra dev --no-emit-project --no-emit-package nocturne-memory --no-hashes -o /tmp/harness-ci-constraints.txt
+          uv export --frozen --extra dev --no-emit-project --no-emit-package osimos-memory --no-hashes -o /tmp/harness-ci-constraints.txt
           python -m pip install -c /tmp/harness-ci-constraints.txt ./_canon/spine -e ".[dev]"
       - name: Lint
         run: npm run lint
@@ -191,7 +191,7 @@ jobs:
       - name: Checkout pinned Spine
         uses: actions/checkout@v4
         with:
-          repository: Nate0-1999/nocturne-memory
+          repository: Nate0-1999/osimos-memory
           ref: ${{ needs.companion.outputs.ref }}
           path: _contract/spine
           persist-credentials: false
@@ -202,7 +202,7 @@ jobs:
       - name: Install harness
         run: |
           python -m pip install --upgrade pip uv
-          uv export --frozen --extra dev --no-emit-project --no-emit-package nocturne-memory --no-hashes -o /tmp/harness-ci-constraints.txt
+          uv export --frozen --extra dev --no-emit-project --no-emit-package osimos-memory --no-hashes -o /tmp/harness-ci-constraints.txt
           python -m pip install -c /tmp/harness-ci-constraints.txt ./_contract/spine -e ".[dev]"
       - name: Run live S1-S2 contract
         env:

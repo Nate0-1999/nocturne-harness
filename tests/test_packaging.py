@@ -17,13 +17,13 @@ def test_public_distribution_and_lockstep_dependency_metadata() -> None:
     metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = metadata["project"]
 
-    assert project["name"] == "nocturne-harness"
+    assert project["name"] == "osimos-harness"
     assert project["dynamic"] == ["version"]
     from spine import __version__ as spine_version
 
     assert __version__ == spine_version
-    assert f"nocturne-memory=={__version__}" in project["dependencies"]
-    assert project["scripts"]["nocturne"] == "harness.cli:main"
+    assert f"osimos-memory=={__version__}" in project["dependencies"]
+    assert project["scripts"]["osimos"] == "harness.cli:main"
     assert metadata["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"] == {
         "web/dist": "harness/_web"
     }
@@ -147,3 +147,21 @@ def test_editable_checkout_without_node_returns_one_plain_remedy(
     assert "Install Node.js" in refusal
     assert "npm ci && npm run build" in refusal
     assert "\n" not in refusal
+
+
+def test_mixed_distribution_owners_stop_before_initialization(tmp_path, monkeypatch):
+    """P4.1 keeps a wheel collision from changing a home through either console script."""
+    import io
+
+    from harness.cli import main
+
+    # Add the old wheel's metadata alongside this environment's editable pair.
+    (tmp_path / "nocturne_harness-0.1.117.dist-info").mkdir()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    home = tmp_path / "unused"
+    monkeypatch.setenv("OSIMOS_HOME", str(home))
+    error = io.StringIO()
+    assert main(["init", "--offline"], stderr=error) == 2
+    assert "nocturne-harness and osimos-harness share Python files" in error.getvalue()
+    assert "pipx install osimos-harness" in error.getvalue()
+    assert not home.exists()

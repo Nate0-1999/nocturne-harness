@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from harness.shell_fence import fence_status
-from harness.toolset import Crossings, open_standard_toolset
+from harness.toolset import Crossings, ToolsetError, open_standard_toolset
 
 
 @pytest.mark.asyncio
@@ -39,7 +39,8 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     current, outside, home = (tmp_path / name for name in ("current", "outside", "home"))
     for path in (current, outside, home / "vault"):
         path.mkdir(parents=True)
-    monkeypatch.setenv("NOCTURNE_HOME", str(home))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OSIMOS_HOME", str(home))
     (home / "vault/key.env").write_text("VAULT_MARKER_617")
     (current / ".env").write_text("CREDENTIAL_MARKER_617")
     (current / "link").symlink_to(outside, target_is_directory=True)
@@ -49,7 +50,7 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     if rule in {"remote", "unix-remote"}:
         crossings.thread.add("remote")
     unix = rule.startswith("unix-")
-    socket_home = tempfile.TemporaryDirectory(prefix="nocturne-fence-", dir="/tmp")
+    socket_home = tempfile.TemporaryDirectory(prefix="osimos-fence-", dir="/tmp")
     socket_path = str(Path(socket_home.name) / "host.sock")
     listener = socket.socket(socket.AF_UNIX if unix else socket.AF_INET)
     listener.bind(socket_path if unix else ("127.0.0.1", 0))
@@ -84,6 +85,13 @@ async def test_shell_fence_rules(tmp_path: Path, monkeypatch, rule: str):
     }
     tools = await open_standard_toolset(cwd=current, workspace_root=current, crossings=crossings)
     try:
+        if rule == "vault":
+            profile = Path.home() / ".nocturne" / "palaces" / "sibling"
+            profile.mkdir(parents=True, exist_ok=True)
+            with pytest.raises(ToolsetError, match="private credentials"):
+                tools._preflight("read", str(profile / "env"))
+            with pytest.raises(ToolsetError, match="vault"):
+                tools._preflight("read", str(profile / "vault" / "empty-marker"))
         result = await tools.execute("bash", {"command": commands[rule]})
         if rule == "location":
             assert (current / "result.txt").read_text() == "allowed", result.content
@@ -113,18 +121,20 @@ async def test_shell_never_reads_the_owners_keys_or_sign_ins(tmp_path: Path, mon
     new name or a renamed folder; ordinary files and a library folder that merely carries a
     credential file's name stay usable (M8FC). The workspace's credential files are kept out
     on Linux; on macOS they stay readable, as published, so a program that loads its own .env
-    starts (SD-174).
+    starts (SD-174). A pre-adoption ~/.nocturne home, kept for the way back, still holds keys.
     """
     ready, message = fence_status()
     if not ready:
         pytest.skip(message)
     home, current = tmp_path / "home", tmp_path / "current"
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("NOCTURNE_HOME", str(home / ".nocturne"))
+    monkeypatch.setenv("OSIMOS_HOME", str(home / ".osimos"))
     secrets = [
+        home / ".osimos/env",
+        home / ".osimos/vault/key.env",
+        home / ".osimos/symphonies/01SYMPHONY/env",
         home / ".nocturne/env",
         home / ".nocturne/vault/key.env",
-        home / ".nocturne/symphonies/01SYMPHONY/env",
         home / ".ssh/id_rsa",
         home / ".aws/credentials",
         home / ".gnupg/secring.gpg",
@@ -195,15 +205,15 @@ async def test_shell_keeps_keys_under_other_names_and_says_why(tmp_path: Path, m
         pytest.skip(message)
     home, current = tmp_path / "josé", tmp_path / "current"
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("NOCTURNE_HOME", str(home / ".nocturne"))
-    later = home / ".nocturne/symphonies/01LATER/env"
+    monkeypatch.setenv("OSIMOS_HOME", str(home / ".osimos"))
+    later = home / ".osimos/symphonies/01LATER/env"
     project = [current / "café/.env", current / "sub/credentials", current / "my app/credentials"]
-    secrets = [home / ".nocturne/env", home / ".ssh/id_rsa", *project, later]
+    secrets = [home / ".osimos/env", home / ".ssh/id_rsa", *project, later]
     for index, path in enumerate(secrets):
         path.parent.mkdir(parents=True, exist_ok=True)
         if path != later:
             path.write_text(f"MARKER_{index:02d}_383")
-    (current / "my keys").symlink_to(home / ".nocturne")
+    (current / "my keys").symlink_to(home / ".osimos")
     (current / "probe.py").write_text(
         "import time\n"
         "time.sleep(2)\n"
@@ -228,7 +238,7 @@ async def test_shell_keeps_keys_under_other_names_and_says_why(tmp_path: Path, m
             assert (f"MARKER_{index:02d}_383" in result.content) == read, path
         changed_folder, spaced = "cd sub && cat credentials", "cat 'my app/credentials'"
         if sys.platform != "linux":
-            changed_folder, spaced = "cd ~/.nocturne && cat env", "cat 'my keys/env'"
+            changed_folder, spaced = "cd ~/.osimos && cat env", "cat 'my keys/env'"
         for command in (changed_folder, spaced):
             refused = await tools.execute("bash", {"command": command})
             assert "MARKER" not in refused.content and "never reads" in refused.content, command

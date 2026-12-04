@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -23,7 +22,6 @@ from harness.supervisor import WorkerSupervisor
 
 _MAX_JUDGE_RECORD_BYTES = 64 * 1024
 # F177 (M4AH): workers and judges keep the app's home; it names a folder, not a secret.
-_SAFE_ENVIRONMENT = ("PATH", "LANG", "LC_ALL", "TMPDIR", "NOCTURNE_HOME")
 
 
 class JudgePanelError(RuntimeError):
@@ -357,7 +355,7 @@ class JudgePanel:
                 launch.command,
                 location=launch.location,
                 accepted_commit=self._claim.accepted_commit,
-                environment=_safe_environment(),
+                environment=self._conductor.worker_environment,
             )
             if attempt.pid is None:
                 raise JudgePanelError("a judge session lacks process evidence")
@@ -579,16 +577,6 @@ class JudgePanel:
 
     def _emit(self, event: str, **payload: Any) -> None:
         self._event_sink({"schema_version": 1, "event": event, **payload})
-
-
-def _safe_environment() -> dict[str, str]:
-    environment = {
-        key: value
-        for key in _SAFE_ENVIRONMENT
-        if isinstance((value := os.environ.get(key)), str) and value
-    }
-    environment["PYTHONUNBUFFERED"] = "1"
-    return environment
 
 
 def _write_private_json(path: Path, value: str) -> None:

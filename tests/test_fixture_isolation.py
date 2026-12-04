@@ -197,12 +197,19 @@ def test_verification_sops_never_start_or_open_the_product_browser() -> None:
                 continue
             quoted_history = line.lstrip().startswith(">")
             negative_instruction = "Do not replace" in line or "was used only" in line
-            command_text = in_code_block or "`nocturne" in line or "`.venv/bin/nocturne" in line
+            command_text = in_code_block or any(
+                command in line
+                for command in ("`osimos", "`.venv/bin/osimos", "`nocturne", "`.venv/bin/nocturne")
+            )
             if (
                 command_text
                 and not quoted_history
                 and not negative_instruction
-                and ("nocturne open" in line or ("nocturne up" in line and "--no-open" not in line))
+                and any(
+                    f"{command} open" in line
+                    or (f"{command} up" in line and "--no-open" not in line)
+                    for command in ("osimos", "nocturne")
+                )
             ):
                 violations.append(f"{path.relative_to(root)}:{line_number}")
     assert violations == []

@@ -558,9 +558,9 @@ async def test_m3dk_same_turn_proposal_is_hidden_from_chat_and_emitted_as_one_ca
     """M3DK and Invariant 14 keep the proposal in one paid turn and expose only its card."""
 
     async def stream(_messages: object, _info: object):
-        yield "The change is ready.\n\n<nocturne-proposed-"
+        yield "The change is ready.\n\n<osimos-proposed-"
         yield 'response>{"primary":"Ship it with the proof.","alternatives":['
-        yield '"Show me the evidence first."]}</nocturne-proposed-response>'
+        yield '"Show me the evidence first."]}</osimos-proposed-response>'
 
     emitter = RecordingEmitter()
     instant = datetime(2026, 8, 28, 12, tzinfo=UTC)
@@ -603,7 +603,7 @@ async def test_m3rl_private_tags_never_enter_stream_or_final_answer(opening, clo
     """F070 / SPEC C.7: every chunk boundary keeps tagged reasoning out of visible text; an
     orphan closing tag (minimax-m3 in the M3CL walk) is dropped too."""
     raw = f"Before.{opening}private scratch work{closing}After."
-    raw += '<nocturne-proposed-response>{"primary":"Continue."}</nocturne-proposed-response>'
+    raw += '<osimos-proposed-response>{"primary":"Continue."}</osimos-proposed-response>'
     for split in range(len(raw) + 1):
         emitter = RecordingEmitter()
         bridge = _EventBridge(emitter)
@@ -635,7 +635,7 @@ async def test_m3rl_private_tags_never_enter_stream_or_final_answer(opening, clo
 async def test_the_checkers_account_is_a_status_line_and_its_acknowledgement_is_not_shown(
     tmp_path: Path,
 ) -> None:
-    """M3W6B-22: answers ended with checker talk, "Checked." and "Checked by Nocturne, this
+    """M3W6B-22: answers ended with checker talk, "Checked." and "Checked by Osimos, this
     turn: not committed: ?? file". The account is an event the conversation shows under the
     answer; the model's bare acknowledgement of it never enters the answer. [P3]"""
     import subprocess
@@ -684,11 +684,11 @@ async def test_the_checkers_account_is_a_status_line_and_its_acknowledgement_is_
     assert [e for e in emitter.events if e["event_kind"] == "fact_check"] == [
         {
             "event_kind": "fact_check",
-            "account": "Checked by Nocturne, this turn: not committed: ?? note.txt.",
+            "account": "Checked by Osimos, this turn: not committed: ?? note.txt.",
         }
     ]
     now = datetime.now(UTC)
-    block = '<nocturne-proposed-response>{"primary":"Ok"}'
+    block = '<osimos-proposed-response>{"primary":"Ok"}'
     acknowledgements = ("Checked.", "Checked", f"Checked.\n{block}")
     for answer in acknowledgements:
         bridge = _EventBridge(RecordingEmitter())
@@ -784,9 +784,9 @@ async def test_m3fz_text_tool_text_keeps_the_whole_answer_and_terminal_proposal(
                 )
             }
         else:
-            yield "The note is ready.\n\n<nocturne-proposed-"
+            yield "The note is ready.\n\n<osimos-proposed-"
             yield 'response>{"primary":"Read it back.","alternatives":[]}'
-            yield "</nocturne-proposed-response>"
+            yield "</osimos-proposed-response>"
 
     toolset = RecordingWorkspaceToolset()
     emitter = RecordingEmitter()
@@ -833,9 +833,9 @@ async def test_m3cl_block_only_answer_reaches_chat_with_breaks() -> None:
                 )
             }
         else:
-            yield "<nocturne-proposed-response>"
+            yield "<osimos-proposed-response>"
             yield '{"primary":"Run npm test from web/.","alternatives":[]}'
-            yield "</nocturne-proposed-response>"
+            yield "</osimos-proposed-response>"
 
     emitter = RecordingEmitter()
     runner = PydanticAITurnRunner(
@@ -2697,7 +2697,7 @@ async def test_a_turn_that_changed_the_repository_is_checked_against_the_loops_a
         await toolset.close()
 
     assert said == (
-        "Checked by Nocturne, this turn: committed src/a.py; "
+        "Checked by Osimos, this turn: committed src/a.py; "
         "not committed: ?? notes.txt, M src/b.py; "
         "not changed: tests/test_a.py."
     )
@@ -2754,6 +2754,6 @@ async def test_the_loops_account_names_a_changed_python_file_that_does_not_parse
         await toolset.close()
 
     assert said == (
-        "Checked by Nocturne, this turn: committed tests/test_new.py; "
+        "Checked by Osimos, this turn: committed tests/test_new.py; "
         "not committed: M tests/test_a.py; does not parse: tests/test_new.py."
     )

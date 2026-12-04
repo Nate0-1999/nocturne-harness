@@ -192,7 +192,7 @@ class BrowserToolset:
                 await self._playwright.stop()
                 self._playwright = None
             raise ToolsetError(
-                "the headless Chromium runtime is unavailable; run `nocturne init` and retry"
+                "the headless Chromium runtime is unavailable; run `osimos init` and retry"
             ) from exc
         return self._browser
 

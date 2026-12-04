@@ -7,21 +7,14 @@ import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
+from contextvars import copy_context
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from pydantic_ai.messages import (
-    BinaryContent,
-    ModelRequest,
-    ModelResponse,
-    TextPart,
-    UserContent,
-    UserPromptPart,
-)
+from pydantic_ai.messages import BinaryContent
 
 from harness.checkpoints import WorkspaceCheckpoints
 from harness.commands import model_command_text, remember_command_text
@@ -83,8 +76,10 @@ from harness.run_protocol import (
     run_error_message,
 )
 from harness.spend_walls import SpendWalls
+from harness.swarm import SwarmRequest
+from harness.swarm import current as swarm_request
 from harness.symphony_experience import SymphonyExperience
-from harness.transcript import HydratedTranscript, TranscriptJournal
+from harness.transcript import DamagedConversation, HydratedTranscript, TranscriptJournal
 
 type EnvelopeSink = Callable[[Envelope], Awaitable[None]]
 
@@ -108,6 +103,7 @@ class _Turn:
     symphony_intervention: SymphonyInterventionPayload | None = None
     open_symphony_draft_ids: tuple[str, ...] = ()
     accepted_symphony_stack_events: tuple[Mapping[str, object], ...] = ()
+    swarm: SwarmRequest | None = None
     parent_id: str | None = None
 
 
@@ -606,7 +602,7 @@ class RunLoop:
                         self._checkpoints.restore(workspace, abandoned)
                     raise
                 state.messages = [deepcopy(item) for item in transcript.messages]
-                state.message_history = self._rehydrate_model_history(transcript)
+                state.message_history = transcript.model_history
                 state.cached_prefix_tokens = 0
                 self.record_thread_location(thread_id, checkpoint["location"])
                 await self._publish_locked(thread_id, self._snapshot_envelope(thread_id, state))
@@ -692,6 +688,7 @@ class RunLoop:
         symphony: SymphonyLaunchPayload | None = None,
         symphony_intervention: SymphonyInterventionPayload | None = None,
         proposed_response: ProposedResponseFirePayload | None = None,
+        swarm: SwarmRequest | None = None,
         sink: EnvelopeSink | None = None,
     ) -> str:
         """Accept a prompt, starting it now or reserving one FIFO run ID."""
@@ -703,7 +700,7 @@ class RunLoop:
             # WALL owner files / D.2 082: capture accepted input before running it.
             raise RuntimeError("a proposed response requires the mandatory transcript journal")
 
-        run_id = self._run_id_factory()
+        run_id = swarm.loop_run_id if swarm else self._run_id_factory()
         model_target = model_command_text(prompt)
         image_view = image.view() if image is not None else None
         binary_image = (
@@ -730,6 +727,7 @@ class RunLoop:
             model_target=model_target,
             symphony=symphony,
             symphony_intervention=symphony_intervention,
+            swarm=swarm,
         )
         async with self._lock:
             self._require_open()
@@ -1031,6 +1029,8 @@ class RunLoop:
             "partial": True,
             "location": state.current_location,
         }
+        if self._factory.agent_id is not None:
+            assistant_message["agent_id"] = self._factory.agent_id
         user_index = next(
             index for index, message in enumerate(state.messages) if message is turn.user_message
         )
@@ -1069,8 +1069,11 @@ class RunLoop:
                 thread_id=thread_id,
             ),
         )
+        context = copy_context()
+        context.run(swarm_request.set, turn.swarm)
         active.task = asyncio.create_task(
             self._drive(thread_id, active, history, state.model_resolution),
+            context=context,
             name=f"harness-run-{turn.run_id}",
         )
         active.task.add_done_callback(
@@ -1116,7 +1119,7 @@ class RunLoop:
                 and active.turn.model_target is None
             ):
                 # WALL tool calls / SD-114: the front conversation cannot delegate to a native tool.
-                raise ValueError("Select a Nocturne model for this T3 conversation.")
+                raise ValueError("Select a Osimos model for this T3 conversation.")
             if model_resolution is not None and self._offline_resolution is not None:
                 available = await self._offline_resolution(model_resolution)
                 if available.model != model_resolution.model:
@@ -1455,7 +1458,7 @@ class RunLoop:
             and self._transcript_journal is not None
             and active.turn.prompt_id in self._transcript_journal.front_prompts(thread_id).values()
         ):
-            active.model_error = "Model unchanged: this T3 conversation uses Nocturne’s own agent."
+            active.model_error = "Model unchanged: this T3 conversation uses Osimos’s own agent."
         elif self._model_resolver is None:
             active.model_error = "Model unchanged: broker model switching is unavailable."
         else:
@@ -1527,9 +1530,9 @@ class RunLoop:
                     f"This conversation now uses {model} through {tool}. "
                     "The first message to this tool includes earlier user and assistant text "
                     "from the conversation history. The tool starts in an empty private folder "
-                    "inside your Nocturne home. Your project files stay in their own folder. "
+                    "inside your Osimos home. Your project files stay in their own folder. "
                     "The tool can read other paths if its own permissions allow it. "
-                    "The tool controls its own actions outside Nocturne’s fence."
+                    "The tool controls its own actions outside Osimos’s fence."
                 )
             elif previous.model == resolution.model:
                 message = (
@@ -2189,8 +2192,17 @@ class RunLoop:
                 return str(message.get("run_id") or ""), None
         return None, None
 
+    def require_available(self, thread_id: str) -> None:
+        if self._transcript_journal is not None:
+            self._transcript_journal.require_available(thread_id)
+
     def _state_for_locked(self, thread_id: str) -> _ThreadState:
+        self.require_available(thread_id)
         state = self._threads.get(thread_id)
+        journal = self._transcript_journal
+        if journal is not None and (saved := journal.take_restored_thread(thread_id)) is not None:
+            state = self._restored_state(saved)
+            self._threads[thread_id] = state
         if state is None:
             state = _ThreadState(resolved_model=self._initial_resolved_model)
             self._threads[thread_id] = state
@@ -2364,75 +2376,21 @@ class RunLoop:
         if journal is None:
             return {}
         return {
-            transcript.thread_id: _ThreadState(
-                messages=[deepcopy(message) for message in transcript.messages],
-                message_history=self._rehydrate_model_history(transcript),
-                resolved_model=transcript.resolved_model or self._initial_resolved_model,
-                project_key=transcript.project_key,
-                project_label=transcript.project_label,
-                workspace_root=transcript.workspace_root,
-                current_location=transcript.current_location,
-                repository=transcript.repository,
-            )
-            for transcript in journal.hydrate_threads()
+            transcript.thread_id: self._restored_state(transcript)
+            for transcript in journal.hydrate_threads(isolate_damage=True)
         }
 
-    @staticmethod
-    def _rehydrate_model_history(transcript: HydratedTranscript) -> tuple[object, ...]:
-        from pydantic_ai.messages import ModelMessagesTypeAdapter
-
-        history: list[object] = []
-        messages = transcript.messages
-        for user, assistant in pairwise(messages):
-            if (
-                user.get("role") != "user"
-                or assistant.get("role") != "assistant"
-                or assistant.get("parentId") != user.get("message_id")
-            ):
-                continue
-            checkpoint = transcript.compaction_histories.get(assistant.get("run_id"))
-            if checkpoint is not None:
-                history = list(ModelMessagesTypeAdapter.validate_python(checkpoint))
-                continue
-            prompt = user.get("content")
-            answer = assistant.get("content")
-            if (
-                user.get("state") != StopReason.END_TURN.value
-                or assistant.get("partial") is not False
-                or user.get("model_visible") is False
-                or not isinstance(prompt, str)
-                or not isinstance(answer, str)
-                or model_command_text(prompt) is not None
-                or remember_command_text(prompt) is not None
-            ):
-                continue
-            user_content: str | list[UserContent] = prompt
-            if "image" in user:
-                prompt_id = user.get("message_id")
-                if not isinstance(prompt_id, str):  # pragma: no cover - journal validation
-                    continue
-                attachment = transcript.attachments.get(prompt_id)
-                if attachment is None:  # pragma: no cover - journal validation
-                    continue
-                user_content = [
-                    prompt,
-                    BinaryContent(
-                        data=attachment.data,
-                        media_type=attachment.view.media_type,
-                    ),
-                ]
-            history.extend(
-                (
-                    # SD-072: a restored turn keeps its folders for the next compaction.
-                    ModelRequest(
-                        [UserPromptPart(user_content)], metadata={"location": user.get("location")}
-                    ),
-                    ModelResponse(
-                        [TextPart(answer)], metadata={"location": assistant.get("location")}
-                    ),
-                )
-            )
-        return tuple(history)
+    def _restored_state(self, transcript: HydratedTranscript) -> _ThreadState:
+        return _ThreadState(
+            messages=[deepcopy(message) for message in transcript.messages],
+            message_history=transcript.model_history,
+            resolved_model=transcript.resolved_model or self._initial_resolved_model,
+            project_key=transcript.project_key,
+            project_label=transcript.project_label,
+            workspace_root=transcript.workspace_root,
+            current_location=transcript.current_location,
+            repository=transcript.repository,
+        )
 
     def _withdraw_unstarted_turn_locked(self, thread_id: str, turn: _Turn) -> None:
         journal = self._transcript_journal
@@ -2546,6 +2504,8 @@ class RunLoop:
                 self._fail_capture(exc)
 
     def _fail_capture(self, exc: Exception) -> None:
+        if isinstance(exc, DamagedConversation):
+            raise exc
         if self._capture_failure is None:
             self._capture_failure = exc
             logger.critical("transcript capture failed; run loop is now unavailable", exc_info=exc)

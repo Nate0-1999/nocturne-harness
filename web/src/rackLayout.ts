@@ -3,8 +3,8 @@ export const RACK_ROWS = 12
 export const RACK_BODY_ROWS = RACK_ROWS - 1
 export const VITALS_COLLAPSED_ROWS = 1
 export const VITALS_EXPANDED_ROWS = 4
-export const RACK_LAYOUT_STORAGE_KEY = 'nocturne.rack.layout.v1'
-export const RACK_SAVED_SET_STORAGE_KEY = 'nocturne.rack.saved-set.v1'
+export const RACK_LAYOUT_STORAGE_KEY = 'osimos.rack.layout.v1'
+export const RACK_SAVED_SET_STORAGE_KEY = 'osimos.rack.saved-set.v1'
 
 export type DockedModuleId = 'threads' | 'chat' | 'memory'
 export type StripModuleId = 'vitals' | 'context_bars'

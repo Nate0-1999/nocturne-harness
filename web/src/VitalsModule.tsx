@@ -74,7 +74,7 @@ export function VitalsModule() {
         }
       })
     return () => { active = false }
-  }, [attunedWithoutTarget, query, rack.attunement, sequence])
+  }, [attunedWithoutTarget, query, rack.attunement, rack.receiptRevision, sequence])
 
   useEffect(() => {
     const timer = globalThis.setInterval(() => setSequence((value) => value + 1), 60_000)

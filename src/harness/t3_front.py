@@ -21,12 +21,12 @@ BROWSER_SCOPES = (
     "orchestration:read orchestration:operate terminal:read terminal:operate "
     "filesystem:read filesystem:write source-control:write"
 ).split()
-OUT_OF_STEP = "Out of step · open in Nocturne · "
+OUT_OF_STEP = "Out of step · open in Osimos · "
 
 
 class FrontServer(T3Server):
     def _home_environment(self):
-        return {"HOME": str(self.root), "NOCTURNE_HOME": str(self.home)}
+        return {"HOME": str(self.root), "OSIMOS_HOME": str(self.home)}
 
     def __init__(self, home, loop, journal, default_root):
         super().__init__(home)
@@ -47,9 +47,9 @@ class FrontServer(T3Server):
             name: {"driver": name, "enabled": False, "config": {"enabled": False}}
             for name in drivers
         }
-        instances["nocturne"] = {
+        instances["osimos"] = {
             "driver": "acpRegistry",
-            "displayName": "Nocturne",
+            "displayName": "Osimos",
             "enabled": True,
             "config": {
                 "source": "local",
@@ -59,7 +59,7 @@ class FrontServer(T3Server):
         }
         return {
             "providerInstances": instances,
-            "defaultModelSelection": {"instanceId": "nocturne", "model": "default"},
+            "defaultModelSelection": {"instanceId": "osimos", "model": "default"},
             "enableProviderUpdateChecks": False,
             "continueThreadsAfterServerUpdate": False,
             "defaultAutoPull": False,
@@ -98,16 +98,16 @@ class FrontServer(T3Server):
         client = await self.client()
         config = await client.call("server.getConfig", {})
         enabled = [row["instanceId"] for row in config["providers"] if row["enabled"]]
-        if enabled != ["nocturne"]:
+        if enabled != ["osimos"]:
             # WALL tool calls / SD-114: a front composer must offer only our agent.
-            raise T3Error("The front server did not offer Nocturne as its only agent.")
+            raise T3Error("The front server did not offer Osimos as its only agent.")
         if self.sync is None or self.sync.done():
             self.sync = asyncio.create_task(self.follow_catalog(client))
         async with httpx.AsyncClient(trust_env=False) as http:
             response = await http.post(
                 client.origin + "/api/auth/pairing-token",
                 headers={"Authorization": f"Bearer {client.session}"},
-                json={"scopes": BROWSER_SCOPES, "label": "Nocturne conversation window"},
+                json={"scopes": BROWSER_SCOPES, "label": "Osimos conversation window"},
             )
         if response.status_code != 200:
             raise T3Error("T3 could not pair the conversation window.")
@@ -118,7 +118,7 @@ class FrontServer(T3Server):
         seen = {}
         while self.running:
             for row in self.journal.catalog():
-                if row.archived or seen.get(row.thread_id) == row.updated_at:
+                if row.damage or row.archived or seen.get(row.thread_id) == row.updated_at:
                     continue
                 try:
                     if await self.sync_thread(client, row):
@@ -170,12 +170,12 @@ class FrontServer(T3Server):
             await client.call(
                 "orchestration.launchThread",
                 dict(
-                    commandId=str(uuid5(NAMESPACE_URL, f"nocturne:window:{native}")),
+                    commandId=str(uuid5(NAMESPACE_URL, f"osimos:window:{native}")),
                     projectId=project,
                     threadId=native,
                     title=row.title,
                     generateTitle=False,
-                    modelSelection={"instanceId": "nocturne", "model": "default"},
+                    modelSelection={"instanceId": "osimos", "model": "default"},
                     runtimeMode="approval-required",
                     interactionMode="default",
                     workspaceStrategy={"type": "root"},
@@ -192,14 +192,16 @@ class FrontServer(T3Server):
             if row["item"]["type"] == "user_message"
         ]
         title = projection["thread"]["title"]
+        old_marker = "Out of step · open in Nocturne · "
+        plain_title = title.removeprefix(OUT_OF_STEP).removeprefix(old_marker)
         if visible != [m["content"] for m in users[: len(visible)]]:
             if not title.startswith(OUT_OF_STEP):
-                await client.dispatch(native, "thread.metadata.update", title=OUT_OF_STEP + title)
+                await client.dispatch(
+                    native, "thread.metadata.update", title=OUT_OF_STEP + plain_title
+                )
             return True  # follow_catalog waits for the next journal change.
-        if title.startswith(OUT_OF_STEP):
-            await client.dispatch(
-                native, "thread.metadata.update", title=title.removeprefix(OUT_OF_STEP)
-            )
+        if title != plain_title:
+            await client.dispatch(native, "thread.metadata.update", title=plain_title)
         if len(visible) < len(users):
             prompt = users[len(visible)]
             if prompt.get("state") not in StopReason:
@@ -207,9 +209,9 @@ class FrontServer(T3Server):
             # ACP sees the original journal ID and replays the settled answer without a run.
             await client.message(
                 native,
-                "nocturne-journal-" + prompt["message_id"],
+                "osimos-journal-" + prompt["message_id"],
                 prompt["content"],
-                {"instanceId": "nocturne", "model": "default"},
+                {"instanceId": "osimos", "model": "default"},
             )
             return False
         return True

@@ -22,7 +22,7 @@ class WorkspaceCheckpoints:
                 "-c",
                 "commit.gpgsign=false",
                 "-c",
-                "user.name=Nocturne checkpoints",
+                "user.name=Osimos checkpoints",
                 "-c",
                 "user.email=checkpoint@localhost",
                 *arguments,

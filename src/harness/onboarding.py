@@ -1,4 +1,4 @@
-"""Clone-free local onboarding for the public ``nocturne`` command."""
+"""Clone-free local onboarding for the public ``osimos`` command."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -22,7 +23,9 @@ import uuid
 import webbrowser
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from importlib import resources
+from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as distribution_version
 from pathlib import Path
 from typing import TextIO
@@ -40,7 +43,9 @@ from harness.browser_runtime import (
 from harness.lifecycle import (
     DoctorReport,
     PreparedRestore,
+    _docker_volume_exists,
     activate_local_restore,
+    compose_environment,
     create_local_backup,
     discard_prepared_restore,
     inspect_local_palace,
@@ -59,6 +64,19 @@ LOCAL_URL = "http://127.0.0.1:8765"
 SPINE_URL = "http://127.0.0.1:8000"
 _CONFIG_FILE = "env"
 _CONFIG_VERSION = "6"
+VERIFICATION_PREFIXES = (
+    "osimos-verification-",
+    "nocturne-verification-",
+    "osimos-deploy-verify-",
+    "nocturne-deploy-verify-",
+)
+_LOCAL_STORAGE_KEYS = {
+    "OSIMOS_DB_PASSWORD",
+    "OSIMOS_POSTGRES_PORT",
+    "OSIMOS_POSTGRES_VOLUME",
+    "OSIMOS_COMPOSE_PROJECT",
+    "OSIMOS_VOLUME_EXTERNAL",
+}
 _DEFAULT_BACKUP_GENERATIONS = 5
 _LOWER_ULID_PATTERN = re.compile(r"[0-7][0-9a-hjkmnp-tv-z]{25}\Z")
 _API_CONTRACT_SEMVER_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
@@ -81,7 +99,7 @@ class _ApiContractVersionError(OnboardingError):
 
 
 @dataclass(frozen=True)
-class NocturneConfig:
+class OsimosConfig:
     """Private settings for one local daemon and its selected Palace rung."""
 
     home: Path
@@ -94,6 +112,7 @@ class NocturneConfig:
     postgres_port: int = 5432
     backup_generations: int = _DEFAULT_BACKUP_GENERATIONS
     postgres_volume: str | None = None
+    database_project: str | None = None
     transcript_backup: bool = False
     principal_id: str = "local"
     local_model: str = ""
@@ -118,35 +137,34 @@ class NocturneConfig:
 
     @property
     def compose_project(self) -> str:
-        return _compose_project(self.home)
+        return self.database_project or _compose_project(self.home)
 
     @property
     def active_postgres_volume(self) -> str:
         return self.postgres_volume or _default_postgres_volume(self.home)
 
     def process_environment(self, base: Mapping[str, str] | None = None) -> dict[str, str]:
-        environment = dict(os.environ if base is None else base)
+        environment = child_environment(self.home, os.environ if base is None else base)
         environment.update(
             {
                 "OPENROUTER_API_KEY": self.openrouter_api_key,
                 "SPINE_OPENAI_API_KEY": self.openrouter_api_key,
                 "SPINE_TOKEN": self.spine_token,
                 "SPINE_URL": self.spine_url,
-                "NOCTURNE_PALACE_NAME": self.palace_name,
-                "NOCTURNE_HOME": str(self.home),
-                "NOCTURNE_PORT": str(self.daemon_port),
+                "OSIMOS_PALACE_NAME": self.palace_name,
+                "OSIMOS_PORT": str(self.daemon_port),
                 "PRINCIPAL_ID": self.principal_id,
                 "MACHINE_ID": self.machine_id,
-                "AGENT_ID": "nocturne",
-                "NOCTURNE_TRANSCRIPT_BACKUP": "true" if self.transcript_backup else "false",
+                "AGENT_ID": "osimos",
+                "OSIMOS_TRANSCRIPT_BACKUP": "true" if self.transcript_backup else "false",
             }
         )
         if self.palace_mode == "local":
             environment.update(
                 {
                     "SPINE_DATABASE_URL": self.database_url,
-                    "NOCTURNE_BACKUP_GENERATIONS": str(self.backup_generations),
-                    "NOCTURNE_POSTGRES_VOLUME": self.active_postgres_volume,
+                    "OSIMOS_BACKUP_GENERATIONS": str(self.backup_generations),
+                    "OSIMOS_POSTGRES_VOLUME": self.active_postgres_volume,
                 }
             )
         if self.local_model:
@@ -182,12 +200,138 @@ class DaemonPreflight:
     memory_bytes: int | None = None  # FL-166 (M3HW): the running daemon's resident memory
 
 
-def nocturne_home(environ: Mapping[str, str] | None = None) -> Path:
+def osimos_home(environ: Mapping[str, str] | None = None) -> Path:
     """Return the one overridable install-state root."""
 
     values = os.environ if environ is None else environ
-    override = values.get("NOCTURNE_HOME", "").strip()
-    return Path(override).expanduser() if override else Path.home() / ".nocturne"
+    override = values.get("OSIMOS_HOME", "").strip()
+    return _resolve_home(Path(override) if override else Path.home() / ".osimos")
+
+
+def _resolve_home(path: Path) -> Path:
+    path = path.expanduser()
+    if (
+        path.is_symlink()
+        and path.parent.resolve() == Path.home().resolve()
+        and path.name == ".osimos"
+    ):
+        raise OnboardingError(
+            "The default Osimos home is a symlink. Move it aside before continuing."
+        )
+    try:
+        path = path.resolve(strict=True)
+    except FileNotFoundError:
+        path = path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise OnboardingError("Cannot resolve the home path. Check for a circular link.") from exc
+    if path.exists() and not path.is_dir():
+        raise OnboardingError("The Osimos home must be a directory. Move the file aside.")
+    return path
+
+
+def require_adoption(home: Path | None = None, environ: Mapping[str, str] | None = None) -> Path:
+    values = os.environ if environ is None else environ
+    target = _resolve_home(home) if home is not None else osimos_home(values)
+    _, receipt = _home_and_receipt(target)
+    default_source = Path.home() / ".nocturne"
+    profile = target / _CONFIG_FILE
+    if profile.is_file() and any(k.startswith("NOCTURNE_") for k in _parse_config(profile)):
+        source = target
+    elif (
+        receipt is not None
+        or (home is not None and target != (Path.home() / ".osimos").resolve())
+        or (home is None and values.get("OSIMOS_HOME", "").strip())
+    ):
+        return target
+    else:
+        old = values.get("NOCTURNE_HOME", "").strip()
+        source = _resolve_home(Path(old)) if old else default_source
+        if (
+            old
+            and not (source / _CONFIG_FILE).is_file()
+            and (default_source / _CONFIG_FILE).is_file()
+        ):
+            source = default_source
+        if not old and not (source / _CONFIG_FILE).is_file():
+            return target
+    command = "osimos adopt"
+    if source.resolve() != default_source.resolve():
+        command += " --source " + shlex.quote(str(source.resolve()))
+    raise OnboardingError(
+        f"Run `{command}` with a separate Osimos destination to adopt this Nocturne home."
+    )
+
+
+def selected_home(root: Path) -> Path:
+    from harness.palaces import palace_home
+
+    selection = root / "palace-selection"
+    if (selection.exists() or selection.is_symlink()) and not selection.is_file():
+        raise OnboardingError(
+            "palace-selection must be a file containing the selected Palace name."
+        )
+    return palace_home(root, selection.read_text().strip()) if selection.is_file() else root
+
+
+def installation_root(home: Path) -> Path:
+    return _home_and_receipt(home)[0]
+
+
+def _home_and_receipt(home: Path) -> tuple[Path, dict | None]:
+    receipt = adoption_receipt(home)
+    if receipt is None and home.parent.name == "palaces":
+        parent = home.parent.parent
+        parent_receipt = adoption_receipt(parent)
+        if parent_receipt and home.relative_to(parent).as_posix() in parent_receipt["profiles"]:
+            return parent, parent_receipt
+    return home, receipt
+
+
+def adoption_receipt(root: Path) -> dict | None:
+    receipt = root / "adoption.json"
+    if not receipt.exists() and not receipt.is_symlink():
+        return None
+    try:
+        if receipt.is_symlink():
+            raise ValueError
+        saved = json.loads(receipt.read_text())
+        if (
+            saved["destination"] != str(root)
+            or not Path(saved["source"]).is_absolute()
+            or not isinstance(saved["profiles"], dict)
+            or "." not in saved["profiles"]
+        ):
+            raise ValueError
+        for name, profile in saved["profiles"].items():
+            if name != "." and not re.fullmatch(r"palaces/[a-z][a-z0-9-]{0,29}", name):
+                raise ValueError
+            identity, storage = profile["identity"], profile["storage"]
+            if (
+                not isinstance(identity, list)
+                or len(identity) != 2
+                or not all(isinstance(value, str) and value for value in identity)
+                or not isinstance(storage, dict)
+            ):
+                raise ValueError
+            fields = (
+                ("url", "row")
+                if "url" in storage
+                else ("project", "volume", "cluster", "schema", "row")
+            )
+            if not all(isinstance(storage.get(key), str) and storage[key] for key in fields):
+                raise ValueError
+        return saved
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise OnboardingError(
+            "Invalid adoption receipt. Restore the completed receipt before continuing."
+        ) from exc
+
+
+def child_environment(home: Path, environment: Mapping[str, str]) -> dict[str, str]:
+    return {
+        **{k: v for k, v in environment.items() if not k.startswith("NOCTURNE_")},
+        "OSIMOS_HOME": str(home.expanduser().resolve()),
+    }
 
 
 def _terminal_prompt(question: str) -> str:
@@ -200,7 +344,7 @@ def _terminal_prompt(question: str) -> str:
         return ""
 
 
-def init_nocturne(
+def init_osimos(
     *,
     remote: str | None = None,
     verification: bool = False,
@@ -216,21 +360,25 @@ def init_nocturne(
     """Create one private config for a local or remote Palace."""
 
     values = os.environ if environ is None else environ
-    target_home = (home or nocturne_home(values)).expanduser().resolve()
-    if verification and target_home == (Path.home() / ".nocturne").resolve():
-        raise OnboardingError("Set NOCTURNE_HOME to a disposable folder before verification setup.")
+    target_home = require_adoption(home, values)
     target = target_home / _CONFIG_FILE
+    if verification and target_home in {
+        (Path.home() / name).resolve() for name in (".osimos", ".nocturne")
+    }:
+        raise OnboardingError("Set OSIMOS_HOME to a disposable folder before verification setup.")
     if target.exists():
         if verification and not _config_principal(_parse_config(target)).startswith(
-            "nocturne-verification-"
+            VERIFICATION_PREFIXES
         ):
             raise OnboardingError("This home is not a verification identity. Use a fresh folder.")
         existing = load_config(home=target_home)
         if not existing.local_model:
             _ensure_tool_runtimes(target_home, stdout=stdout)
-        print(f"Nocturne is already initialized at {target_home}.", file=stdout)
+        print(f"Osimos is already initialized at {target_home}.", file=stdout)
         return target
 
+    if target_home.exists() and any(target_home.iterdir()):
+        raise OnboardingError("Choose an empty folder for the new Osimos home.")
     if offline:
         if remote or urlsplit(model_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
             raise OnboardingError("Offline mode needs a local Palace and a loopback model URL.")
@@ -268,24 +416,24 @@ def init_nocturne(
                 "No access token for this Palace. Sign in to gcloud as its owner "
                 "(`gcloud auth login`) or set SPINE_TOKEN, then retry."
             )
-    postgres_port = _parse_port(values.get("NOCTURNE_POSTGRES_PORT", "5432"))
+    postgres_port = _parse_port(values.get("OSIMOS_POSTGRES_PORT", "5432"))
     transcript_backup = not offline and prompt(
         "Back up conversation transcripts to cloud? [y/N] "
     ).strip().lower() in {"y", "yes"}
     from harness.palaces import palace_for_url
 
-    config = NocturneConfig(
+    config = OsimosConfig(
         home=target_home,
         openrouter_api_key=openrouter_key,
         spine_token=spine_token,
         database_password=secrets.token_urlsafe(24),
-        machine_id=f"nocturne-{uuid.uuid4()}",
+        machine_id=f"osimos-{uuid.uuid4()}",
         palace_mode=palace_mode,
         spine_url=spine_url,
         postgres_port=postgres_port,
-        daemon_port=_parse_port(values.get("NOCTURNE_PORT", "8765"), "NOCTURNE_PORT"),
+        daemon_port=_parse_port(values.get("OSIMOS_PORT", "8765"), "OSIMOS_PORT"),
         transcript_backup=transcript_backup,
-        principal_id=f"nocturne-verification-{uuid.uuid4()}" if verification else "local",
+        principal_id=f"osimos-verification-{uuid.uuid4()}" if verification else "local",
         local_model=local_model if offline else "",
         local_embedding_model=embedding_model,
         local_model_url=model_url,
@@ -295,118 +443,159 @@ def init_nocturne(
     _write_config(config)
     if not offline:
         _ensure_tool_runtimes(target_home, stdout=stdout)
-    print(f"Initialized Nocturne at {target_home}. Run `nocturne up`.", file=stdout)
+    print(f"Initialized Osimos at {target_home}. Run `osimos up`.", file=stdout)
     return target
 
 
 def _ensure_tool_runtimes(home: Path, *, stdout: TextIO) -> None:
     if not browser_runtime_is_ready(home):
-        print("Preparing Nocturne's headless browser…", file=stdout, flush=True)
+        print("Preparing Osimos's headless browser…", file=stdout, flush=True)
     try:
         ensure_browser_runtime(home)
     except BrowserRuntimeError as exc:
         raise OnboardingError(str(exc)) from exc
 
 
-def load_config(*, home: Path | None = None) -> NocturneConfig:
+def load_config(*, home: Path | None = None) -> OsimosConfig:
     """Load, preserve-upgrade, and validate the generated local config."""
 
-    target_home = home or nocturne_home()
-    selection = target_home / "palace-selection"
-    if selection.is_file():
-        from harness.palaces import palace_home
+    target_home = selected_home(require_adoption(home))
+    config = _load_profile(target_home, os.environ)
+    root, saved = _home_and_receipt(target_home)
+    if saved or config.compose_project.startswith("nocturne"):
+        try:
+            if not saved:
+                raise ValueError
+            profile = saved["profiles"].get(target_home.relative_to(root).as_posix())
+            if profile:
+                if profile["identity"] != [config.machine_id, config.principal_id]:
+                    raise ValueError
+                if (
+                    config.palace_mode == "local"
+                    and profile["storage"]["project"] != config.compose_project
+                ):
+                    raise ValueError
+            elif config.compose_project.startswith("nocturne"):
+                raise ValueError
+        except (OSError, KeyError, AttributeError, TypeError, ValueError) as exc:
+            raise OnboardingError(
+                "The home does not match its completed adoption receipt."
+            ) from exc
+    return config
 
-        target_home = palace_home(target_home, selection.read_text().strip())
+
+def _load_profile(target_home: Path, environment: Mapping[str, str]) -> OsimosConfig:
     path = target_home / _CONFIG_FILE
     if not path.is_file():
-        raise OnboardingError("Nocturne is not initialized. Run `nocturne init` first.")
+        raise OnboardingError("Osimos is not initialized. Run `osimos init` first.")
     mode = stat.S_IMODE(path.stat().st_mode)
     if mode & 0o077:
         raise OnboardingError(
             f"Refusing insecure config permissions {mode:o}; run `chmod 600 {path}`."
         )
     values = _parse_config(path)
-    version = values.get("NOCTURNE_CONFIG_VERSION")
+    if any(key.startswith("NOCTURNE_") for key in values):
+        raise OnboardingError("Use `osimos adopt` to copy the existing Nocturne home.")
+    version = values.get("OSIMOS_CONFIG_VERSION")
     if version == "1":
         _upgrade_v1_config(path)
         values = _parse_config(path)
-        version = values.get("NOCTURNE_CONFIG_VERSION")
+        version = values.get("OSIMOS_CONFIG_VERSION")
     if version == "2":
         _upgrade_v2_config(path, target_home)
         values = _parse_config(path)
-        version = values.get("NOCTURNE_CONFIG_VERSION")
+        version = values.get("OSIMOS_CONFIG_VERSION")
     if version == "3":
         _upgrade_v3_config(path)
         values = _parse_config(path)
-        version = values.get("NOCTURNE_CONFIG_VERSION")
+        version = values.get("OSIMOS_CONFIG_VERSION")
     if version == "4":
         _upgrade_v4_config(path)
         values = _parse_config(path)
-        version = values.get("NOCTURNE_CONFIG_VERSION")
+        version = values.get("OSIMOS_CONFIG_VERSION")
     if version == "5":
         lines = path.read_text().splitlines(keepends=True)
         for index, line in enumerate(lines):
-            if line.startswith("NOCTURNE_CONFIG_VERSION="):
-                lines[index] = 'NOCTURNE_CONFIG_VERSION="6"\n'
+            if line.startswith("OSIMOS_CONFIG_VERSION="):
+                lines[index] = 'OSIMOS_CONFIG_VERSION="6"\n'
         _atomic_write_config(
             path,
-            "".join(lines) + 'NOCTURNE_TARGETS="{}"\n',
+            "".join(lines) + 'OSIMOS_TARGETS="{}"\n',
         )
         values = _parse_config(path)
-        version = values.get("NOCTURNE_CONFIG_VERSION")
+        version = values.get("OSIMOS_CONFIG_VERSION")
     if version != _CONFIG_VERSION:
-        raise OnboardingError("Unsupported Nocturne config version; reinstall or reinitialize.")
-    port = _parse_port(values.get("NOCTURNE_POSTGRES_PORT", "5432"))
+        raise OnboardingError("Unsupported Osimos config version; reinstall or reinitialize.")
+    for key in (
+        "OSIMOS_PORT",
+        "OSIMOS_LOCAL_MODEL",
+        "OSIMOS_LOCAL_EMBEDDING_MODEL",
+        "OSIMOS_LOCAL_MODEL_URL",
+        "OSIMOS_BACKUP_GENERATIONS",
+        "OSIMOS_TRANSCRIPT_BACKUP",
+    ):
+        if key in environment:
+            values[key] = environment[key]
+    palace_mode = _parse_palace_mode(values.get("OSIMOS_PALACE_MODE", ""))
+    project = postgres_volume = None
+    port = 5432
+    if palace_mode == "local":
+        project = values.get("OSIMOS_COMPOSE_PROJECT", _compose_project(target_home))
+        if not re.fullmatch(r"(osimos|nocturne)(-[0-9a-f]{8})?", project):
+            raise OnboardingError("Invalid database project in the home configuration.")
+        if project.startswith("nocturne") and values.get("OSIMOS_VOLUME_EXTERNAL") != "true":
+            raise OnboardingError("An adopted Palace requires its recorded external volume.")
+        port = _parse_port(values.get("OSIMOS_POSTGRES_PORT", "5432"))
+        postgres_volume = _parse_postgres_volume(values.get("OSIMOS_POSTGRES_VOLUME", ""), project)
     backup_generations = _parse_backup_generations(
-        values.get("NOCTURNE_BACKUP_GENERATIONS", str(_DEFAULT_BACKUP_GENERATIONS))
-    )
-    postgres_volume = _parse_postgres_volume(
-        values.get("NOCTURNE_POSTGRES_VOLUME", ""), target_home
+        values.get("OSIMOS_BACKUP_GENERATIONS", str(_DEFAULT_BACKUP_GENERATIONS))
     )
     transcript_backup = _parse_bool(
-        values.get("NOCTURNE_TRANSCRIPT_BACKUP", "false"),
-        "NOCTURNE_TRANSCRIPT_BACKUP",
+        values.get("OSIMOS_TRANSCRIPT_BACKUP", "false"),
+        "OSIMOS_TRANSCRIPT_BACKUP",
     )
-    palace_mode = _parse_palace_mode(values.get("NOCTURNE_PALACE_MODE", ""))
     spine_url = (
         SPINE_URL if palace_mode == "local" else _parse_remote_url(values.get("SPINE_URL", ""))
     )
-    required = ("SPINE_TOKEN", "NOCTURNE_DB_PASSWORD", "MACHINE_ID")
-    if not values.get("NOCTURNE_LOCAL_MODEL"):
+    required = ("SPINE_TOKEN", "MACHINE_ID")
+    if palace_mode == "local":
+        required += ("OSIMOS_DB_PASSWORD",)
+    if not values.get("OSIMOS_LOCAL_MODEL"):
         required += ("OPENROUTER_API_KEY",)
     missing = [name for name in required if not values.get(name, "").strip()]
     if missing:
-        raise OnboardingError(f"Nocturne config is missing required fields: {', '.join(missing)}")
-    return NocturneConfig(
+        raise OnboardingError(f"Osimos config is missing required fields: {', '.join(missing)}")
+    return OsimosConfig(
         home=target_home,
         openrouter_api_key=values["OPENROUTER_API_KEY"],
         spine_token=values["SPINE_TOKEN"],
-        database_password=values["NOCTURNE_DB_PASSWORD"],
+        database_password=values.get("OSIMOS_DB_PASSWORD", ""),
         machine_id=values["MACHINE_ID"],
         palace_mode=palace_mode,
         spine_url=spine_url,
         postgres_port=port,
-        daemon_port=_parse_port(values.get("NOCTURNE_PORT", "8765"), "NOCTURNE_PORT"),
-        targets=json.loads(values.get("NOCTURNE_TARGETS", "{}")),
+        daemon_port=_parse_port(values.get("OSIMOS_PORT", "8765"), "OSIMOS_PORT"),
+        targets=json.loads(values.get("OSIMOS_TARGETS", "{}")),
         backup_generations=backup_generations,
         postgres_volume=postgres_volume,
+        database_project=project,
         transcript_backup=transcript_backup,
         principal_id=_config_principal(values),
-        palace_name=values.get("NOCTURNE_PALACE_NAME", "main"),
-        local_model=values.get("NOCTURNE_LOCAL_MODEL", ""),
-        local_embedding_model=values.get("NOCTURNE_LOCAL_EMBEDDING_MODEL", "qwen3-embedding:4b"),
-        local_model_url=values.get("NOCTURNE_LOCAL_MODEL_URL", "http://127.0.0.1:11434/v1"),
+        palace_name=values.get("OSIMOS_PALACE_NAME", "main"),
+        local_model=values.get("OSIMOS_LOCAL_MODEL", ""),
+        local_embedding_model=values.get("OSIMOS_LOCAL_EMBEDDING_MODEL", "qwen3-embedding:4b"),
+        local_model_url=values.get("OSIMOS_LOCAL_MODEL_URL", "http://127.0.0.1:11434/v1"),
     )
 
 
 def _config_principal(values: Mapping[str, str]) -> str:
     principal = values.get("PRINCIPAL_ID", "local").strip()
     if not principal:
-        raise OnboardingError("Nocturne config has an empty PRINCIPAL_ID.")
+        raise OnboardingError("Osimos config has an empty PRINCIPAL_ID.")
     return principal
 
 
-def up_nocturne(
+def up_osimos(
     *,
     home: Path | None = None,
     open_browser: bool = True,
@@ -416,11 +605,17 @@ def up_nocturne(
     """Start pgvector, migrate, supervise Spine + Harness, and open the browser."""
 
     config = load_config(home=home)
+    if (
+        config.palace_mode == "local"
+        and config.compose_project.startswith("nocturne")
+        and not _docker_volume_exists(config.active_postgres_volume)
+    ):
+        raise OnboardingError("The adopted Palace volume is missing. Reattach its original volume.")
     _warn_if_low_disk(config.home, stdout=stdout)
     require_writable_working_folder()
     preflight = _daemon_preflight(config)
     if preflight.existing:
-        print(f"Nocturne is already running at {config.local_url}; using it.", file=stdout)
+        print(f"Osimos is already running at {config.local_url}; using it.", file=stdout)
         if open_browser:
             _open_browser(config.local_url, stdout=stdout)
         return 0
@@ -436,7 +631,7 @@ def up_nocturne(
             "docker",
             "compose",
             "--project-name",
-            _compose_project(config.home),
+            config.compose_project,
             "--env-file",
             str(config.path),
             "--file",
@@ -473,7 +668,7 @@ def up_nocturne(
             environment=environment,
         )
         _wait_for_url(config.local_url, process=harness, stop_on_refusal=True)
-        print(f"Nocturne is running at {config.local_url}. Press Ctrl-C to stop it.", file=stdout)
+        print(f"Osimos is running at {config.local_url}. Press Ctrl-C to stop it.", file=stdout)
         if open_browser:
             _open_browser(config.local_url, stdout=stdout)
         _supervise((spine, harness))
@@ -482,43 +677,70 @@ def up_nocturne(
         _stop_processes(tuple(process for process in (harness, spine) if process is not None))
 
 
-def update_nocturne(
+def update_osimos(
     *,
     prompt: Callable[[str], str] = input,
     stdout: TextIO = sys.stdout,
     announce_current: bool = False,
 ) -> bool:
     """Offer a complete published pair and update this installation together."""
+    packages = ("osimos-memory", "osimos-harness")
     if load_config().local_model:
+        if announce_current:
+            print(
+                "Offline mode. Skipped the PyPI check for " + " and ".join(packages) + ".",
+                file=stdout,
+            )
         return False
-    packages = ("nocturne-memory", "nocturne-harness")
-    try:
-        published = []
-        for package in packages:
+    published = []
+    installed = []
+    for package in packages:
+        try:
+            current = Version(distribution_version(package))
+        except (PackageNotFoundError, OSError, TypeError, ValueError, KeyError):
+            print(
+                f"Could not read the installed version of {package}. Keeping the installed pair.",
+                file=stdout,
+            )
+            return False
+        installed.append(current)
+        try:
             with urllib.request.urlopen(
                 f"https://pypi.org/pypi/{package}/json", timeout=4
             ) as response:
                 releases = json.loads(response.read())["releases"]
-            published.append(
-                {
-                    Version(number)
-                    for number, files in releases.items()
-                    if not Version(number).is_prerelease
-                    and files
-                    and any(not file.get("yanked", False) for file in files)
-                }
-            )
-        latest = max(published[0] & published[1])
-        installed = [Version(distribution_version(package)) for package in packages]
-        if latest < max(installed) or all(latest == current for current in installed):
-            if announce_current:
-                print(f"Nocturne {max(installed)} is up to date.", file=stdout)
+            available = {
+                Version(number)
+                for number, files in releases.items()
+                if not Version(number).is_prerelease
+                and any(not file.get("yanked", False) for file in files)
+            }
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                print(f"PyPI could not check {package} (HTTP {exc.code}).", file=stdout)
+                return False
+            available = set()
+        except (OSError, ValueError, KeyError):
+            print(f"The PyPI release check for {package} is unavailable.", file=stdout)
             return False
-    except (OSError, ValueError, KeyError):
-        print("The release check is unavailable; starting your installed version.", file=stdout)
+        published.append(available)
+        if announce_current:
+            latest_text = str(max(available)) if available else "no published stable release"
+            print(
+                f"{package}: installed {current}, PyPI: {latest_text}.",
+                file=stdout,
+            )
+    paired = published[0] & published[1]
+    if not paired:
+        print("No matching Osimos release is available. Keeping the installed pair.", file=stdout)
+        return False
+    latest = max(paired)
+    if latest < max(installed) or all(latest == current for current in installed):
+        if announce_current:
+            print(f"Latest matching release: {latest}. Keeping the installed pair.", file=stdout)
         return False
     answer = prompt(
-        f"Nocturne {latest} is available. Update the app and Memory Palace together? [y/N] "
+        f"Osimos {latest} is available. Update the app and Memory Palace together? [y/N] "
     )
     if answer.strip().lower() not in {"y", "yes"}:
         return False
@@ -530,12 +752,12 @@ def update_nocturne(
         else [sys.executable, "-m", "pip", "install"]
     )
     _run([*command, "--upgrade", "--index-url", "https://pypi.org/simple", *pins])
-    print(f"Updated both packages to Nocturne {latest}.", file=stdout)
+    print(f"Updated both packages to Osimos {latest}.", file=stdout)
     return True
 
 
 def _up_remote(
-    config: NocturneConfig,
+    config: OsimosConfig,
     *,
     open_browser: bool,
     prompt: Callable[[str], str],
@@ -563,20 +785,20 @@ def _up_remote(
         except DeployError as exc:
             raise OnboardingError(
                 f"The Palace update guard could not be checked: {exc}. Run "
-                "`nocturne deploy --dry-run`, fix the reported problem, then run "
-                "`nocturne up` again."
+                "`osimos deploy --dry-run`, fix the reported problem, then run "
+                "`osimos up` again."
             ) from exc
         if release_guard.blocked:
             print(
                 "Your app includes unreleased changes; your Palace is compatible; "
-                "Nocturne will start normally.",
+                "Osimos will start normally.",
                 file=stdout,
             )
         else:
             from harness.deploy import run_cloud_deploy
 
             print(
-                "Updating your Palace; Nocturne backs it up first. This takes a few minutes.",
+                "Updating your Palace; Osimos backs it up first. This takes a few minutes.",
                 file=stdout,
             )
             run_cloud_deploy(
@@ -592,7 +814,7 @@ def _up_remote(
     )
     try:
         _wait_for_url(config.local_url, process=harness, stop_on_refusal=True)
-        print(f"Nocturne is running at {config.local_url}. Press Ctrl-C to stop it.", file=stdout)
+        print(f"Osimos is running at {config.local_url}. Press Ctrl-C to stop it.", file=stdout)
         if open_browser:
             _open_browser(config.local_url, stdout=stdout)
         _supervise((harness,))
@@ -660,7 +882,7 @@ def _remote_api_contract_version(
 def _invalid_api_contract_version() -> _ApiContractVersionError:
     return _ApiContractVersionError(
         "The remote Palace reported an invalid API contract version. Update the Palace "
-        "software, then run `nocturne doctor` again."
+        "software, then run `osimos doctor` again."
     )
 
 
@@ -685,7 +907,7 @@ def _api_contract_relation(remote_contract: str | None) -> str:
 
 
 def _remote_palace_status(
-    config: NocturneConfig,
+    config: OsimosConfig,
     *,
     stdout: TextIO = sys.stdout,
 ) -> tuple[str | None, str]:
@@ -700,25 +922,23 @@ def _remote_palace_status(
 
 
 def _app_older_refusal() -> str:
-    return (
-        "This Nocturne app is older than your Palace. Upgrade Nocturne, then run nocturne up again."
-    )
+    return "This Osimos app is older than your Palace. Upgrade Osimos, then run osimos up again."
 
 
-def open_nocturne(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> int:
-    """Open the running local Nocturne UI after a bounded reachability check."""
+def open_osimos(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> int:
+    """Open the running local Osimos UI after a bounded reachability check."""
 
     config = load_config(home=home)
     preflight = _daemon_preflight(config)
     if not preflight.existing:
-        if "Another Nocturne identity" in " ".join(preflight.failures):
+        if "Another Osimos identity" in " ".join(preflight.failures):
             raise OnboardingError(" ".join(preflight.failures))
-        raise OnboardingError("Nocturne isn't running — run `nocturne up`.")
+        raise OnboardingError("Osimos isn't running — run `osimos up`.")
     _open_browser(config.local_url, stdout=stdout)
     return 0
 
 
-def backup_nocturne(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> Path:
+def backup_osimos(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> Path:
     """Publish one verified backup generation for the selected Palace rung."""
 
     config = load_config(home=home)
@@ -736,7 +956,7 @@ def backup_nocturne(*, home: Path | None = None, stdout: TextIO = sys.stdout) ->
     return create_local_backup(config, reason="manual", stdout=stdout)
 
 
-def restore_nocturne(
+def restore_osimos(
     backup_id: str,
     *,
     home: Path | None = None,
@@ -751,7 +971,7 @@ def restore_nocturne(
     if _service_reachable(config.local_url) or _service_reachable(
         f"{SPINE_URL}/healthz", token=config.spine_token
     ):
-        raise OnboardingError("Stop `nocturne up` before restoring the local Palace.")
+        raise OnboardingError("Stop `osimos up` before restoring the local Palace.")
 
     prepared = prepare_local_restore(config, backup_id)
     switched = False
@@ -775,7 +995,7 @@ def restore_nocturne(
             discard_prepared_restore(prepared)
 
 
-def doctor_nocturne(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> int:
+def doctor_osimos(*, home: Path | None = None, stdout: TextIO = sys.stdout) -> int:
     """Print a safe, read-only health report for the selected Palace rung."""
 
     config = load_config(home=home)
@@ -800,7 +1020,7 @@ def doctor_nocturne(*, home: Path | None = None, stdout: TextIO = sys.stdout) ->
     return 2 if preflight.failures else report.exit_code
 
 
-def _print_local_models(config: NocturneConfig, *, stdout: TextIO) -> None:
+def _print_local_models(config: OsimosConfig, *, stdout: TextIO) -> None:
     import asyncio
 
     from harness.config import HarnessSettings
@@ -825,7 +1045,7 @@ def _print_local_models(config: NocturneConfig, *, stdout: TextIO) -> None:
     print(f"Local when offline: {'on' if saved.get('when_offline') else 'off'}", file=stdout)
 
 
-def _print_cloud_breaker(config: NocturneConfig, *, stdout: TextIO) -> None:
+def _print_cloud_breaker(config: OsimosConfig, *, stdout: TextIO) -> None:
     """FL-149: report the managed project's observed budget and D2 breaker."""
 
     from harness.deploy import PROJECT_ID, DeployError, GcloudDeployBackend
@@ -847,7 +1067,7 @@ def _print_cloud_breaker(config: NocturneConfig, *, stdout: TextIO) -> None:
 
 
 def _doctor_remote(
-    config: NocturneConfig,
+    config: OsimosConfig,
     *,
     preflight: DaemonPreflight,
     stdout: TextIO,
@@ -869,7 +1089,7 @@ def _doctor_remote(
         ):
             contract_warning = (
                 f"Remote Palace API contract {remote_contract or 'not reported'} is older than "
-                f"this app's supported range {API_CONTRACT_RANGE}; run `nocturne up` and "
+                f"this app's supported range {API_CONTRACT_RANGE}; run `osimos up` and "
                 "complete the automatic update."
             )
         elif relation == "newer":
@@ -904,7 +1124,7 @@ def _doctor_remote(
     if not remote_healthy:
         print(
             "Problem: Remote Palace is unreachable; check its URL and access token, then run "
-            "`nocturne doctor` again.",
+            "`osimos doctor` again.",
             file=stdout,
         )
     if contract_failure is not None:
@@ -983,36 +1203,43 @@ def _human_bytes(value: int) -> str:
 def _warn_if_low_disk(home: Path, *, stdout: TextIO) -> None:
     if local_storage_snapshot(home).low_disk:
         print(
-            "Warning: Free disk space is low. Nocturne will continue; run `nocturne doctor` "
+            "Warning: Free disk space is low. Osimos will continue; run `osimos doctor` "
             "for details.",
             file=stdout,
         )
 
 
-def _write_config(config: NocturneConfig) -> None:
+def _write_config(config: OsimosConfig) -> None:
     config.home.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(config.home, 0o700)
     values = {
-        "NOCTURNE_CONFIG_VERSION": _CONFIG_VERSION,
-        "NOCTURNE_HOME": str(config.home.resolve()),
+        "OSIMOS_CONFIG_VERSION": _CONFIG_VERSION,
+        "OSIMOS_HOME": str(config.home.resolve()),
         "PRINCIPAL_ID": config.principal_id,
-        "NOCTURNE_PALACE_MODE": config.palace_mode,
-        "NOCTURNE_PALACE_NAME": config.palace_name,
+        "OSIMOS_PALACE_MODE": config.palace_mode,
+        "OSIMOS_PALACE_NAME": config.palace_name,
         "SPINE_URL": config.spine_url,
         "OPENROUTER_API_KEY": config.openrouter_api_key,
         "SPINE_TOKEN": config.spine_token,
-        "NOCTURNE_DB_PASSWORD": config.database_password,
-        "NOCTURNE_POSTGRES_PORT": str(config.postgres_port),
-        "NOCTURNE_PORT": str(config.daemon_port),
-        "NOCTURNE_TARGETS": json.dumps(config.targets),
-        "NOCTURNE_BACKUP_GENERATIONS": str(config.backup_generations),
-        "NOCTURNE_POSTGRES_VOLUME": config.active_postgres_volume,
-        "NOCTURNE_TRANSCRIPT_BACKUP": "true" if config.transcript_backup else "false",
+        "OSIMOS_PORT": str(config.daemon_port),
+        "OSIMOS_TARGETS": json.dumps(config.targets),
+        "OSIMOS_BACKUP_GENERATIONS": str(config.backup_generations),
+        "OSIMOS_TRANSCRIPT_BACKUP": "true" if config.transcript_backup else "false",
         "MACHINE_ID": config.machine_id,
-        "NOCTURNE_LOCAL_MODEL": config.local_model,
-        "NOCTURNE_LOCAL_EMBEDDING_MODEL": config.local_embedding_model,
-        "NOCTURNE_LOCAL_MODEL_URL": config.local_model_url,
+        "OSIMOS_LOCAL_MODEL": config.local_model,
+        "OSIMOS_LOCAL_EMBEDDING_MODEL": config.local_embedding_model,
+        "OSIMOS_LOCAL_MODEL_URL": config.local_model_url,
     }
+    if config.palace_mode == "local":
+        values.update(
+            OSIMOS_DB_PASSWORD=config.database_password,
+            OSIMOS_POSTGRES_PORT=str(config.postgres_port),
+            OSIMOS_POSTGRES_VOLUME=config.active_postgres_volume,
+            OSIMOS_COMPOSE_PROJECT=config.compose_project,
+            OSIMOS_VOLUME_EXTERNAL="true"
+            if config.compose_project.startswith("nocturne")
+            else "false",
+        )
     content = "".join(f"{name}={json.dumps(value)}\n" for name, value in values.items())
     _atomic_write_config(config.path, content)
 
@@ -1042,12 +1269,12 @@ def _upgrade_v1_config(path: Path) -> None:
 
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     version_lines = [
-        index for index, line in enumerate(lines) if line.startswith("NOCTURNE_CONFIG_VERSION=")
+        index for index, line in enumerate(lines) if line.startswith("OSIMOS_CONFIG_VERSION=")
     ]
     if len(version_lines) != 1:
-        raise OnboardingError("Nocturne config has an invalid version field.")
-    lines[version_lines[0]] = 'NOCTURNE_CONFIG_VERSION="2"\n'
-    lines.append(f"NOCTURNE_BACKUP_GENERATIONS={json.dumps(str(_DEFAULT_BACKUP_GENERATIONS))}\n")
+        raise OnboardingError("Osimos config has an invalid version field.")
+    lines[version_lines[0]] = 'OSIMOS_CONFIG_VERSION="2"\n'
+    lines.append(f"OSIMOS_BACKUP_GENERATIONS={json.dumps(str(_DEFAULT_BACKUP_GENERATIONS))}\n")
     _atomic_write_config(path, "".join(lines))
 
 
@@ -1056,14 +1283,14 @@ def _upgrade_v2_config(path: Path, home: Path) -> None:
 
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     version_lines = [
-        index for index, line in enumerate(lines) if line.startswith("NOCTURNE_CONFIG_VERSION=")
+        index for index, line in enumerate(lines) if line.startswith("OSIMOS_CONFIG_VERSION=")
     ]
     if len(version_lines) != 1:
-        raise OnboardingError("Nocturne config has an invalid version field.")
-    if any(line.startswith("NOCTURNE_POSTGRES_VOLUME=") for line in lines):
-        raise OnboardingError("Nocturne version 2 config has an unexpected volume field.")
-    lines[version_lines[0]] = 'NOCTURNE_CONFIG_VERSION="3"\n'
-    lines.append(f"NOCTURNE_POSTGRES_VOLUME={json.dumps(_default_postgres_volume(home))}\n")
+        raise OnboardingError("Osimos config has an invalid version field.")
+    if any(line.startswith("OSIMOS_POSTGRES_VOLUME=") for line in lines):
+        raise OnboardingError("Osimos version 2 config has an unexpected volume field.")
+    lines[version_lines[0]] = 'OSIMOS_CONFIG_VERSION="3"\n'
+    lines.append(f"OSIMOS_POSTGRES_VOLUME={json.dumps(_default_postgres_volume(home))}\n")
     _atomic_write_config(path, "".join(lines))
 
 
@@ -1072,14 +1299,14 @@ def _upgrade_v3_config(path: Path) -> None:
 
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     version_lines = [
-        index for index, line in enumerate(lines) if line.startswith("NOCTURNE_CONFIG_VERSION=")
+        index for index, line in enumerate(lines) if line.startswith("OSIMOS_CONFIG_VERSION=")
     ]
     if len(version_lines) != 1:
-        raise OnboardingError("Nocturne config has an invalid version field.")
-    if any(line.startswith(("NOCTURNE_PALACE_MODE=", "SPINE_URL=")) for line in lines):
-        raise OnboardingError("Nocturne version 3 config has unexpected Palace fields.")
-    lines[version_lines[0]] = 'NOCTURNE_CONFIG_VERSION="4"\n'
-    lines.append('NOCTURNE_PALACE_MODE="local"\n')
+        raise OnboardingError("Osimos config has an invalid version field.")
+    if any(line.startswith(("OSIMOS_PALACE_MODE=", "SPINE_URL=")) for line in lines):
+        raise OnboardingError("Osimos version 3 config has unexpected Palace fields.")
+    lines[version_lines[0]] = 'OSIMOS_CONFIG_VERSION="4"\n'
+    lines.append('OSIMOS_PALACE_MODE="local"\n')
     lines.append(f"SPINE_URL={json.dumps(SPINE_URL)}\n")
     _atomic_write_config(path, "".join(lines))
 
@@ -1089,40 +1316,40 @@ def _upgrade_v4_config(path: Path) -> None:
 
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     version_lines = [
-        index for index, line in enumerate(lines) if line.startswith("NOCTURNE_CONFIG_VERSION=")
+        index for index, line in enumerate(lines) if line.startswith("OSIMOS_CONFIG_VERSION=")
     ]
     if len(version_lines) != 1:
-        raise OnboardingError("Nocturne config has an invalid version field.")
-    if any(line.startswith("NOCTURNE_TRANSCRIPT_BACKUP=") for line in lines):
-        raise OnboardingError("Nocturne version 4 config has an unexpected transcript field.")
-    lines[version_lines[0]] = 'NOCTURNE_CONFIG_VERSION="5"\n'
-    lines.append('NOCTURNE_TRANSCRIPT_BACKUP="false"\n')
+        raise OnboardingError("Osimos config has an invalid version field.")
+    if any(line.startswith("OSIMOS_TRANSCRIPT_BACKUP=") for line in lines):
+        raise OnboardingError("Osimos version 4 config has an unexpected transcript field.")
+    lines[version_lines[0]] = 'OSIMOS_CONFIG_VERSION="5"\n'
+    lines.append('OSIMOS_TRANSCRIPT_BACKUP="false"\n')
     _atomic_write_config(path, "".join(lines))
 
 
-def set_transcript_backup(config: NocturneConfig, enabled: bool) -> NocturneConfig:
+def set_transcript_backup(config: OsimosConfig, enabled: bool) -> OsimosConfig:
     """Atomically persist the settings-gear transcript choice."""
 
     lines = config.path.read_text(encoding="utf-8").splitlines(keepends=True)
     matches = [
-        index for index, line in enumerate(lines) if line.startswith("NOCTURNE_TRANSCRIPT_BACKUP=")
+        index for index, line in enumerate(lines) if line.startswith("OSIMOS_TRANSCRIPT_BACKUP=")
     ]
     if len(matches) != 1:
-        raise OnboardingError("Nocturne config has an invalid transcript backup field.")
-    lines[matches[0]] = f"NOCTURNE_TRANSCRIPT_BACKUP={json.dumps('true' if enabled else 'false')}\n"
+        raise OnboardingError("Osimos config has an invalid transcript backup field.")
+    lines[matches[0]] = f"OSIMOS_TRANSCRIPT_BACKUP={json.dumps('true' if enabled else 'false')}\n"
     _atomic_write_config(config.path, "".join(lines))
     return load_config(home=config.home)
 
 
-def _set_active_postgres_volume(config: NocturneConfig, volume: str) -> NocturneConfig:
-    _parse_postgres_volume(volume, config.home)
+def _set_active_postgres_volume(config: OsimosConfig, volume: str) -> OsimosConfig:
+    _parse_postgres_volume(volume, config.compose_project)
     lines = config.path.read_text(encoding="utf-8").splitlines(keepends=True)
     matches = [
-        index for index, line in enumerate(lines) if line.startswith("NOCTURNE_POSTGRES_VOLUME=")
+        index for index, line in enumerate(lines) if line.startswith("OSIMOS_POSTGRES_VOLUME=")
     ]
     if len(matches) != 1:
-        raise OnboardingError("Nocturne config has an invalid database volume field.")
-    lines[matches[0]] = f"NOCTURNE_POSTGRES_VOLUME={json.dumps(volume)}\n"
+        raise OnboardingError("Osimos config has an invalid database volume field.")
+    lines[matches[0]] = f"OSIMOS_POSTGRES_VOLUME={json.dumps(volume)}\n"
     _atomic_write_config(config.path, "".join(lines))
     return load_config(home=config.home)
 
@@ -1133,7 +1360,7 @@ def _parse_config(path: Path) -> dict[str, str]:
         if not raw or raw.startswith("#"):
             continue
         name, separator, encoded = raw.partition("=")
-        if not separator or not name.isidentifier():
+        if not separator or not name.isidentifier() or name in values:
             raise OnboardingError(f"Invalid config line {line_number}.")
         try:
             value = json.loads(encoded)
@@ -1299,7 +1526,7 @@ def _read_discovered_palace_token(project: str, environ: Mapping[str, str]) -> s
 
 
 def _palace_json(
-    config: NocturneConfig,
+    config: OsimosConfig,
     path: str,
     *,
     stdout: TextIO = sys.stdout,
@@ -1313,20 +1540,20 @@ def _palace_json(
         stdout=stdout,
         failure_message=(
             "Conversation backup could not reach the Palace transcript service. Update the "
-            "Palace if offered, then run `nocturne doctor` and try again."
+            "Palace if offered, then run `osimos doctor` and try again."
         ),
     )
 
 
 def _restore_transcripts_from_palace(
-    config: NocturneConfig,
+    config: OsimosConfig,
     *,
     stdout: TextIO = sys.stdout,
 ) -> int:
     if not config.transcript_backup:
         return 0
     journal = TranscriptJournal(config.home / "transcripts")
-    if journal.cloud_records():
+    if journal.has_local_history():
         return 0
     payload = _palace_json(
         config,
@@ -1351,17 +1578,37 @@ def _restore_transcripts_from_palace(
     except (KeyError, TypeError, ValueError) as exc:
         raise OnboardingError("The Palace returned an unreadable transcript backup.") from exc
     try:
-        return journal.restore_cloud_records(tuple(records))
+        restored_rows = journal.restore_cloud_records(tuple(records))
     except OSError as exc:
         raise OnboardingError(
             "Conversation restore could not finish. The Palace keeps your backup. "
-            "Run `nocturne up` again to retry."
+            "Run `osimos up` again to retry."
         ) from exc
     except TranscriptJournalUnavailable as exc:
         raise OnboardingError(str(exc)) from exc
+    if restored_rows:
+        count = len({record.thread_id for record in records})
+        noun = "conversation" if count == 1 else "conversations"
+        try:
+            latest = max(
+                datetime.fromisoformat(json.loads(record.journal_line)["captured_at"]).astimezone(
+                    UTC
+                )
+                for record in records
+            ).astimezone()
+            date = f"{latest:%b} {latest.day}, {latest.year}"
+            clock = latest.strftime("%I:%M %p").lstrip("0")
+            coverage = (
+                f"The latest save was {date} at {clock}. "
+                "Anything written later on your other machine was not backed up."
+            )
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            coverage = "The backup does not say when the latest save was."
+        print(f"Restored {count} {noun} from your Palace. {coverage}", file=stdout, flush=True)
+    return restored_rows
 
 
-def _print_transcript_backup_status(config: NocturneConfig, *, stdout: TextIO) -> None:
+def _print_transcript_backup_status(config: OsimosConfig, *, stdout: TextIO) -> None:
     try:
         payload = _palace_json(
             config,
@@ -1374,7 +1621,7 @@ def _print_transcript_backup_status(config: NocturneConfig, *, stdout: TextIO) -
     except OnboardingError:
         print(
             "Palace transcript records: waiting — check Palace reachability and run "
-            "`nocturne doctor` again.",
+            "`osimos doctor` again.",
             file=stdout,
         )
 
@@ -1390,10 +1637,10 @@ def _require_command(command: str) -> None:
         raise OnboardingError(f"{command} is required. {remedy}, then run the command again.")
 
 
-def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
+def _daemon_preflight(config: OsimosConfig) -> DaemonPreflight:
     """Inspect every local daemon startup dependency without mutating it."""
 
-    if _existing_nocturne(config.local_url):
+    if _existing_osimos(config.local_url):
         try:
             with urllib.request.urlopen(f"{config.local_url}/v1/identity", timeout=0.5) as response:
                 identity = json.loads(response.read())
@@ -1405,11 +1652,11 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
         if not matches:
             return DaemonPreflight(
                 existing=False,
-                web_assets="served by another Nocturne daemon",
+                web_assets="served by another Osimos daemon",
                 port=f"{config.daemon_port} belongs to a different or unidentified home",
                 toolchain="already running",
                 failures=(
-                    f"Another Nocturne identity is running on port {config.daemon_port}. "
+                    f"Another Osimos identity is running on port {config.daemon_port}. "
                     "Use that daemon's home or a separate port for verification.",
                 ),
             )
@@ -1417,7 +1664,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
         return DaemonPreflight(
             existing=True,
             web_assets=f"served by {config.principal_id} at {config.home}",
-            port=f"{config.daemon_port} is owned by the running Nocturne daemon",
+            port=f"{config.daemon_port} is owned by the running Osimos daemon",
             toolchain="already running",
             failures=(),
             memory_bytes=current_rss_bytes(pid) if isinstance(pid, int) else None,
@@ -1435,7 +1682,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
         web_assets = "not ready"
         failures.append(
             assets.refusal
-            or "Nocturne's web app is unavailable; reinstall Nocturne, then run `nocturne up`."
+            or "Osimos's web app is unavailable; reinstall Osimos, then run `osimos up`."
         )
 
     if _port_available(config.daemon_port):
@@ -1444,7 +1691,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
         port = f"{config.daemon_port} is occupied by another process"
         failures.append(
             f"Port {config.daemon_port} is occupied by another process; "
-            "stop that process, then run `nocturne up` again."
+            "stop that process, then run `osimos up` again."
         )
 
     if config.palace_mode == "local":
@@ -1452,7 +1699,7 @@ def _daemon_preflight(config: NocturneConfig) -> DaemonPreflight:
             toolchain = "Docker is unavailable"
             failures.append(
                 "docker is required. Install Docker Desktop or Colima first, then run "
-                "`nocturne up` again."
+                "`osimos up` again."
             )
         else:
             toolchain = "Docker is available"
@@ -1475,7 +1722,7 @@ def require_writable_working_folder() -> None:
             pass
     except OSError as exc:
         raise OnboardingError(
-            f"Working folder is not writable: {folder}. Start Nocturne in a writable folder."
+            f"Working folder is not writable: {folder}. Start Osimos in a writable folder."
         ) from exc
 
 
@@ -1493,7 +1740,7 @@ def _print_daemon_preflight(preflight: DaemonPreflight, *, stdout: TextIO) -> No
     print(f"Port: {preflight.port}", file=stdout)
     print(f"Startup toolchain: {preflight.toolchain}", file=stdout)
     used = "not running" if preflight.memory_bytes is None else _human_bytes(preflight.memory_bytes)
-    print(f"Nocturne memory: {used}; {_memory_threshold_text()}", file=stdout)
+    print(f"Osimos memory: {used}; {_memory_threshold_text()}", file=stdout)
     if preflight.memory_bytes is not None and preflight.memory_bytes > memory_threshold_bytes():
         print(f"Warning: {_MEMORY_WARNING}", file=stdout)
     for failure in preflight.failures:
@@ -1501,8 +1748,8 @@ def _print_daemon_preflight(preflight: DaemonPreflight, *, stdout: TextIO) -> No
 
 
 _MEMORY_WARNING = (
-    "Nocturne is using more memory than its threshold. Stop it with Ctrl-C and run "
-    "`nocturne up` again to release it."
+    "Osimos is using more memory than its threshold. Stop it with Ctrl-C and run "
+    "`osimos up` again to release it."
 )
 
 
@@ -1523,7 +1770,7 @@ def _port_available(port: int) -> bool:
     return True
 
 
-def _existing_nocturne(url: str = LOCAL_URL) -> bool:
+def _existing_osimos(url: str = LOCAL_URL) -> bool:
     request = urllib.request.Request(f"{url}/openapi.json")
     try:
         with urllib.request.urlopen(request, timeout=0.5) as response:
@@ -1531,10 +1778,10 @@ def _existing_nocturne(url: str = LOCAL_URL) -> bool:
     except (OSError, ValueError, urllib.error.HTTPError, urllib.error.URLError):
         return False
     info = payload.get("info") if isinstance(payload, Mapping) else None
-    return isinstance(info, Mapping) and info.get("title") == "NOCTURNE"
+    return isinstance(info, Mapping) and info.get("title") in {"OSIMOS", "NOCTURNE"}
 
 
-def _parse_port(value: str, name: str = "NOCTURNE_POSTGRES_PORT") -> int:
+def _parse_port(value: str, name: str = "OSIMOS_POSTGRES_PORT") -> int:
     try:
         port = int(value)
     except ValueError as exc:
@@ -1548,15 +1795,15 @@ def _parse_backup_generations(value: str) -> int:
     try:
         generations = int(value)
     except ValueError as exc:
-        raise OnboardingError("NOCTURNE_BACKUP_GENERATIONS must be an integer.") from exc
+        raise OnboardingError("OSIMOS_BACKUP_GENERATIONS must be an integer.") from exc
     if not 1 <= generations <= 50:
-        raise OnboardingError("NOCTURNE_BACKUP_GENERATIONS must be between 1 and 50.")
+        raise OnboardingError("OSIMOS_BACKUP_GENERATIONS must be between 1 and 50.")
     return generations
 
 
 def _parse_palace_mode(value: str) -> str:
     if value not in {"local", "remote"}:
-        raise OnboardingError("NOCTURNE_PALACE_MODE must be local or remote.")
+        raise OnboardingError("OSIMOS_PALACE_MODE must be local or remote.")
     return value
 
 
@@ -1576,22 +1823,21 @@ def _parse_remote_url(value: str | None) -> str:
     return candidate
 
 
-def _require_local_palace(config: NocturneConfig, *, operation: str) -> None:
+def _require_local_palace(config: OsimosConfig, *, operation: str) -> None:
     if config.palace_mode != "local":
         raise OnboardingError(f"{operation} is available only for a local Palace.")
 
 
 def _default_postgres_volume(home: Path) -> str:
-    return f"{_compose_project(home)}_nocturne_postgres"
+    return f"{_compose_project(home)}_osimos_postgres"
 
 
-def _parse_postgres_volume(value: str, home: Path) -> str:
-    project = _compose_project(home)
-    default = f"{project}_nocturne_postgres"
+def _parse_postgres_volume(value: str, project: str) -> str:
+    default = f"{project}_{project.split('-')[0]}_postgres"
     restore_prefix = f"{project}_restore_"
     suffix = value[len(restore_prefix) :] if value.startswith(restore_prefix) else ""
     if value != default and _LOWER_ULID_PATTERN.fullmatch(suffix) is None:
-        raise OnboardingError("NOCTURNE_POSTGRES_VOLUME is not managed by this Nocturne home.")
+        raise OnboardingError("OSIMOS_POSTGRES_VOLUME is not managed by this Osimos home.")
     return value
 
 
@@ -1606,11 +1852,11 @@ def _service_reachable(url: str, *, token: str | None = None) -> bool:
     return True
 
 
-def _compose_project(home: Path) -> str:
-    if home == Path.home() / ".nocturne":
-        return "nocturne"
+def _compose_project(home: Path, brand: str = "osimos") -> str:
+    if home.resolve() == (Path.home() / f".{brand}").resolve():
+        return brand
     suffix = hashlib.sha256(str(home.resolve()).encode()).hexdigest()[:8]
-    return f"nocturne-{suffix}"
+    return f"{brand}-{suffix}"
 
 
 def _upgrade_database(database_url: str) -> None:
@@ -1621,7 +1867,7 @@ def _upgrade_database(database_url: str) -> None:
 
 def _run(command: list[str]) -> None:
     try:
-        subprocess.run(command, check=True)
+        subprocess.run(command, check=True, env=compose_environment(command))
     except subprocess.CalledProcessError as exc:
         raise OnboardingError(f"Command failed: {' '.join(command[:3])}") from exc
 
@@ -1675,8 +1921,8 @@ def _wait_for_url(
                 if message:
                     raise OnboardingError(message) from exc
                 raise OnboardingError(
-                    "Nocturne could not start its web app. Run `nocturne doctor`, then try "
-                    "`nocturne up` again."
+                    "Osimos could not start its web app. Run `osimos doctor`, then try "
+                    "`osimos up` again."
                 ) from exc
         except (urllib.error.URLError, TimeoutError):
             pass
@@ -1694,7 +1940,7 @@ def _interrupt(_signum: int, _frame: object) -> None:
 
 
 def _supervise(processes: tuple[subprocess.Popen[str], ...]) -> None:
-    # F135 (M3EX-13): a SIGTERM stops Nocturne the way Ctrl-C does, children included.
+    # F135 (M3EX-13): a SIGTERM stops Osimos the way Ctrl-C does, children included.
     signal.signal(signal.SIGTERM, _interrupt)
     checked, warned = time.monotonic(), False
     try:
@@ -1702,7 +1948,7 @@ def _supervise(processes: tuple[subprocess.Popen[str], ...]) -> None:
             for process in processes:
                 return_code = process.poll()
                 if return_code is not None:
-                    raise OnboardingError(f"Nocturne service exited with status {return_code}.")
+                    raise OnboardingError(f"Osimos service exited with status {return_code}.")
             if time.monotonic() - checked >= 60:
                 # FL-166 (M3HW): say once when the daemon (always last) passes its threshold.
                 checked = time.monotonic()
@@ -1710,7 +1956,7 @@ def _supervise(processes: tuple[subprocess.Popen[str], ...]) -> None:
                 over = used is not None and used > memory_threshold_bytes()
                 if over and not warned:
                     print(
-                        f"Warning: Nocturne is using {_human_bytes(used)}; "
+                        f"Warning: Osimos is using {_human_bytes(used)}; "
                         f"{_memory_threshold_text()}. {_MEMORY_WARNING}",
                         file=sys.stdout,
                     )

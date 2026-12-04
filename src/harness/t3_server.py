@@ -80,7 +80,7 @@ class T3Server:
                 return self._client
             await self._stop()
             if not self.binary.is_file():
-                raise T3Error(f"T3 {VERSION} is missing. Run nocturne t3 install.")
+                raise T3Error(f"T3 {VERSION} is missing. Run osimos t3 install.")
             try:
                 await asyncio.to_thread(verify_install, self.binary.parent)
             except InstallError as exc:
@@ -146,7 +146,7 @@ class T3Server:
             "/bin/sh",
             "-c",
             'umask 077; exec "$@"',
-            "nocturne-t3",
+            "osimos-t3",
             self.binary,
             "serve",
             "--host",

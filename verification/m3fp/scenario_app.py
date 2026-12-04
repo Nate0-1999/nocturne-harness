@@ -21,7 +21,7 @@ from harness.agent import HarnessAgent
 from harness.config import HarnessSettings
 from harness.daemon import create_dev_app
 from harness.model_policy import ModelPolicyResolver
-from harness.onboarding import nocturne_home
+from harness.onboarding import osimos_home
 from harness.packaged import _runtime_web_assets
 from harness.spine_client import (
     ExtractionResponse,
@@ -85,8 +85,8 @@ def _model() -> FunctionModel:
             yield ANSWER
         elif any(isinstance(part, ToolReturnPart) for part in messages[-1].parts):
             yield TOOL_AFTER
-            yield '<nocturne-proposed-response>{"primary":"Check it again.",'
-            yield '"alternatives":[]}</nocturne-proposed-response>'
+            yield '<osimos-proposed-response>{"primary":"Check it again.",'
+            yield '"alternatives":[]}</osimos-proposed-response>'
         else:
             yield TOOL_BEFORE
             yield {
@@ -171,7 +171,7 @@ def create_scenario_app() -> FastAPI:
         extraction_idle_hours=None,
     )
     spine = HeartbeatSpine()
-    journal = TranscriptJournal(nocturne_home() / "transcripts")
+    journal = TranscriptJournal(osimos_home() / "transcripts")
     # F088: a reinstall must tolerate old empty and unscoped files beside real history.
     for thread_id, raw in (("empty-leftover", ""), ("unscoped-leftover", "{}\n[]\n{\n")):
         path = journal.path_for_thread(thread_id)

@@ -44,7 +44,7 @@ class ModelConfigurationError(ValueError):
 
 
 class CompletionAdapter(Protocol):
-    """One provider/router implementation behind Nocturne's model seam."""
+    """One provider/router implementation behind Osimos's model seam."""
 
     def accepts(self, model: str) -> bool: ...
 
@@ -413,7 +413,7 @@ class CompletionRouter:
                 key, _, offered = await resolve_offer(self.subscription_server, model)
             except T3Error as exc:
                 raise NamedModelResolutionError(str(exc)) from None
-            # T3 publishes no window. Use the configured Nocturne memory budget internally.
+            # T3 publishes no window. Use the configured Osimos memory budget internally.
             levels = (offered.get("thinking") or {}).get("levels", [])
             return ModelRoute(
                 key, self.settings.model_context_tokens, effort_levels=tuple(levels)

@@ -115,7 +115,7 @@ class SymphonyExperience:
 
     async def restore(self, events: Sequence[Mapping[str, object]]) -> None:
         """F135 (M3EX-13): a restart re-shows every Symphony from its journaled rows; one that
-        was running when Nocturne stopped is stopped, with the reason on its card."""
+        was running when Osimos stopped is stopped, with the reason on its card."""
 
         async with self._lock:
             self._hydrate(events)
@@ -123,7 +123,7 @@ class SymphonyExperience:
                 stack.model_copy(
                     update={
                         "state": "blocked",
-                        "blocked_reason": "Nocturne restarted while this ran; "
+                        "blocked_reason": "Osimos restarted while this ran; "
                         "worktrees and evidence remain.",
                         "attempts": tuple(
                             attempt.model_copy(update={"state": "stopped"})

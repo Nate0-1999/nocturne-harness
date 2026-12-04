@@ -1,7 +1,7 @@
 """Fail-closed D3 deployment planning for the fixed D.2 045 target.
 
 The CLI layer is intentionally absent here.  It can render :class:`DeployPlan`
-for ``nocturne deploy --dry-run`` or call :func:`deploy` for apply.  All cloud
+for ``osimos deploy --dry-run`` or call :func:`deploy` for apply.  All cloud
 observation and mutation is owned by an injected backend, which keeps the
 planner pure and makes the no-mutation dry-run boundary mechanically testable.
 """
@@ -45,7 +45,7 @@ DATABASE_USER = "spine"
 RUNTIME_SERVICE_ACCOUNT = "spine-runtime"
 ARTIFACT_REPOSITORY = "spine"
 CLOUD_RUN_SERVICE = "n8-memory-palace-spine"
-_DEPLOY_VERIFIER_MACHINE_ID = "nocturne-deploy-verification"
+_DEPLOY_VERIFIER_MACHINE_ID = "osimos-deploy-verification"
 
 DATABASE_URL_SECRET = "spine-database-url"
 SPINE_TOKEN_SECRET = "spine-token"
@@ -236,7 +236,7 @@ class DeployPlan:
 
     def render(self) -> str:
         lines = [
-            f"NOCTURNE deploy plan: project={PROJECT_ID} region={REGION} sql={SQL_INSTANCE}",
+            f"OSIMOS deploy plan: project={PROJECT_ID} region={REGION} sql={SQL_INSTANCE}",
         ]
         lines.extend(
             f"{index:02d}. [{step.action}] {step.stage}: {step.detail}"
@@ -657,7 +657,7 @@ def packaged_spine_source() -> Iterator[PackagedDeploySource]:
         materialize_billing_breaker_source,
     )
 
-    with tempfile.TemporaryDirectory(prefix="nocturne-deploy-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="osimos-deploy-") as temporary:
         source = materialize_app_source(Path(temporary) / "app-source")
         breaker = materialize_billing_breaker_source(Path(temporary) / "breaker-source")
         required = (
@@ -825,7 +825,7 @@ def deploy(
             consent = stdin.readline().strip().lower() in {"y", "yes"}
         if not consent:
             raise DeployError(
-                "Database credential alignment was declined; run nocturne deploy again when ready."
+                "Database credential alignment was declined; run osimos deploy again when ready."
             )
     alignment_blockers = tuple(
         step
@@ -1091,11 +1091,11 @@ def _canonical_breaker_checks() -> Mapping[str, Any]:
     checks_path = next((path for path in candidates if path.is_file()), None)
     if checks_path is None:
         raise DeployError(
-            "canonical Spine D2 validators are unavailable; install a built nocturne-memory wheel"
+            "canonical Spine D2 validators are unavailable; install a built osimos-memory wheel"
         )
     namespace = runpy.run_path(
         str(checks_path),
-        run_name="_nocturne_canonical_d2_deployment_checks",
+        run_name="_osimos_canonical_d2_deployment_checks",
     )
     required = {
         "UnsafeDeployment",
@@ -1175,8 +1175,8 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
     )
 
     nonce = uuid4().hex
-    principal = f"nocturne-deploy-verify-{nonce}"
-    project = f"nocturne-deploy-verify-{nonce}"
+    principal = f"osimos-deploy-verify-{nonce}"
+    project = f"osimos-deploy-verify-{nonce}"
     label = f"D3 deploy verification {nonce}"
     body = f"Isolated D3 deployment verification memory {nonce}."
     request = CreateMemoryRequest(
@@ -1187,8 +1187,8 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
         keywords=["d3", "deployment", nonce],
         project_key=project,
         thread_origin=None,
-        origin_path="nocturne-deploy",
-        editor="nocturne-deploy",
+        origin_path="osimos-deploy",
+        editor="osimos-deploy",
         machine_id=_DEPLOY_VERIFIER_MACHINE_ID,
     )
     memory_id = None
@@ -1217,7 +1217,7 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
             prepared = await client.prepare_injection(
                 InjectPrepareRequest(
                     thread_id=uuid4(),
-                    agent_id="nocturne-deploy",
+                    agent_id="osimos-deploy",
                     machine_id=_DEPLOY_VERIFIER_MACHINE_ID,
                     principal_id=principal,
                     project_key=project,
@@ -1251,7 +1251,7 @@ async def _verify_remote_spine_async(service_url: str, token: str) -> None:
                     PatchMemoryRequest(
                         expected_revision=current.revision,
                         status=MemoryStatus.TOMBSTONED,
-                        editor="nocturne-deploy",
+                        editor="osimos-deploy",
                         reason="D3 remote verification cleanup",
                         machine_id=_DEPLOY_VERIFIER_MACHINE_ID,
                     ),
@@ -1505,7 +1505,7 @@ class GcloudDeployBackend:
         source = (
             Path(environment.get("DOCKER_CONFIG", Path.home() / ".docker")).expanduser().resolve()
         )
-        with tempfile.TemporaryDirectory(prefix="nocturne-docker-config-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="osimos-docker-config-") as temporary:
             destination = Path(temporary)
             _prepare_isolated_docker_config(source, destination)
             environment["DOCKER_CONFIG"] = str(destination)
@@ -2019,7 +2019,8 @@ class GcloudDeployBackend:
         image_exact = image in expected_images
         image_label_exact = (
             isinstance(labels, Mapping)
-            and labels.get("nocturne-image") == self._verification_receipt
+            and labels.get("osimos-image", labels.get("nocturne-image"))
+            == self._verification_receipt
         )
         public_state = _public_run_policy_state(public_policy)
         if public_state is ResourceState.DRIFTED:
@@ -2045,7 +2046,8 @@ class GcloudDeployBackend:
         labels = _nested(service, "metadata", "labels", default={})
         receipt_exact = (
             isinstance(labels, Mapping)
-            and labels.get("nocturne-verified") == self._verification_receipt
+            and labels.get("osimos-verified", labels.get("nocturne-verified"))
+            == self._verification_receipt
         )
         if not receipt_exact:
             return ResourceState.UPDATABLE
@@ -2815,7 +2817,7 @@ class GcloudDeployBackend:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
-            prefix="nocturne-gcloud-flags-",
+            prefix="osimos-gcloud-flags-",
             suffix=".json",
         ) as flags_file:
             os.chmod(flags_file.name, 0o600)
@@ -3061,7 +3063,7 @@ class GcloudDeployBackend:
                     f"SPINE_EMBED_BASE_URL={EMBED_BASE_URL},"
                     f"SPINE_EMBED_MODEL={EMBED_MODEL}"
                 ),
-                f"--labels=nocturne-image={self._verification_receipt}",
+                f"--labels=osimos-image={self._verification_receipt}",
                 "--ingress=all",
                 "--allow-unauthenticated",
                 "--quiet",
@@ -3134,7 +3136,7 @@ class GcloudDeployBackend:
             raise ValueError("Cloud SQL backup reason must be pre_migration or manual")
         receipt_id = generate_ulid()
         description_reason = "pre-migration" if reason == "pre_migration" else "manual"
-        description = f"nocturne-{description_reason}-{receipt_id.lower()}"
+        description = f"osimos-{description_reason}-{receipt_id.lower()}"
         operation = self._json_object(
             (
                 "gcloud",
@@ -3210,7 +3212,8 @@ class GcloudDeployBackend:
             (
                 str(backup.get("id", "")) == backup_id,
                 backup.get("instance") == SQL_INSTANCE,
-                backup.get("description") == description,
+                backup.get("description")
+                in (description, f"nocturne-{description_reason}-{receipt_id.lower()}"),
                 backup.get("status") == "SUCCESSFUL",
                 backup.get("type") == "ON_DEMAND",
                 backup.get("location") == REGION,
@@ -3230,7 +3233,7 @@ class GcloudDeployBackend:
             "database": DATABASE_NAME,
             "operation_id": operation_id,
             "backup_id": backup_id,
-            "description": description,
+            "description": backup["description"],
             "status": "SUCCESSFUL",
             "type": "ON_DEMAND",
             "location": REGION,
@@ -3277,7 +3280,7 @@ class GcloudDeployBackend:
                 "services",
                 "update",
                 CLOUD_RUN_SERVICE,
-                f"--update-labels=nocturne-verified={self._verification_receipt}",
+                f"--update-labels=osimos-verified={self._verification_receipt}",
                 f"--region={REGION}",
                 f"--project={PROJECT_ID}",
                 "--quiet",
@@ -3335,7 +3338,7 @@ class GcloudDeployBackend:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
-                prefix="nocturne-gcloud-flags-",
+                prefix="osimos-gcloud-flags-",
                 suffix=".json",
             ) as flags_file:
                 os.chmod(flags_file.name, 0o600)
@@ -3375,7 +3378,7 @@ class GcloudDeployBackend:
                     "service-accounts",
                     "create",
                     RUNTIME_SERVICE_ACCOUNT,
-                    "--display-name=Nocturne Spine runtime",
+                    "--display-name=Osimos Spine runtime",
                     f"--project={PROJECT_ID}",
                     "--quiet",
                 )
@@ -3459,9 +3462,9 @@ def run_cloud_deploy(
     """CLI integration seam: discover and reconcile the one authorized target."""
 
     if home is None:
-        from harness.onboarding import nocturne_home
+        from harness.onboarding import osimos_home
 
-        home = nocturne_home()
+        home = osimos_home()
     from spine import __version__ as spine_version
 
     image_tag = spine_version.replace("+", ".")
@@ -3517,7 +3520,7 @@ def preflight_release_guard(
     openrouter_key: str,
     runner: CommandRunner = subprocess.run,
 ) -> ReleaseGuardPreflight:
-    """Read only the immutable image/source fact needed by ``nocturne up``."""
+    """Read only the immutable image/source fact needed by ``osimos up``."""
 
     from spine import __version__ as spine_version
 
@@ -3565,5 +3568,5 @@ def create_owner_cloud_backup(
     except DeployError as exc:
         raise DeployError(
             f"Remote Palace backup failed: {exc}. Check `gcloud auth list` for one signed-in "
-            "owner account, then run `nocturne backup` again."
+            "owner account, then run `osimos backup` again."
         ) from exc

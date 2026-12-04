@@ -14,14 +14,23 @@ import zlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from stat import S_ISDIR, S_ISLNK
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from harness import swarm_trace
+from harness.spine_client import SpineClientError
+from harness.transcript import DamagedConversation
 
 # M3HW: re-walking project trees may use at most this share of one core.
 _WALK_SHARE = 0.02
 # M3HW: a stored tree is a delta on its root's previous one, with a whole tree after this many.
 _TREE_KEYFRAME_AFTER = 64
+
+
+STAGE_PROGRESS_WINDOW = 64
 
 
 def directory_tree(root: Path) -> dict:
@@ -334,14 +343,44 @@ def _history_worker(history: list, returned: float) -> dict:
     return worker
 
 
+def _profile_run(at, model=None):
+    return {
+        "start": at,
+        "end": None,
+        "last": at,
+        "model": model,
+        "memory_end": None,
+        "memories": None,
+        "calls": {},
+        "workers": {},
+        "symphonies": {},
+    }
+
+
 def _profile_row(fold: dict, row: dict) -> None:
     """SD-098: fold one journal row into the thread's runs. Every record carries its time."""
     at = _seconds(row["captured_at"])
     record = row.get("record_type")
+    if record == "swarm_action":
+        edge = row["edge"]
+        fold.setdefault("swarm", []).append(edge)
+        detail = row["details"]
+        if edge["kind"] == "cut":
+            detail = {"pieces": [p["id"] for p in detail.get("pieces", [])]}
+        if detail:
+            fold.setdefault("swarm_details", {})[edge["action_id"]] = detail
+        return
     if record == "message":
         message = row.get("message") or {}
         if message.get("role") == "user" and message.get("run_id"):
             fold["tasks"][message["run_id"]] = str(message.get("content", ""))
+            edges = fold.get("swarm")
+            if (
+                edges
+                and not edges[0]["loop_run_id"]
+                and not (edges[-1]["kind"] == "request" and edges[-1]["phase"] == "end")
+            ):
+                fold.setdefault("request_turn", message["run_id"])
         run = fold["runs"].get(message.get("run_id"))
         for step in message.get("events") or () if run is not None else ():
             if step.get("event_kind") in {"symphony_started", "symphony_state"}:
@@ -363,17 +402,7 @@ def _profile_row(fold: dict, row: dict) -> None:
     kind = event.get("type")
     if kind == "run.started":
         fold["open"] = payload["run_id"]
-        fold["runs"][payload["run_id"]] = {
-            "start": at,
-            "end": None,
-            "last": at,
-            "model": payload.get("resolved_model"),
-            "memory_end": None,
-            "memories": None,
-            "calls": {},
-            "workers": {},
-            "symphonies": {},
-        }
+        fold["runs"][payload["run_id"]] = _profile_run(at, payload.get("resolved_model"))
         return
     run = fold["runs"].get(payload.get("run_id"))
     if run is None:
@@ -552,6 +581,11 @@ def agent_profile(
     reads it: each append-only file from where the last read stopped."""
     path = journal.path_for_thread(thread_id)
     fold = folds.get(thread_id)
+    try:
+        journal.require_available(thread_id)
+    except DamagedConversation:
+        folds.pop(thread_id, None)
+        return {"now": time.time(), "runs": [], "run": None, "unavailable": True}
     size = path.stat().st_size if path.exists() else 0
     if fold is None or fold["offset"] > size:
         fold = folds[thread_id] = {"offset": 0, "open": None, "runs": {}, "tasks": {}}
@@ -567,8 +601,32 @@ def agent_profile(
                 _profile_row(fold, row)
     now = time.time()
     runs, tasks = fold["runs"], fold["tasks"]
+    edges = fold.get("swarm", [])
+    request_run = next((edge["loop_run_id"] for edge in edges if edge["loop_run_id"]), None)
+    if edges and not request_run:
+        request_run = fold.get("request_turn", edges[0]["request_id"])
+    standalone = bool(edges) and request_run not in runs
+    if standalone:
+        request = _profile_run(edges[0]["at_us"] / 1e6)
+        runs = dict(
+            sorted({**runs, request_run: request}.items(), key=lambda item: item[1]["start"])
+        )
+        tasks = {request_run: "Workflow request", **tasks}
+    if edges and edges[-1]["kind"] == "request" and edges[-1]["phase"] == "end":
+        runs = {**runs, request_run: {**runs[request_run], "end": edges[-1]["at_us"] / 1e6}}
     chosen = run_id if run_id in runs else next(reversed(runs), None)
     return {
+        **(
+            {
+                "swarm": {
+                    **swarm_trace.display(fold["swarm"], fold["offset"]),
+                    "details": fold.get("swarm_details", {}),
+                    "standalone": standalone,
+                }
+            }
+            if edges and chosen == request_run
+            else {}
+        ),
         "now": now,
         "runs": [
             {
@@ -856,6 +914,11 @@ def _fold_trails(trails: dict, ts: str, points: list) -> None:
             trail.append(point)
 
 
+class DrawnRequest(BaseModel):
+    position: int
+    marks: list[dict[str, str | int | None]]
+
+
 def mount_visualization_routes(
     app: FastAPI,
     *,
@@ -865,7 +928,10 @@ def mount_visualization_routes(
     graph_reader,
     curator_reader,
     spend_reader,
+    jobs_reader=None,
+    request_in_flight=lambda run_id: False,
     progress_reader,
+    spend_revision=lambda: 0,
     retention: timedelta | None = None,
 ) -> None:
     """New M3VZ route family; existing rack/rewind/tool functions stay independent."""
@@ -882,41 +948,104 @@ def mount_visualization_routes(
         ("spend", spend_reader),
         ("progress", progress_reader),
     )
-    reads: dict = {}  # feed -> its Palace read in flight
-    held: dict = {}  # feed -> its last good value
+    reads: dict[str, asyncio.Task] = {}
+    held: dict = {}
+    expires: dict[str, float] = {}
+    errors: dict[str, str] = {}
+    due: dict[str, float] = {}
+    generation = 0
+    last_spend_revision = None
+
+    def expire():
+        nonlocal generation
+        now = time.monotonic()
+        for field, deadline in tuple(expires.items()):
+            if now >= deadline:
+                held.pop(field, None)
+                errors.pop(field, None)
+                del expires[field]
+                generation += 1
+
+    async def recent_progress(reader):
+        previous = (held.get("progress") or {}).get("events", [])
+        # Include one exclusive-cursor predecessor to check continuity. A restore
+        # can reuse an ID or advance past it with an entirely different run.
+        after = max(0, previous[-1]["event_id"] - 1) if previous else 0
+        batch = await reader(after)
+        if batch is None:
+            return None
+        data = batch.model_dump(mode="json")
+        events = data["events"]
+        if previous and events and previous[-1] == events[0]:
+            events = previous + events[1:]
+        elif after and len(events) < STAGE_PROGRESS_WINDOW:
+            batch = await reader(0)
+            if batch is None:
+                return None
+            data = batch.model_dump(mode="json")
+            events = data["events"]
+        return {**data, "events": events[-STAGE_PROGRESS_WINDOW:]}
+
+    async def refresh(field, reader, deadline):
+        nonlocal generation
+        try:
+            if field == "progress":
+                value = await recent_progress(reader)
+            else:
+                result = await reader()
+                value = None if result is None else result.model_dump(mode="json")
+                if value is not None:
+                    value.pop("as_of", None)
+                if field == "spend" and value is not None:
+                    value = {
+                        str(row["thread_id"]): row.get("total_usd") for row in value["threads"]
+                    }
+            held[field] = value
+            errors.pop(field, None)
+        except Exception as exc:
+            held.pop(field, None)
+            errors[field] = type(exc).__name__
+        finally:
+            reads.pop(field, None)
+        # Allow two browser ticks beyond the normal refresh interval, then mark
+        # unavailable even when the next read hangs or the module has unmounted.
+        expires[field] = deadline
+        generation += 1
+
+    def request_feeds(module, selected_memory):
+        nonlocal last_spend_revision
+        if module == "palace_nebula":
+            wanted = {"palace", "curation", "progress"}
+        elif module in {"farm", "roots"}:
+            wanted = {"spend", "palace"} if selected_memory else {"spend"}
+        else:  # only the legacy request without a module reaches here
+            wanted = {field for field, _ in feeds}
+        now = time.monotonic()
+        if "spend" in wanted and "spend" not in reads and spend_revision() != last_spend_revision:
+            last_spend_revision = spend_revision()
+            due.pop("spend", None)
+        for field, reader in feeds:
+            if field in wanted and field not in reads and now >= due.get(field, 0):
+                interval = 5 if field == "progress" else 15
+                due[field] = now + interval
+                reads[field] = asyncio.create_task(refresh(field, reader, due[field] + 5))
+
+    def apply_feeds(observation):
+        expire()
+        for field in ("palace", "curation", "progress"):
+            observation[field] = held.get(field)
+        observation["errors"] = [{"feed": field, "error": error} for field, error in errors.items()]
+        costs = held.get("spend") or {}
+        observation["agents"] = [
+            {**agent, "cost_usd": costs.get(agent["thread_id"])}
+            if agent["parent_id"] is None
+            else agent
+            for agent in observation["agents"]
+        ]
 
     async def sample():
         observation = await asyncio.to_thread(work_observation, journal, home, root, folds, trees)
-        observation.update(palace=None, curation=None, errors=[])
-        # M3HW (found by M3LV): four Palace reads in a row held the local observation for the sum
-        # of their latencies (90 s on a slow Palace). Each read runs on its own, a sample waits at
-        # most a second, and a read still running leaves its feed's last good value in place.
-        for field, reader in feeds:
-            if field not in reads:
-                reads[field] = asyncio.create_task(reader())
-        await asyncio.wait(reads.values(), timeout=1)
-        for field, _reader in feeds:
-            if reads[field].done():
-                read = reads.pop(field)
-                try:
-                    result = read.result()
-                    result = None if result is None else result.model_dump(mode="json")
-                    if result is not None:
-                        result.pop("as_of", None)
-                    held[field] = result
-                except Exception as exc:
-                    held.pop(field, None)
-                    observation["errors"].append({"feed": field, "error": type(exc).__name__})
-            if field in held:
-                observation[field] = held[field]
-        costs = {
-            str(row["thread_id"]): row.get("total_usd")
-            for row in (observation.get("spend") or {}).get("threads", [])
-        }
-        for agent in observation["agents"]:
-            if agent["parent_id"] is None:
-                agent["cost_usd"] = costs.get(agent["thread_id"])
-        observation.pop("spend", None)
+        apply_feeds(observation)
         await asyncio.to_thread(history.append, observation, datetime.now(UTC).isoformat())
 
     async def observe():
@@ -940,7 +1069,12 @@ def mount_visualization_routes(
         await asyncio.gather(*(t for t in (task, *reads.values()) if t), return_exceptions=True)
 
     @app.get("/v1/visualization")
-    async def visualization_snapshot(as_of: str | None = None, known: str | None = None):
+    async def visualization_snapshot(
+        as_of: str | None = None,
+        known: str | None = None,
+        module: Literal["farm", "roots", "palace_nebula"] | None = None,
+        selected_memory: bool = False,
+    ):
         if as_of not in {None, "now"}:
             try:
                 instant = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
@@ -951,8 +1085,12 @@ def mount_visualization_routes(
                 raise HTTPException(422, "Choose a recorded time with a timezone.") from None
         else:
             as_of = None
+            expire()
+            request_feeds(module, selected_memory)
         result = await asyncio.to_thread(history.read, as_of)
         if as_of is None:
+            apply_feeds(result)
+            result["feed_revision"] = generation
             result["observed_at"] = observed_at
             if sampling_error:
                 result["errors"].append({"feed": "observation", "error": sampling_error})
@@ -970,11 +1108,82 @@ def mount_visualization_routes(
 
     @app.get("/v1/profile")
     async def profile_snapshot(thread_id: str, run_id: str | None = None):
-        def read():
-            with profile_lock:
-                return agent_profile(journal, home, profiles, thread_id, run_id)
+        def open_request(profile):
+            shown = profile["run"]
+            if shown is None or (run_id is not None and shown["id"] != run_id):
+                return None
+            marks = profile.get("swarm", {}).get("marks", ())
+            return next(
+                (m["request_id"] for m in marks if m["kind"] == "request" and m["end_us"] is None),
+                None,
+            )
 
-        return JSONResponse(await asyncio.to_thread(read))
+        def read(ended=None):
+            with profile_lock:
+                profile = agent_profile(journal, home, profiles, thread_id, run_id)
+                if ended and open_request(profile) == ended["run_id"]:
+                    trace = profile["swarm"]
+                    trace["incomplete_state"] = ended["state"]
+                    last = max(
+                        max(m["start_us"], m["end_us"] or m["start_us"]) for m in trace["marks"]
+                    )
+                    shown = profile["run"]
+                    shown["end"] = max(shown["start"], last / 1e6)
+                    for entry in profile["runs"]:
+                        if entry["id"] == shown["id"]:
+                            entry["end"] = shown["end"]
+                return profile
+
+        profile = await asyncio.to_thread(read)
+        request_id = open_request(profile)
+        missing = not profile["runs"] and not journal.path_for_thread(thread_id).exists()
+        if jobs_reader and (missing or request_id is not None):
+            try:
+                jobs = await jobs_reader()
+            except SpineClientError:
+                pass
+            else:
+                run = next(
+                    (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")),
+                    None,
+                )
+                if missing:
+                    profile["unavailable"] = run is not None
+                elif (
+                    run
+                    and run["run_id"] == request_id
+                    and run["state"] in ("interrupted", "completed", "cancelled", "failed")
+                ):
+                    # Jobs may have settled the journal while the Palace call was in flight.
+                    ended = None if request_in_flight(request_id) else run
+                    profile = await asyncio.to_thread(read, ended)
+        return JSONResponse(profile)
+
+    @app.post("/v1/profile/{thread_id}/proof")
+    async def check_marks(thread_id: str, body: DrawnRequest):
+        if jobs_reader is None:
+            raise HTTPException(503, "Request records are unavailable.")
+        try:
+            jobs = await jobs_reader()
+        except SpineClientError as exc:
+            raise HTTPException(503, "Request records are unavailable.") from exc
+        run = next(
+            (r for r in jobs["runs"] if r["thread_id"] == thread_id and r.get("request")), None
+        )
+        if not run:
+            raise HTTPException(404, "Request unavailable.")
+        try:
+            return await asyncio.to_thread(
+                swarm_trace.compare,
+                history._connect,
+                journal,
+                thread_id,
+                run,
+                body.position,
+                body.marks,
+            )
+        except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+            raise HTTPException(409, "Journal unavailable or changed.") from exc
 
     app.router.add_event_handler("startup", start)
     app.router.add_event_handler("shutdown", stop)

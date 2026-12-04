@@ -14,11 +14,11 @@ import pytest
 from harness import lifecycle, onboarding, resources
 
 
-def _config(tmp_path: Path, *, retention: int = 2) -> onboarding.NocturneConfig:
+def _config(tmp_path: Path, *, retention: int = 2) -> onboarding.OsimosConfig:
     path = tmp_path / "env"
-    path.write_text('NOCTURNE_CONFIG_VERSION="2"\n', encoding="utf-8")
+    path.write_text('OSIMOS_CONFIG_VERSION="2"\n', encoding="utf-8")
     path.chmod(0o600)
-    return onboarding.NocturneConfig(
+    return onboarding.OsimosConfig(
         home=tmp_path,
         openrouter_api_key="owner-secret",
         spine_token="spine-secret",
@@ -263,7 +263,7 @@ def test_restore_cancellation_prints_manifest_and_discards_only_candidate(
     monkeypatch.setattr(onboarding, "discard_prepared_restore", discarded.append)
     output = io.StringIO()
 
-    result = onboarding.restore_nocturne(
+    result = onboarding.restore_osimos(
         prepared.backup_id,
         prompt=lambda message: "no",
         stdout=output,
@@ -349,7 +349,7 @@ def test_exact_restore_confirmation_switches_and_retains_candidate(
         lambda config, candidate, **kwargs: activated.append(candidate) or receipt,
     )
 
-    result = onboarding.restore_nocturne(
+    result = onboarding.restore_osimos(
         prepared.backup_id,
         prompt=lambda message: f"RESTORE {prepared.backup_id}",
         stdout=io.StringIO(),
@@ -374,8 +374,8 @@ def test_restore_refuses_while_owner_services_can_still_write(
         lambda *args: pytest.fail("a live owner app must stop restore before preparation"),
     )
 
-    with pytest.raises(onboarding.OnboardingError, match="Stop `nocturne up`"):
-        onboarding.restore_nocturne(
+    with pytest.raises(onboarding.OnboardingError, match="Stop `osimos up`"):
+        onboarding.restore_osimos(
             "01J00000000000000000000000",
             prompt=lambda message: pytest.fail("restore must not ask while writes are possible"),
             stdout=io.StringIO(),

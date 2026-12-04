@@ -32,14 +32,14 @@ def test_doctor_shows_the_daemon_memory_against_its_threshold(threshold):
         onboarding._print_daemon_preflight(_preflight(used), stdout=out)
         lines.append([line for line in out.getvalue().splitlines() if "emory" in line])
     limit = "warning above 2.0 GiB (10% of this machine's 20.0 GiB)"
-    assert lines[0] == [f"Nocturne memory: not running; {limit}"]
-    assert lines[1] == [f"Nocturne memory: 1.0 GiB; {limit}"]
-    assert lines[2][0] == f"Nocturne memory: 3.0 GiB; {limit}"
-    assert lines[2][1].startswith("Warning: Nocturne is using more memory than its threshold.")
+    assert lines[0] == [f"Osimos memory: not running; {limit}"]
+    assert lines[1] == [f"Osimos memory: 1.0 GiB; {limit}"]
+    assert lines[2][0] == f"Osimos memory: 3.0 GiB; {limit}"
+    assert lines[2][1].startswith("Warning: Osimos is using more memory than its threshold.")
 
 
 def test_up_says_once_when_the_daemon_passes_its_threshold(threshold, monkeypatch, capsys):
-    """P4 / FL-166 (M3HW): the daemon reached 4 GB with no prompt; `nocturne up` now says so once
+    """P4 / FL-166 (M3HW): the daemon reached 4 GB with no prompt; `osimos up` now says so once
     per crossing, checking the daemon's memory every minute."""
     clock = {"now": 0.0}
     readings = iter([3, 3, 1, 3])  # GiB at each minute's check
@@ -58,4 +58,4 @@ def test_up_says_once_when_the_daemon_passes_its_threshold(threshold, monkeypatc
         onboarding._supervise((daemon,))
     warnings = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Warning")]
     assert len(warnings) == 2
-    assert warnings[0].startswith("Warning: Nocturne is using 3.0 GiB; warning above 2.0 GiB")
+    assert warnings[0].startswith("Warning: Osimos is using 3.0 GiB; warning above 2.0 GiB")

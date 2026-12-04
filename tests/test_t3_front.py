@@ -1,16 +1,67 @@
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
+from harness.t3_front import FrontServer
 from harness.t3_front_session import FrontSession
 from harness.transcript import TranscriptJournal
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("imported", [False, True])
+async def test_t3_cannot_recreate_or_load_damaged_session(tmp_path, imported, monkeypatch):
+    """A-121: a native or imported T3 identity cannot open new work over damaged history."""
+    journal = TranscriptJournal(tmp_path / "transcripts")
+    native = "orchard"
+    damaged = str(uuid5(NAMESPACE_URL, f"nocturne:t3:environment/{native}")) if imported else native
+    journal.append_message(damaged, {"message_id": "leaf"}, parent_id="missing")
+    journal.append_message("healthy", {"message_id": "first"}, parent_id=None)
+    assert journal.has_local_history()
+    path = journal.path_for_thread(damaged)
+    before = path.read_bytes()
+    params = {"sessionId": native, "cwd": str(tmp_path)}
+    requests = [
+        json.dumps({"id": i, "method": method, "params": params}).encode()
+        for i, method in enumerate(
+            ("session/list", "session/new", "session/load", "session/prompt")
+        )
+    ]
+    front = SimpleNamespace(
+        journal=journal,
+        default_root=tmp_path,
+        loop=AsyncMock(),
+        client=AsyncMock(return_value=SimpleNamespace(environment_id="environment")),
+    )
+    session = FrontSession(
+        front, native, SimpleNamespace(readline=AsyncMock(side_effect=[*requests, b""])), None
+    )
+    session.send = AsyncMock()
+    await session.serve()
+    listing, new, load, prompt = [call.kwargs for call in session.send.await_args_list]
+    assert [row["sessionId"] for row in listing["result"]["sessions"]] == ["healthy"]
+    assert all("verified backup" in reply["error"]["message"] for reply in (new, load))
+    assert "error" in prompt
+    front.loop.submit.assert_not_awaited()
+    front.running = True
+    front.sync_thread = AsyncMock(return_value=True)
+
+    async def finish_pass(_interval):
+        front.running = False
+
+    monkeypatch.setattr("harness.t3_front.asyncio.sleep", finish_pass)
+    await FrontServer.follow_catalog(front, None)
+    assert [args.args[1].thread_id for args in front.sync_thread.await_args_list] == ["healthy"]
+    assert path.read_bytes() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("brand", ["osimos", "nocturne"])
 @pytest.mark.parametrize("text,expected", [("Earlier", "end_turn"), ("Changed", "error")])
 async def test_retry_of_mirrored_message_never_runs_or_bills_the_prompt_again(
-    tmp_path, text, expected
+    tmp_path, text, expected, brand
 ):
     """P4 / SD-114: a retried cross-window history copy cannot submit a second paid turn."""
     journal = TranscriptJournal(tmp_path)
@@ -36,14 +87,14 @@ async def test_retry_of_mirrored_message_never_runs_or_bills_the_prompt_again(
         },
         parent_id="prompt",
     )
-    message_id = "nocturne-journal-prompt"
+    message_id = f"{brand}-journal-prompt"
     client = SimpleNamespace(
         call=AsyncMock(
             return_value={
                 "runs": [
                     {
                         "status": "running",
-                        "providerInstanceId": "nocturne",
+                        "providerInstanceId": brand,
                         "userMessageId": message_id,
                     }
                 ],
@@ -151,5 +202,63 @@ async def test_sync_continues_from_full_transcript_when_projection_drops_old_tur
     assert not await front.sync_thread(client, SimpleNamespace(thread_id="thread"))
     client.dispatch.assert_not_awaited()
     client.message.assert_awaited_once_with(
-        "thread", "nocturne-journal-11", "Prompt 11", {"instanceId": "nocturne", "model": "default"}
+        "thread", "osimos-journal-11", "Prompt 11", {"instanceId": "osimos", "model": "default"}
     )
+
+
+@pytest.mark.asyncio
+async def test_healthy_load_in_damaged_native_window(tmp_path):
+    """A-121: loading a different healthy session only consults the requested journal."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_message("orchard", {"message_id": "bad"}, parent_id="lost")
+    journal.append_message(
+        "garden", {"message_id": "u", "role": "user", "content": "Garden"}, parent_id=None
+    )
+    journal.has_local_history()
+    request = json.dumps(
+        {"id": 3, "method": "session/load", "params": {"sessionId": "garden", "cwd": str(tmp_path)}}
+    ).encode()
+    front = SimpleNamespace(journal=journal, client=AsyncMock(), loop=AsyncMock())
+    session = FrontSession(
+        front, "orchard", SimpleNamespace(readline=AsyncMock(side_effect=[request, b""])), None
+    )
+    session.send = AsyncMock()
+    await session.serve()
+    assert session.thread == "garden"
+    assert session.send.await_args_list[0].kwargs["params"]["update"]["content"]["text"] == "Garden"
+    front.client.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("settled", [False, True])
+async def test_native_window_reopens_its_recorded_binding_or_mints_an_osimos_id(tmp_path, settled):
+    """M8ON / A-095: a renamed front must keep an imported native window on its own journal."""
+    journal = TranscriptJournal(tmp_path / "journal")
+    native = "native-thread"
+    suffix = f"t3:environment/{native}"
+    previous = str(uuid5(NAMESPACE_URL, "nocturne:" + suffix))
+    if settled:
+        journal.bind_front_prompt(previous, "environment", native, "native-message")
+        journal.append_message(
+            previous, {"message_id": "u", "role": "user", "content": "Saved"}, parent_id=None
+        )
+    method = "session/load" if settled else "session/new"
+    request = json.dumps(
+        {"id": 1, "method": method, "params": {"sessionId": native, "cwd": str(tmp_path)}}
+    ).encode()
+    front = SimpleNamespace(
+        journal=journal,
+        client=AsyncMock(return_value=SimpleNamespace(environment_id="environment")),
+    )
+    session = FrontSession(
+        front, native, SimpleNamespace(readline=AsyncMock(side_effect=[request, b""])), None
+    )
+    session.send = AsyncMock()
+    await session.serve()
+    if settled:
+        assert session.thread == previous
+        assert (
+            session.send.await_args_list[0].kwargs["params"]["update"]["content"]["text"] == "Saved"
+        )
+    else:
+        assert session.session == str(uuid5(NAMESPACE_URL, "osimos:" + suffix))

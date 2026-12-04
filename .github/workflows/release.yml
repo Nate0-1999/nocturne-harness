@@ -58,7 +58,7 @@ jobs:
             refuse "Version $VERSION must be newer than $previous"
           baseline="$previous"
           for product in harness memory; do
-            repo="Nate0-1999/nocturne-$product"
+            repo="Nate0-1999/osimos-$product"
             sha=$HARNESS_SHA
             if [[ $product == memory ]]; then sha=$MEMORY_SHA; fi
             gh api "repos/$repo/compare/$sha...main" | jq -e '.status == "identical" or .status == "ahead"' > /dev/null ||
@@ -68,17 +68,58 @@ jobs:
                 jq -e --arg sha "$sha" '.workflow_runs[0] | .head_sha == $sha and .conclusion == "success"' > /dev/null ||
                 refuse "$product $workflow has no successful main check for $sha"
             done
+            release=$(gh api "repos/$repo/releases/latest")
+            tag=$(jq -er '.tag_name' <<< "$release")
+            [[ "$tag" == "$previous" ]] || refuse "Latest releases differ: $previous and $tag"
+            tags=$(git ls-remote --tags --refs "https://github.com/$repo")
+            TAGS="$tags" python3 - "$product" "${tag#v}" "$(jq -er '.name' <<< "$release")" <<'PY'
+          import json, os, sys
+          from urllib.error import HTTPError
+          from urllib.request import urlopen
+          try:
+              from packaging.version import InvalidVersion, Version
+          except ImportError:
+              from pip._vendor.packaging.version import InvalidVersion, Version
+
+          product, previous, title = sys.argv[1:]
+          cut = Version(os.environ["VERSION"])
+          for ref in os.environ["TAGS"].splitlines():
+              tag = ref.split()[1].removeprefix("refs/tags/")
+              try:
+                  version = Version(tag)
+              except InvalidVersion:
+                  continue  # A non-version tag has no place in the release sequence.
+              if version >= cut:
+                  raise SystemExit(f"{product} tag {tag} already exists at or above {cut}")
+
+          new = f"osimos-{product}"
+          old = f"nocturne-{product}"
+          first = title == f"{old} {previous}"
+          for project in ([old, new] if first else [new]):
+              try:
+                  with urlopen(f"https://pypi.org/pypi/{project}/json", timeout=30) as response:
+                      releases = json.load(response)["releases"]
+              except HTTPError as error:
+                  if error.code == 404 and first and project == new:
+                      continue
+                  if error.code == 404:
+                      raise SystemExit(f"Required PyPI project {project} is missing") from None
+                  raise
+              if project == (old if first else new) and previous not in releases:
+                  raise SystemExit(f"{project} lacks previous release {previous}")
+              for published in releases:
+                  version = Version(published)
+                  if project == new and version == cut and os.environ["GITHUB_JOB"] == "publish":
+                      continue  # The candidate digest check owns a partial upload.
+                  if version >= cut:
+                      raise SystemExit(f"{project} {published} already exists at or above {cut}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"first_{product}={str(first).lower()}", file=output)
+          PY
             if [[ "$GITHUB_JOB" == build ]]; then
-              status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/nocturne-$product/$VERSION/json")
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/osimos-$product/$VERSION/json")
               [[ "$status" == 404 ]] || refuse "Index returned $status for $product $VERSION"
             fi
-            if git ls-remote --exit-code "https://github.com/$repo" "refs/tags/v$VERSION"; then
-              refuse "$product tag v$VERSION already exists"
-            else
-              [[ $? == 2 ]] || refuse "Could not check $product tag v$VERSION"
-            fi
-            tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
-            [[ "$tag" == "$previous" ]] || refuse "Latest releases differ: $previous and $tag"
             base=$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha)
             gh api "repos/$repo/compare/$base...$sha" | jq -e '.status == "identical" or .status == "ahead"' > /dev/null ||
               refuse "$product latest release is outside the selected commit"
@@ -93,7 +134,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: Nate0-1999/nocturne-memory
+          repository: Nate0-1999/osimos-memory
           ref: ${{ inputs.memory_sha }}
           path: spine
           fetch-depth: 0
@@ -115,8 +156,8 @@ jobs:
           read -r previous harness_base memory_base <<< "$BASELINE"
           for pair in "harness harness $harness_base" "spine memory $memory_base"; do
             read -r folder product base <<< "$pair"
-            repo="Nate0-1999/nocturne-$product"
-            echo "## nocturne-$product · $(git -C "$folder" rev-parse HEAD)" >> notes.md
+            repo="Nate0-1999/osimos-$product"
+            echo "## osimos-$product · $(git -C "$folder" rev-parse HEAD)" >> notes.md
             for sha in $(git -C "$folder" rev-list --first-parent --reverse "$base..HEAD"); do
               gh api --paginate "repos/$repo/commits/$sha/pulls" --jq ".[] | select(.base.ref == \"main\" and .merged_at != null and .merge_commit_sha == \"$sha\") | .html_url"
             done | sort -u >> notes.md
@@ -190,6 +231,8 @@ jobs:
       - name: Verify the original files
         env:
           BASELINE: ${{ steps.cut.outputs.baseline }}
+          FIRST_MEMORY: ${{ steps.cut.outputs.first_memory }}
+          FIRST_HARNESS: ${{ steps.cut.outputs.first_harness }}
         run: |
           [[ "$(head -n 1 notes.md)" == "Previous paired release: $BASELINE" ]] || { echo "Candidate release baseline changed" >&2; exit 1; }
           sha256sum -c SHA256SUMS
@@ -200,11 +243,15 @@ jobs:
           from urllib.request import urlopen
           for product, folder in [('memory', 'spine'), ('harness', 'harness')]:
               try:
-                  with urlopen(f'https://pypi.org/pypi/nocturne-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
+                  with urlopen(f'https://pypi.org/pypi/osimos-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
                       existing = json.load(response)['urls']
               except HTTPError as error:
-                  if error.code == 404: continue
-                  raise
+                  if error.code != 404: raise
+                  if os.environ[f"FIRST_{product.upper()}"] != "true":
+                      # A new version can be absent. An established project must still exist.
+                      with urlopen(f'https://pypi.org/pypi/osimos-{product}/json', timeout=30):
+                          pass
+                  continue
               files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in Path(folder, 'dist').iterdir()}
               if any(f['yanked'] or files.get(f['filename']) != f['digests']['sha256'] for f in existing):
                   raise SystemExit(f'{product}: an existing file differs from this candidate')
@@ -243,7 +290,7 @@ jobs:
               actual = {}
               for product in ('memory', 'harness'):
                   try:
-                      with urlopen(f'https://pypi.org/pypi/nocturne-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
+                      with urlopen(f'https://pypi.org/pypi/osimos-{product}/{os.environ["VERSION"]}/json', timeout=10) as response:
                           actual.update({f['filename']: f['digests']['sha256'] for f in json.load(response)['urls'] if not f['yanked']})
                   except HTTPError as error:
                       if error.code != 404: raise
@@ -252,8 +299,8 @@ jobs:
           else: raise SystemExit('PyPI has not served the exact four candidate files')
           PY
           python -m venv "$RUNNER_TEMP/installed"
-          timeout 5m bash -ec 'until "$RUNNER_TEMP/installed/bin/pip" --isolated install --no-cache-dir --index-url https://pypi.org/simple "nocturne-harness==$VERSION"; do sleep 10; done'
-          "$RUNNER_TEMP/installed/bin/nocturne" --help
+          timeout 5m bash -ec 'until "$RUNNER_TEMP/installed/bin/pip" --isolated install --no-cache-dir --index-url https://pypi.org/simple "osimos-harness==$VERSION"; do sleep 10; done'
+          "$RUNNER_TEMP/installed/bin/osimos" --help
 
   record:
     needs: verify
@@ -272,13 +319,13 @@ jobs:
             [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha) == "$HARNESS_SHA" ]]
           fi
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "nocturne-harness $VERSION" --notes-file notes.md
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --title "osimos-harness $VERSION" --notes-file notes.md
           fi
-          memory=Nate0-1999/nocturne-memory
+          memory=Nate0-1999/osimos-memory
           command=$(cat <<EOF
           (gh api --method POST repos/$memory/git/refs -f ref=refs/tags/$tag -f sha=$MEMORY_SHA --silent ||
             test "\$(gh api repos/$memory/commits/refs/tags/$tag --jq .sha)" = "$MEMORY_SHA") &&
-          gh release create $tag --repo $memory --verify-tag --title 'nocturne-memory $VERSION' --notes-file notes.md
+          gh release create $tag --repo $memory --verify-tag --title 'osimos-memory $VERSION' --notes-file notes.md
           EOF
           )
           printf '\n```sh\n%s\n```\n' "$command" >> "$GITHUB_STEP_SUMMARY"

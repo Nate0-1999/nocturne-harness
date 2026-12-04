@@ -1,6 +1,6 @@
 /** Deterministic, data-only theme derivation for PLAN M2UX5 / SPEC D.2 107-114. */
 
-export const COLORWAY_STORAGE_KEY = 'nocturne.colorways.v1'
+export const COLORWAY_STORAGE_KEY = 'osimos.colorways.v1'
 export const COLORWAY_SCHEMA_VERSION = 1
 const K = 12
 const SEED = 40

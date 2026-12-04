@@ -96,7 +96,7 @@ def fence_status() -> tuple[bool, str]:
             "unavailable; install bubblewrap (apt install bubblewrap) and enable user namespaces",
         )
     try:
-        with tempfile.TemporaryDirectory(prefix="nocturne-fence-probe-") as directory:
+        with tempfile.TemporaryDirectory(prefix="osimos-fence-probe-") as directory:
             policy = Path(directory) / "network.bpf"
             network_filter(policy)
             with policy.open("rb") as source:
@@ -122,5 +122,5 @@ def fence_status() -> tuple[bool, str]:
     return False, (
         "unusable; install libseccomp2, enable user namespaces and permit bubblewrap's "
         "namespace/mount operations "
-        "in the host or container policy; then run nocturne doctor again"
+        "in the host or container policy; then run osimos doctor again"
     )

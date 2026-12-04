@@ -74,7 +74,7 @@ def _result(
 def _claim(scope: tuple[str, ...]) -> AuthoritativeClaim:
     return AuthoritativeClaim(
         packet_id="SYM5-DEMO",
-        bead_id="nocturne-sym5-demo",
+        bead_id="osimos-sym5-demo",
         charge_digest="digest-sym5-demo",
         claim_token="authoritative-claim-001",
         accepted_commit="commit-parent",

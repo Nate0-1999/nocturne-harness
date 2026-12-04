@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 /** M3W5B-38 / F140 (owner ruling, 2026-09-30: "seen clears it"): an answer seen in a Focused
  * conversation leaves the Deck, which keeps only answers that arrived while the owner was
  * elsewhere. Remembered in this browser; module frames share one origin, so they share it. */
-const SEEN_KEY = 'nocturne.deck.seen.v1'
+const SEEN_KEY = 'osimos.deck.seen.v1'
 const SEEN_LIMIT = 500
 
 export function readSeenProposals(): Set<string> {

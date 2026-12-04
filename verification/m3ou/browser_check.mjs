@@ -108,6 +108,6 @@ try{
  console.log('Out Loud browser regression PASS',result)
 }catch(error){
  await page.screenshot({path:`${output}/failure.png`})
- console.error(await contentFrame()?.evaluate(()=>({speech:window.speechTest,preferred:Object.keys(localStorage).filter(key=>key.startsWith('nocturne.out-loud:')).map(key=>localStorage.getItem(key)==='true')})))
+ console.error(await contentFrame()?.evaluate(()=>({speech:window.speechTest,preferred:Object.keys(localStorage).filter(key=>key.startsWith('osimos.out-loud:')).map(key=>localStorage.getItem(key)==='true')})))
  throw error
 }finally{await browser.close()}

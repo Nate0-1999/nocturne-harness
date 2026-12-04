@@ -14,6 +14,7 @@ _SKIPPED_DIRECTORIES = frozenset(
         ".git",
         ".mypy_cache",
         ".nocturne",
+        ".osimos",
         ".pytest_cache",
         ".ruff_cache",
         ".venv",

@@ -59,7 +59,7 @@ class MirrorGateway(Protocol):
 
 
 class PalaceMirror:
-    """One SQLite file under the Nocturne home, replaced whole on every refresh."""
+    """One SQLite file under the Osimos home, replaced whole on every refresh."""
 
     def __init__(self, path: Path, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)):
         self.path = path

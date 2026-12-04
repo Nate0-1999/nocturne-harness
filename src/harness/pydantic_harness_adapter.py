@@ -1,4 +1,4 @@
-"""The sole adapter from Nocturne's toolset seam to pydantic-ai-harness.
+"""The sole adapter from Osimos's toolset seam to pydantic-ai-harness.
 
 The preserved compaction prompt/helpers and search derive from pydantic-ai-harness 0.31.0:
 Copyright (c) 2026 Pydantic Services Inc. (MIT).
@@ -78,7 +78,7 @@ from pydantic_core import to_jsonable_python
 from spine.tokens import cl100k_token_count
 
 from harness.envelope import generate_ulid
-from harness.onboarding import nocturne_home
+from harness.onboarding import _home_and_receipt, osimos_home, selected_home
 from harness.progressive_prompt import rendered_location
 from harness.project_path import project_environment, repository_root
 from harness.shell_fence import deny_paths, linux_fence, network_filter
@@ -262,7 +262,7 @@ _REFUSED_PATHS = tuple(
     )
 )
 _KEYS_REMEDY = (
-    "Nocturne never reads, moves or changes the owner's keys and sign-ins, and {path} holds "
+    "Osimos never reads, moves or changes the owner's keys and sign-ins, and {path} holds "
     "them. Work without its contents, or ask the owner for what this needs."
 )
 _NO_NETWORK = re.compile(
@@ -271,7 +271,7 @@ _NO_NETWORK = re.compile(
     re.IGNORECASE,
 )
 _SHELL_NETWORK_REMEDY = (
-    "Nocturne's shell has no network access, so this command could not download what it "
+    "Osimos's shell has no network access, so this command could not download what it "
     "needs. Tell the person to run it once in their own terminal, where downloads work: "
     "cd {location} && {command}"
 )
@@ -410,9 +410,31 @@ def _unique_ending(original: str) -> str:
     )
 
 
-def _vault(target: Path) -> bool:
-    vault = (nocturne_home() / "vault").resolve()
-    return target == vault or vault in target.parents
+def _private_profile_homes(home: Path, *, all_profiles: bool = True) -> set[Path]:
+    roots = {home, Path.home() / ".nocturne"}
+    base, receipt = _home_and_receipt(home)
+    if receipt:
+        source = Path(receipt["source"])
+        roots.update((base, source, source / home.relative_to(base)))
+    if all_profiles:
+        roots.add(base)
+        if (
+            not receipt
+            and home.parent.name == "palaces"
+            and selected_home(home.parent.parent) == home
+        ):
+            roots.add(home.parent.parent)
+        for root in tuple(roots):
+            roots.update(p for p in (root / "palaces").glob("*") if p.is_dir())
+    return roots
+
+
+def _private_paths(home: Path) -> set[Path]:
+    return {
+        (root / name).resolve()
+        for root in _private_profile_homes(home)
+        for name in ("env", "vault")
+    }
 
 
 def _credential_path(target: Path) -> bool:
@@ -430,11 +452,15 @@ def _credential_path(target: Path) -> bool:
     )
 
 
-def _owner_keys() -> set[Path]:
+def _owner_keys(home: Path) -> set[Path]:
     """ADR-015 / M8FC: the owner's own keys and sign-ins. No tool reads or changes them and no
-    card opens them: a secret the agent may use is not a secret it may read."""
-    home = nocturne_home().resolve()
-    keys = {home / "vault", home / "env", *(home / "symphonies").glob("*/env")}
+    card opens them: a secret the agent may use is not a secret it may read. Every private
+    home's env and vault (the Osimos home, a pre-adoption ~/.nocturne kept for the way back,
+    an adopted home's source) and every Symphony settings file in them."""
+    keys = _private_paths(home)
+    keys.update(
+        env for root in _private_profile_homes(home) for env in root.glob("symphonies/*/env")
+    )
     keys.update(
         Path.home() / name
         for name in (*_CREDENTIAL_SEGMENTS, ".config/gcloud", ".codex", ".claude", ".claude.json")
@@ -447,11 +473,11 @@ def _fold(path: Path) -> str:
     return unicodedata.normalize("NFD", str(path)).casefold()
 
 
-def _held(target: Path, keys: set[Path]) -> Path | None:
+def _held(target: Path, keys: set[Path], home: Path) -> Path | None:
     spelled = _fold(target)
     if spelled.endswith("/env") and "/symphonies/" in spelled:
         # A Symphony's settings file is the owner's before it exists.
-        if _fold(target.parent.parent) == _fold(nocturne_home().resolve() / "symphonies"):
+        if _fold(target.parent.parent) == _fold(home / "symphonies"):
             return target
     return next(
         (key for key in keys if spelled == (held := _fold(key)) or spelled.startswith(held + "/")),
@@ -461,14 +487,15 @@ def _held(target: Path, keys: set[Path]) -> Path | None:
 
 def key_refusal(target: Path) -> str | None:
     """M8FC: why a tool with no card to ask for refuses this resolved path, or None."""
-    held = _held(target, _owner_keys()) or (target if _credential_path(target) else None)
+    home = osimos_home().resolve()
+    held = _held(target, _owner_keys(home), home) or (target if _credential_path(target) else None)
     return None if held is None else _KEYS_REMEDY.format(path=held)
 
 
-def _denied_reads(workspace_root: Path) -> set[Path]:
+def _denied_reads(workspace_root: Path, home: Path) -> set[Path]:
     """ADR-015 / M8FC: the key and sign-in paths no Linux shell command reads: the owner's,
     and the workspace files the read tools refuse by name (macOS: the owner's only, SD-174)."""
-    denied = _owner_keys()
+    denied = _owner_keys(home)
     # F217: a command assembled at runtime cannot bypass the credential-path wall.
     for root, dirs, files in os.walk(workspace_root):
         here = Path(root)
@@ -509,7 +536,7 @@ def _resource_instructions(package: Path) -> str:
         "## Bundled resources",
         "",
         f"This skill package is rooted at `{root}`.",
-        "Use Nocturne's `read` tool to open only the resources the skill requires.",
+        "Use Osimos's `read` tool to open only the resources the skill requires.",
         "Use these absolute paths verbatim; relative paths resolve from the agent's location.",
         "Scripts are resources too: inspect them before running them through the fenced shell.",
         "",
@@ -599,15 +626,19 @@ def discover_skill_libraries(
 
 
 class PydanticHarnessToolset:
-    """In-process implementation of Nocturne's owned standard-tool contract."""
+    """In-process implementation of Osimos's owned standard-tool contract."""
 
     def __init__(
         self,
         *,
         location: AgentLocation,
+        home: Path | None = None,
         presence_sink: PresenceSink | None,
         crossings: Crossings | None = None,
     ) -> None:
+        self._home = (home or osimos_home()).resolve()
+        private_homes = _private_profile_homes(self._home, all_profiles=False)
+        self._vaults = {(p / "vault").resolve() for p in private_homes}
         self._location = location
         self._presence_sink = presence_sink
         self.crossings = crossings or Crossings()
@@ -623,6 +654,7 @@ class PydanticHarnessToolset:
         cls,
         *,
         cwd: Path | None = None,
+        home: Path | None = None,
         workspace_root: Path | None = None,
         agent_id: str = "harness-agent",
         machine_id: str = "local-machine",
@@ -637,6 +669,7 @@ class PydanticHarnessToolset:
             # WALL owner files / ADR015: initial presence cannot exceed the granted workspace.
             raise ValueError("cwd must be inside workspace_root")
         return cls(
+            home=home,
             location=AgentLocation(
                 agent_id=agent_id,
                 machine_id=machine_id,
@@ -761,10 +794,14 @@ class PydanticHarnessToolset:
 
     def _preflight(self, tool_name: str, raw_path: object, *, default: str | None = None) -> Path:
         target = self._target(raw_path, default=default)
-        if tool_name in _READ_TOOLS and _vault(target):
-            # WALL credentials / A-084: no card opens the vault; only a bundle's tools read it.
+        private = _private_paths(self._home)
+        # WALL credentials / A-084: copied and retained profiles both need their env masked.
+        if target.name == "env" and target in private:
+            raise ToolsetError("The Palace env holds private credentials.")
+        # WALL credentials / A-084: only a bundle's tools read its vault.
+        if any(target.is_relative_to(path) for path in private):
             raise ToolsetError("The vault holds workflow keys; only a bundle's own tools read it.")
-        if key := _held(target, _owner_keys()):
+        if key := _held(target, _owner_keys(self._home), self._home):
             # WALL credentials / M8FC: the shell's list binds every file tool, by resolved path.
             raise ToolsetError(_KEYS_REMEDY.format(path=key))
         if (
@@ -957,8 +994,9 @@ class PydanticHarnessToolset:
             raise ValueError(f"Invalid regex pattern: {exc}") from exc
         results = []
         truncated = False
-        keys = _owner_keys()
+        keys = _owner_keys(self._home)
         named = not self.crossings.allowed("credentials")
+        private = _private_paths(self._home)
         for path in [target] if target.is_file() else sorted(target.rglob("*")):
             relative = path.relative_to(target)
             if any(part.startswith(".") for part in relative.parts):
@@ -966,9 +1004,13 @@ class PydanticHarnessToolset:
             if glob and not fnmatch.fnmatch(str(relative), glob):
                 continue
             resolved = path.resolve()
-            if not _inside(target, resolved) or not resolved.is_file():
+            if (
+                not _inside(target, resolved)
+                or any(resolved.is_relative_to(p) for p in private)
+                or not resolved.is_file()
+            ):
                 continue
-            if _held(resolved, keys) or (named and _credential_path(resolved)):
+            if _held(resolved, keys, self._home) or (named and _credential_path(resolved)):
                 continue  # M8FC: a search of a folder read the key files inside it.
             try:
                 raw = resolved.read_bytes()
@@ -1038,13 +1080,13 @@ class PydanticHarnessToolset:
             pattern, path=".", workspace=LocalWorkspaceBackend(target)
         )
         self._emit("read", target)
-        keys = _owner_keys()
+        keys = _owner_keys(self._home)
         named = not self.crossings.allowed("credentials")
         # M8FC: a search started above a key folder listed what is inside it.
         return "\n".join(
             line
             for line in result.splitlines()
-            if not _held(found := (target / line).resolve(), keys)
+            if not _held(found := (target / line).resolve(), keys, self._home)
             and not (named and _credential_path(found.parent / "any"))
         )
 
@@ -1126,7 +1168,7 @@ class PydanticHarnessToolset:
 
     def _key_named(self, name: str) -> Path | None:
         hit = (self._location.cwd / name).resolve()
-        if key := _held(hit, set(self._denied)):
+        if key := _held(hit, set(self._denied), self._home):
             return key
         parts = Path(name).parts
         return next(
@@ -1201,7 +1243,7 @@ class PydanticHarnessToolset:
             # WALL owner files / ADR015: shell tools cannot publish or escape the project grant.
             raise WorkspaceBoundaryError(
                 "That command may leave this project or change remote state. "
-                "Ask the owner to run it explicitly outside Nocturne.",
+                "Ask the owner to run it explicitly outside Osimos.",
                 "remote",
             )
         if _CREDENTIAL_COMMAND.search(command) and not self.crossings.allowed("credentials"):
@@ -1237,7 +1279,7 @@ class PydanticHarnessToolset:
         quoted_location = json.dumps(str(self._location.cwd))
         if self._scratch is None:
             # M3SF / M3EX-09: tool scratch (pytest, uv locks) stays out of the owner's repo.
-            self._scratch = Path(tempfile.mkdtemp(prefix="nocturne-shell-")).resolve()
+            self._scratch = Path(tempfile.mkdtemp(prefix="osimos-shell-")).resolve()
         repository = repository_root(self._location.cwd) if _GIT_COMMAND.search(command) else None
         # v2.125: git on the enclosing repository works from any folder inside it; _bash
         # logs it with WHERE like every action.
@@ -1257,8 +1299,8 @@ class PydanticHarnessToolset:
                 paths.extend(
                     (
                         common / "objects",
-                        common / "refs/heads/nocturne-worktrees" / git_dir.name,
-                        common / "logs/refs/heads/nocturne-worktrees" / git_dir.name,
+                        common / "refs/heads/osimos-worktrees" / git_dir.name,
+                        common / "logs/refs/heads/osimos-worktrees" / git_dir.name,
                     )
                 )
             git_writes = "".join(f"(subpath {json.dumps(str(path))}) " for path in paths)
@@ -1280,11 +1322,14 @@ class PydanticHarnessToolset:
         # SD-174: on macOS a project's own .env stays readable to the shell, as published, so
         # a dev server or test that loads it starts; Linux keeps its workspace walk (0.1.92).
         self._denied = denied = sorted(
-            _denied_reads(self._location.workspace_root) if linux else _owner_keys()
+            _denied_reads(self._location.workspace_root, self._home)
+            if linux
+            else _owner_keys(self._home)
         )
         # M8FC: Seatbelt follows names, so the list also refuses renaming or linking a listed
         # path, or renaming a folder above it, into a name the list does not hold. Size and
-        # dates stay readable: git must see a tracked .env.example is unchanged.
+        # dates stay readable; that was for git and a tracked .env.example, which since SD-174
+        # only Linux lists.
         # json.dumps writes a non-ASCII letter as \u00e9, which Seatbelt reads as another name.
         denied_reads = "".join(
             f"(literal {quoted}) (subpath {quoted}) "
@@ -1295,7 +1340,7 @@ class PydanticHarnessToolset:
             for path in sorted({above for path in denied for above in path.parents})
         )
         # A Symphony's settings file is denied before it exists; bubblewrap cannot do this.
-        settings = re.escape(str(nocturne_home().resolve() / "symphonies"))
+        settings = re.escape(str(self._home / "symphonies"))
         profile = (
             "(version 1) (deny default) (allow process*) (allow file-read*) "
             "(allow sysctl-read) (allow mach-lookup) "
@@ -1307,13 +1352,13 @@ class PydanticHarnessToolset:
             f'(regex #"^{settings}/[^/]+/env$"))'
             f" (deny file-write-unlink {denied_moves})"
             # WALL credentials / A-084: workflow key values are read by bundle tools only.
-            f" (deny file-read* (subpath {json.dumps(str((nocturne_home() / 'vault').resolve()))}))"
+            + "".join(f" (deny file-read* (subpath {json.dumps(str(v))}))" for v in self._vaults)
             # F198: the owner allowed this thread's remote crossing on its card.
             + (" (allow network*)" if remote else "")
         )
         # F135 (M3EX-13): the EXIT trap keeps zsh as the group's parent, named by its $0
         # marker, so a cancelled turn can stop exactly this command.
-        marker = f"nocturne-command-{generate_ulid()}"
+        marker = f"osimos-command-{generate_ulid()}"
         # M3W5B-02: from a subfolder, python and pytest still resolve to the project's .venv;
         # set after the login profile, which reorders PATH on macOS.
         activate = (
@@ -1360,7 +1405,8 @@ class PydanticHarnessToolset:
             "XDG_CACHE_HOME": str(self._scratch / "cache"),
         }
         # F177 (M4AH): code the agent runs reads the app's home, never the owner's ~/.nocturne.
-        for optional in ("LC_ALL", "TERM", "NOCTURNE_HOME"):
+        environment["OSIMOS_HOME"] = str(self._home)
+        for optional in ("LC_ALL", "TERM"):
             if value := os.environ.get(optional):
                 environment[optional] = value
         shell = ShellToolset(
