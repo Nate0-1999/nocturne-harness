@@ -1,3 +1,4 @@
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -46,6 +47,7 @@ async def test_t3_cannot_recreate_or_load_damaged_session(tmp_path, imported, mo
     assert "error" in prompt
     front.loop.submit.assert_not_awaited()
     front.running = True
+    front.syncing = asyncio.Lock()
     front.sync_thread = AsyncMock(return_value=True)
 
     async def finish_pass(_interval):

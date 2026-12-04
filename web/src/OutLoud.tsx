@@ -35,8 +35,10 @@ function subscribePreference(listener: () => void) {
 }
 
 /** PLAN M3OU / SD-048, SD-063: speech uses the ordinary composer and send rule. */
-export function OutLoud({ field, response, responseId, blocked, onDraft, onSend, replaceDraft = false, responding }: {
-  field: RefObject<HTMLTextAreaElement | null>
+export function OutLoud({ field, response, responseId, blocked, onDraft, onSend, replaceDraft = false, responding, onActiveChange, targetTitle }: {
+  field?: RefObject<HTMLTextAreaElement | null>
+  onActiveChange?: (active: boolean) => void
+  targetTitle?: string
   response: string
   responseId: string | null
   blocked: boolean
@@ -59,6 +61,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
   const preferred = useSyncExternalStore(subscribePreference,
     () => preferenceKey !== null && localStorage.getItem(preferenceKey) === 'true', () => false)
   const enabled = supported && preferred
+  useEffect(() => { onActiveChange?.(enabled) }, [enabled, onActiveChange])
   const [phase, setPhase] = useState<'idle' | 'listening'>('idle')
   const [status, setStatus] = useState('')
   const recognition = useRef<Recognition | null>(null)
@@ -87,11 +90,11 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
 
   function listen() {
     stop()
-    const input = field.current
-    if (!SpeechRecognition || blocked || input === null) return
+    const input = field?.current
+    if (!SpeechRecognition || blocked || (field && !input)) return
     reader.interrupt()
-    const before = replaceDraft ? '' : input.value.slice(0, input.selectionStart)
-    const after = replaceDraft ? '' : input.value.slice(input.selectionEnd)
+    const before = replaceDraft || !input ? '' : input.value.slice(0, input.selectionStart)
+    const after = replaceDraft || !input ? '' : input.value.slice(input.selectionEnd)
     const current = new SpeechRecognition()
     recognition.current = current
     current.lang = document.documentElement.lang || navigator.language
@@ -123,8 +126,8 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
         const text = before + final + after
         onDraftRef.current(text)
         requestAnimationFrame(() => {
-          input.focus()
-          input.setSelectionRange(before.length + final.length, before.length + final.length)
+          input?.focus()
+          input?.setSelectionRange(before.length + final.length, before.length + final.length)
         })
       }
       setStatus(interim || 'Say “Send” on its own, or use the usual send control.')
@@ -156,7 +159,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
   }
 
   useEffect(() => {
-    const input = field.current
+    const input = field?.current
     const pauseForTyping = () => {
       stop()
       reader.interrupt()
@@ -223,6 +226,7 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
           }
           setEnabled(!enabled)
         }}>Out Loud</Button>
+      {targetTitle && <strong>Out Loud · {targetTitle}</strong>}
       {!supported && <small>This browser does not support Out Loud. Typing is available.</small>}
       {enabled && <>
         <Button action={phase === "listening" ? "stop" : "listen"} type="button" disabled={blocked} onClick={() => {

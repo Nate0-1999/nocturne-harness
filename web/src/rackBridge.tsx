@@ -78,6 +78,8 @@ export function RackPluginIframe({
   spatialContext = null,
   attunement = null,
   conversationMode,
+  voiceTarget,
+  onVoiceActive,
   sheetMode = false,
   theme,
   isRegressionFixture = false,
@@ -87,6 +89,8 @@ export function RackPluginIframe({
   spatialContext?: SpatialSelectionContext | null
   attunement?: AttunementTarget | null
   conversationMode?: ConversationMode
+  voiceTarget?: string | null
+  onVoiceActive?: (active: boolean) => void
   sheetMode?: boolean
   theme: ThemeId
   isRegressionFixture?: boolean
@@ -256,6 +260,9 @@ export function RackPluginIframe({
         channelRef.current = null
         connect()
       }
+      if (manifest.id === 'conversation' && event.data?.type === 'osimos.voice.active') {
+        onVoiceActive?.(event.data.active === true)
+      }
     }
 
     globalThis.addEventListener('message', onWindowMessage)
@@ -264,7 +271,7 @@ export function RackPluginIframe({
       globalThis.removeEventListener('message', onWindowMessage)
       closeBridge()
     }
-  }, [api, colorway, frameOrigin, isRegressionFixture, manifest, theme])
+  }, [api, colorway, frameOrigin, isRegressionFixture, manifest, theme, onVoiceActive])
 
   return (
     <iframe
@@ -274,7 +281,7 @@ export function RackPluginIframe({
       title={manifest.name}
       allow={!customPlugin && manifest.id === 'conversation' ? 'microphone; autoplay' : undefined}
       sandbox={customPlugin ? 'allow-scripts' : 'allow-scripts allow-same-origin'}
-      src={customPlugin ? undefined : rackFrameUrl(manifest.id, theme, conversationMode, sheetMode)}
+      src={customPlugin ? undefined : rackFrameUrl(manifest.id, theme, conversationMode, sheetMode, voiceTarget)}
       srcDoc={customPlugin ? rackPluginDocument(customPlugin) : undefined}
     />
   )
@@ -285,6 +292,7 @@ function rackFrameUrl(
   theme: ThemeId,
   conversationMode?: ConversationMode,
   sheetMode = false,
+  voiceTarget?: string | null,
 ): string {
   const url = new URL(globalThis.location.href)
   const fixture = url.searchParams.get('fixture')
@@ -298,7 +306,8 @@ function rackFrameUrl(
   // F164: the Farm module also shows Roots, which must take the sheet's ground there too.
   if ((moduleId === 'roots' || moduleId === 'farm') && sheetMode) url.searchParams.set('sheet', 'true')
   if (moduleId === 'conversation') {
-    url.searchParams.set('conversation_mode', conversationMode ?? 'focused')
+    url.searchParams.set('conversation_mode', conversationMode ?? 't3')
+    if (conversationMode === 't3' && voiceTarget) url.searchParams.set('voice_thread', voiceTarget)
   }
   if (fixture === 'M2C REGRESSION' || fixture === 'M2G REGRESSION') {
     url.searchParams.set('fixture', fixture)
@@ -418,6 +427,9 @@ function createRemoteApi(
   let snapshot = connection.snapshot
   let selection = connection.selection
   let nextRequest = 0
+  // A page that has just reloaded listens on the channel of the page before it. Its request ids carry
+  // a mark of their own, so a late answer to that earlier page finds nobody waiting for it here.
+  const page = Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) => part.toString(36)).join('')
   const stateListeners = new Set<() => void>()
   const envelopeListeners = new Set<(event: RackEnvelopeEvent) => void>()
   const resizeListeners = new Set<(event: RackResizeEvent) => void>()
@@ -430,7 +442,7 @@ function createRemoteApi(
   const request = <Result,>(
     message: RemoteRequestPayload,
   ): Promise<Result> => {
-    const requestId = `${connection.manifest.id}:${++nextRequest}`
+    const requestId = `${connection.manifest.id}:${page}:${++nextRequest}`
     return new Promise<Result>((resolve, reject) => {
       pending.set(requestId, {
         resolve: (value) => resolve(value as Result),

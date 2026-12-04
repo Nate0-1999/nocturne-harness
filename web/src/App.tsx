@@ -19,6 +19,7 @@ import { AssistantMarkdown } from './AssistantMarkdown'
 import { ReplyReader } from './ReplyReader'
 import { failureMessage, RequestFailure, serverMessage } from './requestFailure'
 import { OutLoud } from './OutLoud'
+import { T3Conversation, T3Voice } from './T3Conversation'
 import { browserScreenshotDataUrl, elideBinaryPayload, toolCallLines } from './runEventDisplay'
 import { SymphonyDeliberationCard, SymphonyResultCard, SymphonyStatusCard } from './SymphonyCards'
 import { MemoryGate } from './MemoryGate'
@@ -353,6 +354,13 @@ function initialStickyAttunements(): Record<string, StickyAttunementPick> {
 }
 
 function App() {
+  const [phone, setPhone] = useState(() => matchMedia('(max-width: 599px)').matches)
+  useEffect(() => {
+    const media = matchMedia('(max-width: 599px)')
+    const resize = () => setPhone(media.matches)
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [])
   const requestedModule = new URLSearchParams(globalThis.location.search).get('rack_module')
   const isRemoteModule = isRackModuleId(requestedModule)
   const isRegressionFixture = useVerifiedRegressionFixture(!isRemoteModule)
@@ -374,11 +382,22 @@ function App() {
   return (
     <>
       <RackRuntime>
-        <RackWorkspace isRegressionFixture={isRegressionFixture} />
+        {phone ? <PhoneConversation /> : <RackWorkspace isRegressionFixture={isRegressionFixture} />}
       </RackRuntime>
       <ControlTooltip />
     </>
   )
+}
+
+function PhoneConversation() {
+  const [bound, setBound] = useState<string | null>(null)
+  const [voice, setVoice] = useState(false)
+  const showVoice = voice || new URLSearchParams(location.search).has('out_loud')
+  return <main className="phone-conversation">
+    <T3Conversation onBound={setBound} gate={<GateModule />} />
+    <div className="phone-voice" hidden={!showVoice}><RackPluginIframe manifest={RACK_MANIFESTS.conversation}
+      conversationMode="t3" voiceTarget={bound} onVoiceActive={setVoice} theme={initialTheme()} /></div>
+  </main>
 }
 
 function useVerifiedRegressionFixture(enabled: boolean): boolean | null {
@@ -490,6 +509,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
     viewportSize.width,
     viewportSize.height,
   ))
+  const reviewModule = layer.modules.find(module => module.conversation_mode === 't3' &&
+    (sheetMode || !offscreenModules.includes(module)))?.instance_id
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
     width: STAGE_COLUMNS * STAGE_UNIT_WIDTH,
@@ -1062,7 +1083,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         className={`stage-viewport${sheetMode ? ' stage-viewport--sheet' : ''}`}
         data-testid="stage-viewport"
         data-pointer-active={pointerActive ? 'true' : undefined}
-        inert={openGate !== null || dismissibleOverlay !== null || undefined}
+        inert={(openGate !== null && !reviewModule) || dismissibleOverlay !== null || undefined}
         onPointerDown={sheetMode ? undefined : beginPan}
       >
         <div
@@ -1074,7 +1095,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         >
           {layer.modules.map((module) => {
             const isDrawerOpen = drawerModule === module.module_id
-            const isInert = openGate !== null || dismissibleOverlay !== null
+            const isInert = (openGate !== null && reviewModule !== module.instance_id) || dismissibleOverlay !== null
             const scope = layout.scopes[module.instance_id]
               ?? layout.scopes[module.module_id]
               ?? RACK_MANIFESTS[module.module_id].default_scope
@@ -1119,6 +1140,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
                 </label>
               )}
               conversationMode={module.conversation_mode}
+              showReview={module.instance_id === reviewModule}
               onConversationModeChange={changeConversationMode}
               spatialContext={{
                 ...frameAddresses.get(module.instance_id)!,
@@ -1256,8 +1278,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       <div
         className="rack-overlay-module"
         data-rack-module="gate"
-        data-open={openGate !== null || undefined}
-        aria-hidden={openGate === null || undefined}
+        data-open={(openGate !== null && !reviewModule) || undefined}
+        aria-hidden={openGate === null || Boolean(reviewModule) || undefined}
       >
         <RackSettingsControl
           manifest={RACK_MANIFESTS.gate}
@@ -1353,6 +1375,7 @@ interface RackModuleFrameProps {
   attunementControl?: ReactNode
   namedStackSelected?: boolean
   conversationMode?: ConversationMode
+  showReview?: boolean
   onConversationModeChange?: (instanceId: string, mode: ConversationMode) => void
   spatialContext: SpatialSelectionContext
   onScopeChange?: (instanceId: string, moduleId: StageModuleId, scope: RackScope) => void
@@ -1382,6 +1405,7 @@ function RackModuleFrame({
   attunementControl,
   namedStackSelected,
   conversationMode,
+  showReview,
   onConversationModeChange,
   spatialContext,
   onScopeChange,
@@ -1394,6 +1418,7 @@ function RackModuleFrame({
   const [resizeSequence, setResizeSequence] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [boundThread, setBoundThread] = useState<string | null>(null)
   const isDocked = manifest.slot === 'panel'
   const isStrip = manifest.slot === 'strip'
   const usesTemplate = isDocked || isStrip
@@ -1581,28 +1606,13 @@ function RackModuleFrame({
           >
             <ActionIcon action="move" />
             <strong>{manifest.name}</strong>
-            <span
+            {conversationMode === undefined && <span
               className="rack-module__attunement"
               data-testid={`attunement-${instanceId}`}
             >
               {attunementBadge(scope, attunement)}
-            </span>
+            </span>}
           </div>
-          {manifest.id === 'conversation' && conversationMode !== undefined && (
-            <div className="conversation-mode" role="group" aria-label="Conversation mode">
-              {(['focused', 'stack'] as const).map((mode) => (
-                <Button variant="bare"
-                  key={mode}
-                  type="button"
-                  aria-pressed={conversationMode === mode}
-                  data-tooltip-detail={mode === 'focused' ? 'One conversation fills the module.' : 'The Deck: every live conversation as a stack of cards.'}
-                  onClick={() => onConversationModeChange?.(instanceId, mode)}
-                >
-                  {mode === 'focused' ? 'Focused' : 'Deck'}
-                </Button>
-              ))}
-            </div>
-          )}
           <RackSettingsControl
             manifest={manifest}
             scope={scope}
@@ -1610,6 +1620,11 @@ function RackModuleFrame({
             onOpenChange={setSettingsOpen}
             attunementControl={attunementControl}
             namedStackSelected={namedStackSelected}
+            conversationMode={conversationMode}
+            onMode={mode => onConversationModeChange?.(instanceId, mode)}
+            threadLabel={attunementBadge(scope, attunement)}
+            voiceTarget={boundThread}
+            theme={theme}
           />
           {onRemove !== undefined && (
             <Button action="remove" iconOnly variant="bare"
@@ -1674,7 +1689,7 @@ function RackModuleFrame({
         )
       })}
       <div className="rack-module__content">
-        <RackPluginIframe
+        {conversationMode === 't3' ? <T3Conversation onBound={setBoundThread} gate={showReview && <GateModule />} /> : <RackPluginIframe
           key={`${instanceId}:${scope}:${attunement?.source_instance_id ?? 'none'}`}
           instanceId={instanceId}
           manifest={manifest}
@@ -1684,7 +1699,7 @@ function RackModuleFrame({
           attunement={scope === 'ATTUNED' ? attunement : null}
           theme={theme}
           isRegressionFixture={isRegressionFixture}
-        />
+        />}
       </div>
     </div>
   )
@@ -1697,6 +1712,7 @@ function RackSettingsControl({
   onOpenChange,
   attunementControl,
   namedStackSelected = false,
+  conversationMode, onMode, threadLabel, voiceTarget, theme,
 }: {
   manifest: RackModuleManifest
   scope: RackScope
@@ -1704,8 +1720,14 @@ function RackSettingsControl({
   onOpenChange?: (open: boolean) => void
   attunementControl?: ReactNode
   namedStackSelected?: boolean
+  conversationMode?: ConversationMode
+  onMode?: (mode: ConversationMode) => void
+  threadLabel?: string
+  voiceTarget?: string | null
+  theme?: ThemeId
 }) {
   const [open, setOpen] = useState(false)
+  const [voiceActive, setVoiceActive] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const scopeAdjustable = (manifest.actions as readonly string[]).includes('rack.scope.set')
   const spatial = manifest.id === 'recipe'
@@ -1742,7 +1764,7 @@ function RackSettingsControl({
 
   return (
     <div ref={rootRef} className="rack-module__settings" data-settings-open={open || undefined}>
-      <Button action="settings" iconOnly variant="bare"
+      <Button action="settings" iconOnly={!conversationMode} variant="bare"
         className="rack-module__settings-toggle"
         type="button"
         data-testid={`rack-settings-${manifest.id}`}
@@ -1751,8 +1773,22 @@ function RackSettingsControl({
         data-tooltip={`${manifest.name} settings`}
         data-tooltip-detail="Open its view and module options."
         onClick={toggle}
-      />
-      {open && (
+      >{conversationMode && styleName(conversationMode)}</Button>
+      {conversationMode ? (
+        <div className="rack-module__settings-dialog chat-settings" role="dialog" aria-label="Conversation settings"
+          hidden={!open && !(conversationMode === 't3' && voiceActive)}>
+          {open && <>
+            <header><strong>Conversation settings</strong><Button action="close" iconOnly onClick={toggle} aria-label="Close Conversation settings" /></header>
+            <div>Chat style</div><div className="conversation-mode" role="group" aria-label="Chat style">
+              {(['t3', 'focused', 'stack'] as const).map(mode => <Button type="button" key={mode}
+                aria-pressed={conversationMode === mode} onClick={() => { onMode?.(mode); toggle() }}>{styleName(mode)}</Button>)}
+            </div>
+          </>}
+          {conversationMode === 't3' && theme && <RackPluginIframe manifest={manifest} theme={theme}
+            conversationMode="t3" voiceTarget={voiceTarget} onVoiceActive={setVoiceActive} />}
+          {open && <div>Thread · {threadLabel}</div>}
+        </div>
+      ) : open && (
         <dialog open className="rack-module__settings-dialog" aria-label={`${manifest.name} settings`}>
           {scopeAdjustable ? (
             <>
@@ -1788,6 +1824,10 @@ function RackSettingsControl({
   )
 }
 
+function styleName(mode: ConversationMode) {
+  return {t3: 'T3', focused: 'Focused', stack: 'Deck'}[mode]
+}
+
 function RackRemoteApp({ moduleId }: { moduleId: RackModuleManifest['id'] }) {
   return (
     <RackRemoteProvider
@@ -1818,9 +1858,7 @@ function RegressionFixtureMarker({ remote = false }: { remote?: boolean }) {
 function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] }) {
   const selection = useRackSelection()
   const drawerOpen = rackModuleSelectionIsOpen(selection, moduleId)
-  const conversationMode = new URLSearchParams(globalThis.location.search).get('conversation_mode') === 'stack'
-    ? 'stack'
-    : 'focused'
+  const conversationMode = new URLSearchParams(globalThis.location.search).get('conversation_mode') ?? 't3'
   return (
     <div
       className={`rack-remote rack-remote--${moduleId}`}
@@ -1834,7 +1872,7 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'threads' ? (
         <ThreadsModule />
       ) : moduleId === 'conversation' ? (
-        conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
+        conversationMode === 't3' ? <T3Voice /> : conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
       ) : moduleId === 'memory' ? (
         <MemoryModule />
       ) : moduleId === 'vitals' ? (
@@ -3711,11 +3749,11 @@ function GateModule() {
       cancelling={activeRun?.state === 'cancelling'}
       serverError={selectedThread?.lastError?.detail ?? null}
       onCommit={(decision) => {
-        void events.dispatch({ type: 'gate.commit', decision }).catch(() => undefined)
+        void events.dispatch({ type: 'gate.commit', thread_id: snapshot.selectedThreadId!, decision }).catch(() => undefined)
       }}
       onStop={() => {
         void events
-          .dispatch({ type: 'run.cancel', run_id: activeRun?.run_id })
+          .dispatch({ type: 'run.cancel', thread_id: snapshot.selectedThreadId!, run_id: openGate.run_id })
           .catch(() => undefined)
       }}
     />

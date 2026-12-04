@@ -209,6 +209,12 @@ class InterjectionRequest(BaseModel):
     prompt: str
 
 
+class T3VoicePrompt(BaseModel):
+    thread: UUID
+    message_id: UUID
+    text: str = Field(min_length=1)
+
+
 class BoundaryDecisionRequest(BaseModel):
     """F198: the owner's answer to a waiting boundary card."""
 
@@ -1536,6 +1542,35 @@ def create_dev_app(
 
     def configure_extraction_routes(app: FastAPI) -> None:
         job_scheduler.mount(app)
+
+        def frame_parent(request):
+            page = f"http://127.0.0.1:{request.scope['server'][1]}"
+            if request.headers.get("origin") != page:
+                raise HTTPException(403, "Open Osimos on this machine to use T3.")
+            return page
+
+        @app.post("/v1/t3/front/frame")
+        async def open_front_frame(
+            request: Request, thread: UUID | None = None, paired: bool = False
+        ):
+            page = frame_parent(request)
+            try:
+                return await front.frame(page, str(thread) if thread else None, paired)
+            except T3Error as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        @app.get("/v1/t3/front/frame")
+        async def front_frame_state():
+            return {"running": front.running, "prompt": front.last_prompt}
+
+        @app.post("/v1/t3/front/voice")
+        async def send_front_voice(request: Request, voice: T3VoicePrompt):
+            frame_parent(request)
+            try:
+                await front.dictate(str(voice.thread), str(voice.message_id), voice.text)
+            except T3Error as exc:
+                raise HTTPException(409, str(exc)) from None
+            return {"accepted": True}
 
         @app.post("/v1/t3/front/open")
         async def open_front_window(request: Request):

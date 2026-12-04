@@ -264,6 +264,7 @@ class FrontSession:
             self.run = await loop.submit(
                 thread_id=self.thread, prompt_id=prompt_id, prompt=message["text"], sink=sink
             )
+            self.front.last_prompt = {"id": message_id, "thread": self.thread}
             if self.stopping:
                 await self.cancel()
             while True:
@@ -279,11 +280,11 @@ class FrontSession:
                         and payload.event.get("event_kind") == "boundary_card"
                     ):
                         if payload.event.get("decision") == "owner_action":
-                            await self.show_card("Review the crossing on Osimos’s Deck")
+                            await self.show_card("Review the crossing in Osimos")
                         else:
                             await self.dismiss_card(client)
                 elif envelope.type == "gate.open":
-                    await self.show_card("Review the memories on Osimos’s Deck")
+                    await self.show_card("Review the memories in Osimos")
                 elif envelope.type == "gate.dismiss":
                     await self.dismiss_card(client)
                 elif envelope.type == "run.done":
@@ -339,7 +340,7 @@ class FrontSession:
                             "type": "string",
                             "title": "Osimos",
                             "description": title,
-                            "enum": ["Review on the Deck"],
+                            "enum": ["Review in Osimos"],
                         }
                     },
                     "required": ["review"],
