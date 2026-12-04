@@ -6,9 +6,19 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 
+from harness.t3_client import T3Error
 from harness.t3_front import FrontServer
 from harness.t3_front_session import FrontSession
 from harness.transcript import TranscriptJournal
+
+
+@pytest.mark.asyncio
+async def test_voice_refuses_an_unknown_journal_before_opening_the_front(tmp_path):
+    front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
+    front.client = AsyncMock()
+    with pytest.raises(T3Error, match="pick a thread in Threads first"):
+        await front.dictate("missing", "speech-id", "A spoken prompt")
+    front.client.assert_not_awaited()
 
 
 @pytest.mark.asyncio

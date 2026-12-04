@@ -145,10 +145,12 @@ class FrontServer(T3Server):
         return {"url": url, "bound": bool(native), "prompt": cursor}
 
     async def dictate(self, thread, message_id, text):
+        row = next((r for r in self.journal.catalog() if r.thread_id == thread), None)
+        if not row or row.archived or row.damage:
+            raise T3Error("Send a message in T3 or pick a thread in Threads first.")
         client = await self.client()
         native = self.journal.front_thread(thread, client.environment_id)
-        row = next((r for r in self.journal.catalog() if r.thread_id == thread), None)
-        if not native or not row or row.archived or row.damage:
+        if not native:
             raise T3Error("Send a message in T3 or pick a thread in Threads first.")
         projection = await client.call("orchestration.getThreadProjection", {"threadId": native})
         prior = next((m for m in projection["messages"] if m["id"] == message_id), None)
