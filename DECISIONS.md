@@ -4687,8 +4687,9 @@ retained observations the elbow picked six different models. Report 336 records 
 
 SD-157, ADR-015, F217, Decisions 078 and 079. One list feeds Seatbelt and bubblewrap: the
 home's env and vault, each Symphony's settings file, ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube,
-~/.config/gcloud, ~/.codex, ~/.claude, ~/.claude.json, and the workspace files the read tools
-refuse by name. No card lifts it. The owner's part of it also binds read, grep, find, ls, edit
+~/.config/gcloud, ~/.codex, ~/.claude, ~/.claude.json, and on Linux only, the workspace files
+the read tools refuse by name: on macOS a project's own .env stays readable to the shell, as
+published, so a program that loads it starts (SD-174). No card lifts it. The owner's part of it also binds read, grep, find, ls, edit
 and write, by resolved path and with no card; edit and write need the credentials card for an
 existing workspace key file, or a new file in a key folder, as read does; a folder search
 skips key files and does not list inside a key folder; a browser page address never opens

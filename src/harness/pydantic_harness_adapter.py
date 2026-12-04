@@ -466,8 +466,8 @@ def key_refusal(target: Path) -> str | None:
 
 
 def _denied_reads(workspace_root: Path) -> set[Path]:
-    """ADR-015 / M8FC: the one list of key and sign-in paths no shell command reads, on
-    either platform: the owner's, and the workspace files the read tools refuse by name."""
+    """ADR-015 / M8FC: the key and sign-in paths no Linux shell command reads: the owner's,
+    and the workspace files the read tools refuse by name (macOS: the owner's only, SD-174)."""
     denied = _owner_keys()
     # F217: a command assembled at runtime cannot bypass the credential-path wall.
     for root, dirs, files in os.walk(workspace_root):
@@ -1277,7 +1277,11 @@ class PydanticHarnessToolset:
         crossed_writes = "".join(
             f"(subpath {json.dumps(str(folder))}) " for folder in self.crossings.folders()
         )
-        self._denied = denied = sorted(_denied_reads(self._location.workspace_root))
+        # SD-174: on macOS a project's own .env stays readable to the shell, as published, so
+        # a dev server or test that loads it starts; Linux keeps its workspace walk (0.1.92).
+        self._denied = denied = sorted(
+            _denied_reads(self._location.workspace_root) if linux else _owner_keys()
+        )
         # M8FC: Seatbelt follows names, so the list also refuses renaming or linking a listed
         # path, or renaming a folder above it, into a name the list does not hold. Size and
         # dates stay readable: git must see a tracked .env.example is unchanged.
