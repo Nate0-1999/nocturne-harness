@@ -53,6 +53,8 @@ try{
  await dictate('Send.')
  const gate=page.frameLocator('[data-testid="rack-plugin-frame-gate"]')
  await gate.getByTestId('memory-gate').waitFor({timeout:60000})
+ // The gate and speech controls receive their snapshots in separate frames.
+ await conversation().getByText('Waiting for the conversation…',{exact:true}).waitFor()
  assert.equal(await conversation().getByTestId('send').isEnabled(),false)
  assert.equal(await contentFrame().evaluate(()=>window.speechTest.recognitions.at(-1).active),false)
  await activate(gate.getByTestId('memory-gate-continue'))

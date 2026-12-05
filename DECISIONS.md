@@ -4682,3 +4682,10 @@ elbow over eligible models. If the owner's pin is banned, new conversations use 
 until the ban is lifted. Established conversations retain their model. The settings show
 when the pick changed separately from the catalog date used for a saved pick. In the six
 retained observations the elbow picked six different models. Report 336 records the walk.
+
+## M8CK — Bound the checkpoint before a turn [P2, ADR-016]
+
+Allow 64 MiB of Git-visible file data, 4,096 inspected directory entries and two seconds for capture,
+including Git filters. Empty directories and ignored names consume the inspection budget.
+If accessible entries fit but part of the workspace cannot be read, skip the incomplete rewind point.
+Only a complete operation publishes its shadow index. An explicit rewind still saves the abandoned work in full.

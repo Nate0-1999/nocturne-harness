@@ -1455,7 +1455,12 @@ def create_dev_app(
         offline_resolution=completion_router.offline_resolution,
         symphony_experience=owned_symphony_experience,
         spend_walls=spend_walls,
-        checkpoints=WorkspaceCheckpoints(home / "checkpoints"),
+        checkpoints=WorkspaceCheckpoints(
+            home / "checkpoints",
+            configured.checkpoint_max_bytes,
+            configured.checkpoint_timeout_seconds,
+            max_files=configured.checkpoint_max_files,
+        ),
     )
 
     async def palace_busy(state: str) -> None:
