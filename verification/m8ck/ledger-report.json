@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "44b00b662c8e90e42267e6636b4012dd0a1da18a",
-      "head": "a8ef9725db2f38df2c586806c682d7c3515b503b"
+      "head": "e8a32b0922f8bf7eeea547e8fc792c0a82323672"
     }
   ],
   "unmapped": {
@@ -27,7 +27,8 @@
     "harness/web/dist/assets/index-CNkzv5lb.js": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
     "harness/web/dist/index.html": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
     "harness/web/tests/checkpointNotice.test.mjs": "Exercises the production decoder, store and rendered message row through a reconnect.",
-    "harness/verification/m8ck/return-1.json": "Installed wheel measurements and gate return evidence."
+    "harness/verification/m8ck/return-1.json": "Installed wheel measurements and gate return evidence.",
+    "harness/verification/m8ck/return-2.json": "Recorded-model measurements and controls for the second checkpoint review."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -102,7 +103,7 @@
       "verdict": "PASS",
       "screenshot": "FL-076.png",
       "flag": "",
-      "observed": "Installed return wheels in Focused chat. The 100,000-file folder was named on turn one only. Two recorded answers each showed one notice after reload, with no rewind action. Chat + files on turn two of the normal project restored Second version and returned Review the note to the composer."
+      "observed": "Installed final wheels in Focused chat. Both recorded answers survived reload with one notice apiece. Only the first named the 100,000-file workspace. Neither prompt offered rewind. Chat + files in a normal project restored Second version and returned Review the note to the composer."
     },
     "FL-086": {
       "label": "Both modes supported: a hands-off default with loops, judges and parallel agents, and a traditional chat mode of agent turn then human turn.",
@@ -263,7 +264,7 @@
       "verdict": "PASS",
       "screenshot": "FL-118.png",
       "flag": "",
-      "observed": "Fresh Chrome speech regression with speech API doubles. Dictation waited for send, submitted through the memory gate and spoke the recorded answer. The reconnect unit test and installed browser independently kept the checkpoint notice out of the answer."
+      "observed": "Chrome speech doubles exercised dictation, Send through the memory gate, speaking and resuming listening. The replay unit held two skip events while the rendered row showed one and answer text stayed empty."
     },
     "FL-183": {
       "label": "Agent workflows can be set up on cron jobs.",
