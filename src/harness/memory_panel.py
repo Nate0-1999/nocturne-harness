@@ -91,7 +91,6 @@ class ThreadMemorySnapshot:
     confirmed_memory_ids: frozenset[UUID]
     near_miss_ids: frozenset[UUID]
     event_sources: Mapping[UUID, UUID]
-    memory_bodies: Mapping[UUID, str]
     memory_allocation: MemoryAllocation
     from_local_copy: bool = False
 
@@ -119,7 +118,6 @@ class _ThreadMemoryState:
             confirmed_memory_ids=frozenset(self.confirmed_memory_ids),
             near_miss_ids=frozenset(self.near_miss_ids),
             event_sources=dict(self.event_sources),
-            memory_bodies=dict(self.memory_bodies),
             memory_allocation=self._allocation(),
             from_local_copy=self.from_local_copy,
         )

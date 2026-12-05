@@ -149,6 +149,7 @@ class SubscriptionTurns:
         return TurnOutcome(
             reason,
             history,
+            assistant_text=observer.answer if status == "completed" else None,
             error_message="The native turn failed." if reason == StopReason.ERROR else None,
         )
 

@@ -113,7 +113,11 @@ async def test_terminal_archives_only_the_bound_codex_thread(
                     for pid, nid in (("other-provider", "unrelated"), ("provider", "bound-native"))
                 ],
                 "runs": runs,
-                "messages": [],
+                "messages": [
+                    {"role": "assistant", "id": "a1", "runId": "later-run", "text": "Native answer"}
+                ]
+                if len(messages) == 2
+                else [],
                 "runtimeRequests": [],
             }
         assert method == "orchestration.dispatchCommand"
@@ -179,6 +183,7 @@ async def test_terminal_archives_only_the_bound_codex_thread(
     assert (await runner.run(**args)).stop_reason.value == "cancelled"
     outcome = await runner.run(**args)
     assert outcome.stop_reason.value == reason
+    assert outcome.assistant_text == ("Native answer" if later_status == "completed" else None)
     assert outcome.error_message == (
         "The native turn failed." if later_status == "failed" else None
     )

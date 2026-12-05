@@ -21,6 +21,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
 )
+from spine.contracts import InjectionAnswer, InjectionAnswerResult
 from spine.extraction.contracts import ConversationExtraction, ConversationResult
 from spine.queue.contracts import ExtractionOutcome
 
@@ -1321,6 +1322,12 @@ class SpineClient:
             json_body=_request_body(request),
         )
         return _expect_success(response, status=200, adapter=_COMMIT_RESPONSE)
+
+    async def submit_answer(self, request: InjectionAnswer) -> InjectionAnswerResult:
+        response = await self._request(
+            "POST", "v1/inject/answer", json_body=request.model_dump(mode="json", exclude_none=True)
+        )
+        return _expect_success(response, status=200, adapter=TypeAdapter(InjectionAnswerResult))
 
     async def submit_feedback(self, request: FeedbackRequest) -> FeedbackResponse:
         """Mirror POST /v1/feedback."""
