@@ -973,11 +973,13 @@ class HarnessAgent:
                 supported = route.supported_parameters
             except (ModelCatalogUnavailable, NamedModelResolutionError):
                 pass
-        settings = dict(model_settings or {})
-        settings.pop("temperature", None)
-        settings.update(filter_supported_parameters({"temperature": 0}, supported))
+        settings = filter_supported_parameters(
+            {**(model_settings or {}), "temperature": 0}, supported
+        )
         if broker:
-            settings.setdefault("openrouter_usage", {"include": True})
+            settings["openrouter_usage"] = (model_settings or {}).get(
+                "openrouter_usage", {"include": True}
+            )
         else:
             settings.pop("openrouter_usage", None)
         usage = usage if usage is not None else RunUsage()
