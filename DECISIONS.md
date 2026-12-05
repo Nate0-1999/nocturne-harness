@@ -4689,3 +4689,7 @@ Allow 64 MiB of Git-visible file data, 4,096 inspected directory entries and two
 including Git filters. Empty directories and ignored names consume the inspection budget.
 If accessible entries fit but part of the workspace cannot be read, skip the incomplete rewind point.
 Only a complete operation publishes its shadow index. An explicit rewind still saves the abandoned work in full.
+
+## M8MS4 — Inspect another conversation's memory [P2]
+
+SD-175 and SD-177. The memory screens share a conversation pick. Follow Threads restores spatial selection. A remote viewer keeps its model key optional and its local transcript restore accepts Harness conversations. A completed Harness answer carries the source batches of its delivered memory block in the ordinary transcript backup.
