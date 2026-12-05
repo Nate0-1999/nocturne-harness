@@ -1437,21 +1437,32 @@ async def test_skipped_checkpoint_still_answers_and_can_recover(tmp_path, monkey
     )
     await loop.request_snapshot("thread", sink, workspace_root=str(workspace))
     for n in (1, 2):
+        prompt_id = ulid(n)
         started = asyncio.get_running_loop().time()
-        await loop.submit(thread_id="thread", prompt_id=ulid(n), prompt="answer", sink=sink)
+        await loop.submit(thread_id="thread", prompt_id=prompt_id, prompt="answer", sink=sink)
         await wait_for_done(sink, n)
         if limit == "time":
             assert asyncio.get_running_loop().time() - started < 1.5
         user, answer = journal.current_thread("thread").messages[-2:]
         assert "checkpoint" not in user
-        lines = answer["content"].splitlines()
-        assert lines[-1] == "durable answer"
-        assert sum("no rewind point" in line for line in lines) == 1
-        assert ("size limit" if limit == "size" else "time limit") in lines[0]
+        assert answer["content"] == "durable answer"
+        (notice,) = [
+            e["message"] for e in answer["events"] if e["event_kind"] == "checkpoint_skipped"
+        ]
+        live_text = [
+            m.payload.text
+            for m in sink.messages
+            if m.type is MessageType.RUN_DELTA
+            and m.payload.kind == "text"
+            and m.payload.run_id == user["run_id"]
+        ]
+        assert live_text == [notice + "\n\n", "durable answer"]
+        assert "no rewind point" in notice
+        assert ("size limit" if limit == "size" else "time limit") in notice
         if limit == "size":
-            assert (workspace.name in lines[0]) == (n == 1)
+            assert (workspace.name in notice) == (n == 1)
         with pytest.raises(ValueError, match="This turn has no workspace checkpoint"):
-            await loop.rewind("thread", ulid(n), "both")
+            await loop.rewind("thread", prompt_id, "both")
 
     (workspace / ".gitattributes").unlink(missing_ok=True)
     file.write_text("small")

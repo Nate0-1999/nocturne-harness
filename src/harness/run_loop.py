@@ -105,7 +105,6 @@ class _Turn:
     accepted_symphony_stack_events: tuple[Mapping[str, object], ...] = ()
     swarm: SwarmRequest | None = None
     parent_id: str | None = None
-    checkpoint_notice: str | None = None
 
 
 @dataclass(slots=True)
@@ -1011,13 +1010,17 @@ class RunLoop:
         state: _ThreadState,
         turn: _Turn,
     ) -> None:
+        checkpoint_notice = None
         if self._checkpoints is not None and state.workspace_root is not None:
             try:
                 commit, head = await self._checkpoints.capture(
                     state.workspace_root, f"Before {turn.prompt_id}"
                 )
             except CheckpointSkipped as exc:
-                turn.checkpoint_notice = f"This turn has no rewind point because {exc}"
+                checkpoint_notice = {
+                    "event_kind": "checkpoint_skipped",
+                    "message": f"This turn has no rewind point because {exc}",
+                }
             else:
                 turn.user_message["checkpoint"] = {
                     "commit": commit,
@@ -1038,7 +1041,7 @@ class RunLoop:
             "role": "assistant",
             "content": "",
             "thinking": "",
-            "events": [],
+            "events": [checkpoint_notice] if checkpoint_notice else [],
             "partial": True,
             "location": state.current_location,
         }
@@ -1082,6 +1085,21 @@ class RunLoop:
                 thread_id=thread_id,
             ),
         )
+        if checkpoint_notice:
+            # Text-only clients show the fallback. The Rack reads the event separately from speech.
+            await self._publish_locked(
+                thread_id,
+                self._factory.create(
+                    MessageType.RUN_DELTA,
+                    RunDeltaTextPayload(
+                        run_id=turn.run_id,
+                        kind="text",
+                        text=checkpoint_notice["message"] + "\n\n",
+                        event=checkpoint_notice,
+                    ),
+                    thread_id=thread_id,
+                ),
+            )
         context = copy_context()
         context.run(swarm_request.set, turn.swarm)
         active.task = asyncio.create_task(
@@ -1123,8 +1141,6 @@ class RunLoop:
         )
         spend_scope.__enter__()
         try:
-            if active.turn.checkpoint_notice:
-                await self._emit_text(thread_id, active, active.turn.checkpoint_notice + "\n\n")
             if (
                 model_resolution is not None
                 and model_resolution.model.startswith("subscription:")

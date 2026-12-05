@@ -3887,7 +3887,8 @@ function MessageRow({
   const diagnosticEvents = message.events.filter((event) =>
     typeof event.event_kind !== 'string' || (
       !event.event_kind.startsWith('symphony_') &&
-      event.event_kind !== 'run_error' && event.event_kind !== 'provider_refusal'
+      event.event_kind !== 'run_error' && event.event_kind !== 'provider_refusal' &&
+      event.event_kind !== 'checkpoint_skipped'
     )
   )
   const toolCalls = toolCallLines(diagnosticEvents)
@@ -3903,6 +3904,9 @@ function MessageRow({
       </header>
       <div className="message__content">
       {status !== null && runState === 'error' && <p role="alert">{status}</p>}
+      {message.events.filter((event) => event.event_kind === 'checkpoint_skipped').map((event, index) => (
+        <p key={`checkpoint-${index}`} className="message__content--quiet">{String(event.message)}</p>
+      ))}
       {message.events.filter((event) => event.event_kind === 'human_interjection').map((event, index) => (
         <p key={`steering-${index}`}><strong>You interjected:</strong> {String(event.instruction)}</p>
       ))}
