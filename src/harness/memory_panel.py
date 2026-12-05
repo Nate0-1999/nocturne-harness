@@ -510,6 +510,7 @@ class MemoryPanelController:
                     else:
                         response = await self._spine.submit_feedback(
                             FeedbackRequest(
+                                principal_id=self._principal_id,
                                 injection_id=source,
                                 memory_id=payload.memory_id,
                                 signal=FeedbackSignal.MID_THREAD_ADDED,
@@ -567,6 +568,7 @@ class MemoryPanelController:
                         raise ValueError("context member has no injection event source")
                     response = await self._spine.submit_feedback(
                         FeedbackRequest(
+                            principal_id=self._principal_id,
                             injection_id=source,
                             memory_id=payload.memory_id,
                             signal=FeedbackSignal.MID_THREAD_REMOVED,

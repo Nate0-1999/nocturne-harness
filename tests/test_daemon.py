@@ -2055,6 +2055,7 @@ def test_dev_panel_remove_updates_shared_context_for_the_next_model_call(
 
     assert spine.feedback_requests == [
         FeedbackRequest(
+            principal_id="principal-test",
             injection_id=UUID(INJECTION_ID),
             memory_id=spine.first_id,
             signal=FeedbackSignal.MID_THREAD_REMOVED,

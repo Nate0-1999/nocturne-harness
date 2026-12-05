@@ -201,6 +201,7 @@ class InjectCommitResponse(ContractModel):
 
 
 class FeedbackRequest(ContractModel):
+    principal_id: NonBlankString
     injection_id: UUID
     memory_id: UUID
     signal: FeedbackSignal
