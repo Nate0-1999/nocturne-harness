@@ -29,6 +29,7 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
   const globalSelected = useHarnessStore(state => state.selectedThreadId)
   const selected = snapshot.selectedThreadId
   const background = selected !== globalSelected ? selected : null
+  const backgroundUpdated = background && snapshot.catalog.find(row => row.thread_id === background)?.updated_at
   const ready = selected !== null && (background !== null || snapshot.threads[selected]?.awaitingSnapshot === false)
   const target = ready ? selected : null
   const [screen, setScreen] = useState<{url: string; load: number} | null>(null)
@@ -78,17 +79,23 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
     if (!paired) return
     let active = true
     let pending = false
+    // The main socket stays on the global selection. Refresh a pinned journal on
+    // entry, on catalog changes, and while its reply is running.
+    let readJournal = Boolean(background)
     async function poll() {
       if (pending) return
       pending = true
       try {
-        const response = background
+        const response = background && readJournal
           ? await fetch('/v1/t3/front/state?thread=' + encodeURIComponent(background), { method: 'POST' })
           : await fetch('/v1/t3/front/frame', { cache: 'no-store' })
         if (!response.ok) return
         const { running, prompt, snapshot: journal } = await response.json() as { running: boolean; prompt: Prompt | null; snapshot?: Envelope }
         if (!active) return
-        if (background && journal?.thread_id === background) useHarnessStore.getState().receiveBackgroundSnapshot(journal)
+        if (background && journal?.thread_id === background) {
+          useHarnessStore.getState().receiveBackgroundSnapshot(journal)
+          readJournal = Boolean(useHarnessStore.getState().threads[background]?.activeRun)
+        }
         if (!running) {
           at.current = null
           setError('T3 stopped.'); onBound(null)
@@ -101,15 +108,20 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
         cursor.current = prompt.id
         if (current.selectedThreadId !== prompt.thread) harnessClient.selectThread(prompt.thread)
         else if (!current.threads[prompt.thread]?.activeRun) harnessClient.requestSnapshot(prompt.thread)
-        at.current = prompt.thread
-        onBound(prompt.thread)
-        if (target !== prompt.thread) setRetry(n => n + 1)
+        if (at.current === prompt.thread) onBound(prompt.thread)
+        else {
+          // Another native window can also prompt. Reconcile this frame against
+          // its module target before letting speech use the new binding.
+          at.current = null
+          onBound(null)
+          setRetry(n => n + 1)
+        }
       } finally { pending = false }
     }
     void poll().catch(() => undefined)
     const timer = window.setInterval(() => { void poll().catch(() => undefined) }, 600)
     return () => { active = false; clearInterval(timer) }
-  }, [paired, background, onBound, target])
+  }, [paired, background, backgroundUpdated, onBound])
 
   return <div className="t3-conversation">
     {screen && <iframe key={screen.load} title="T3" data-testid="t3-module-frame" src={screen.url}

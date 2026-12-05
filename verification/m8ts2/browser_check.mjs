@@ -76,7 +76,7 @@ async function check(name, exercise, phone = false) {
       socket.send(JSON.stringify(update))
     }
     const shot = async file => { if (output) await p.screenshot({ path: output + '/' + file + '.png' }) }
-    await exercise({ p, native, voice, settings, toggle, prefs, enable, publish, shot })
+    await exercise({ p, native, voiceFrame, voice, settings, toggle, prefs, enable, publish, shot })
     console.log('PASS', name)
   } catch (error) {
     failed++
@@ -85,7 +85,7 @@ async function check(name, exercise, phone = false) {
 }
 
 try {
-  await check('R3 scope opens and speaks to the module thread', async ({ p, settings, voice, toggle, shot }) => {
+  await check('R3 scope opens and speaks to the module thread', async ({ p, native, settings, voiceFrame, voice, toggle, shot }) => {
     const threads = p.frameLocator('iframe[title="Channel Stack"]')
     const rows = threads.locator('.thread-item[data-thread-id]')
     const pinned = await rows.nth(0).getAttribute('data-thread-id')
@@ -108,11 +108,12 @@ try {
     await voice.getByText('Thread · ' + title, { exact: true }).waitFor()
     await toggle.press('Enter')
     await voice.getByText(title, { exact: true }).waitFor()
-    await voice.locator('body').evaluate(() => new Promise(resolve => {
-      const timer = setInterval(() => { if (window.recognizer) { clearInterval(timer); resolve() } }, 25)
-    }))
+    const frame = await (await voiceFrame.elementHandle()).contentFrame()
+    await frame.waitForFunction(() => !!window.recognizer, undefined, { timeout: 6000 })
     assert.equal(await threads.locator('.thread-item--selected').getAttribute('data-thread-id'), other)
-    assert((await voice.locator('body').evaluate(() => window.heard)).length > 0)
+    const [reply] = await frame.evaluate(() => window.heard)
+    assert(reply)
+    await native.getByText(reply, { exact: true }).waitFor()
     await shot('attuned-voice')
     await p.route('**/v1/t3/front/voice', route => route.fulfill({ json: {} }))
     const sent = p.waitForRequest(r => r.url().endsWith('/v1/t3/front/voice'))
@@ -125,7 +126,7 @@ try {
     await voice.getByText('Thread · ' + otherTitle, { exact: true }).waitFor()
     await pick(pinned)
     await nativeRoute(pinned)
-    await settings.press('Enter')
+    if (await settings.getAttribute('aria-expanded') !== 'true') await settings.press('Enter')
     await voice.getByText('Thread · ' + title, { exact: true }).waitFor()
   })
   for (const bound of [true, false]) {
@@ -134,12 +135,14 @@ try {
       const row = threads.locator('.thread-item--selected')
       const id = await row.getAttribute('data-thread-id')
       let opens = 0
+      let pairedUrl
       await p.route('**/v1/t3/front/frame*', async route => {
         if (route.request().method() === 'GET') return route.fulfill({ json: { running: opens > 0, prompt: null } })
         opens++
         const url = new URL(route.request().url()); url.searchParams.delete('paired')
         const res = await route.fetch({ url: url.href })
         const data = await res.json()
+        pairedUrl = data.url
         await route.fulfill({ json: { ...data, bound, generation: 'new-process' } })
       })
       await p.getByText('T3 stopped.', { exact: false }).waitFor()
@@ -148,6 +151,8 @@ try {
       if (bound) await p.locator(`iframe[src*="voice_thread=${id}"]`).waitFor({state:'attached'})
       await p.waitForTimeout(800)
       assert.equal(opens, 1)
+      assert(new URL(pairedUrl).hash.startsWith('#token='))
+      assert.equal(await p.locator('iframe[title=T3]').getAttribute('src') === pairedUrl, true)
     })
   }
   await check('R3 streaming status reports playback first', async ({ voice, enable, publish }) => {
