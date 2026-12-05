@@ -6,8 +6,8 @@
   "diffs": [
     {
       "repo": "harness",
-      "base": "44b00b662c8e90e42267e6636b4012dd0a1da18a",
-      "head": "e8a32b0922f8bf7eeea547e8fc792c0a82323672"
+      "base": "f64c6345cfbfee892855d341f75e492d69167f6e",
+      "head": "4623de1bd9ed84156524dd910206426900b73dec"
     }
   ],
   "unmapped": {
@@ -21,14 +21,14 @@
     "harness/verification/m8ck/FL-118.png": "Browser capture of the speech regression check.",
     "harness/verification/m8ck/SHA256SUMS": "Checksums of packet evidence.",
     "harness/verification/m8ck/ledger-report.json": "Coverage record for this packet.",
+    "harness/verification/m8ck/return-1.json": "Installed wheel measurements and gate return evidence.",
+    "harness/verification/m8ck/return-2.json": "Recorded-model measurements and controls for the second checkpoint review.",
     "harness/verification/m8ck/walk.json": "Measured installed-wheel behavior.",
     "harness/web/dist/assets/index-BIFpoSPa.js": "Generated browser bundle for the message row rendering each turn's checkpoint notice once.",
-    "harness/web/dist/assets/index-CeR9Y301.js": "Superseded generated bundle removed when the return rebuilt the message row.",
     "harness/web/dist/assets/index-CNkzv5lb.js": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
     "harness/web/dist/index.html": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
     "harness/web/tests/checkpointNotice.test.mjs": "Exercises the production decoder, store and rendered message row through a reconnect.",
-    "harness/verification/m8ck/return-1.json": "Installed wheel measurements and gate return evidence.",
-    "harness/verification/m8ck/return-2.json": "Recorded-model measurements and controls for the second checkpoint review."
+    "harness/web/dist/assets/index-CeR9Y301.js": "Superseded generated bundle removed when the return rebuilt the message row."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
