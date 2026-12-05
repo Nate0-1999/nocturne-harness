@@ -313,3 +313,31 @@ async def test_archive_waits_for_memory_and_keeps_a_timed_out_tail(tmp_path):
     assert requests[0].url.path == "/v1/conversation-extractions"
     assert requests[0].extensions["timeout"]["read"] >= 360
     assert journal.extracted_tail(str(thread)) is None
+
+
+@pytest.mark.asyncio
+async def test_idle_relay_submits_only_the_retained_branch_after_a_rewind(tmp_path):
+    """A-033 and A-057 apply the stored transcript's idle rule when backup is off."""
+    thread = uuid4()
+    now = datetime.now(UTC)
+    stamp = now - timedelta(days=3)
+    journal = TranscriptJournal(tmp_path, clock=lambda: stamp)
+    journal.append_message(
+        str(thread), dict(message_id="root", role="user", content="Retained."), parent_id=None
+    )
+    stamp = now
+    journal.append_message(
+        str(thread),
+        dict(message_id="withdrawn", role="assistant", content="Withdrawn."),
+        parent_id="root",
+    )
+    journal.rewind(str(thread), "root")
+    cutoff = now - timedelta(days=1)
+    assert journal.idle_thread_ids(cutoff) == [str(thread)]
+    fake = FakeSpine()
+    service = ExtractionService(
+        journal=journal, agent=None, spine=fake, principal_id="local", machine_id="mac"
+    )
+    result = await service.archive(thread, reason="idle", cutoff=cutoff)
+    assert [m.id for m in fake.requests[0].messages] == ["root"]
+    assert not result.final_post

@@ -723,10 +723,7 @@ async def test_plan_compaction_keeps_history_until_answer_after_restart(tmp_path
         async def notify_compaction(self, *args, **kwargs):
             pass
 
-    class Service:
-        _agent, _spine, _machine_id, _principal_id = Agent(), Palace(), "studio", "owner"
-        _agent.memory_max_tokens = 128
-
+    class Service(ExtractionService):
         async def submit(self, segment):
             assert "Keep the copper notebook" in segment.clarification
             return ConversationResult(
@@ -738,8 +735,15 @@ async def test_plan_compaction_keeps_history_until_answer_after_restart(tmp_path
             )
 
     deps = context()
-    service = Service()
-    service._journal = TranscriptJournal(tmp_path)
+    agent = Agent()
+    agent.memory_max_tokens = 128
+    service = Service(
+        journal=TranscriptJournal(tmp_path),
+        agent=agent,
+        spine=Palace(),
+        machine_id="studio",
+        principal_id="owner",
+    )
     history = [
         ModelRequest([UserPromptPart("Plan the notebook.")]),
         ModelResponse([TextPart("copper " * 1000)]),
@@ -922,3 +926,137 @@ async def test_timed_out_memory_still_cuts_and_queues_dropped_messages(tmp_path)
         r["id"] for r in record["span"] if not r["kept"]
     }
     assert record["extraction_deferred"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["all_kept", "equal_messages", "key", "replay", "old_adapter"])
+async def test_offline_cut_tracks_positions_configuration_and_replay(tmp_path, monkeypatch, case):
+    """A-079 and A-033 preserve the exact dropped span and resolve its review after reconnection."""
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    import httpx
+    from pydantic_ai.usage import RunUsage
+
+    import harness.spine_client as client_module
+    from harness.envelope import EnvelopeFactory
+    from harness.memory_outbox import MemoryOutbox
+    from harness.pydantic_harness_adapter import MemoryCompaction, SlidingWindowCompaction
+    from harness.spine_client import SpineClient
+
+    monkeypatch.setattr(client_module, "_RETRY_DELAYS", ())
+
+    def unavailable(req):
+        if case == "key":
+            return httpx.Response(
+                503,
+                json=dict(
+                    type="about:blank",
+                    status=503,
+                    title="Service Unavailable",
+                    detail="Memory extraction needs SPINE_OPENAI_API_KEY.",
+                ),
+            )
+        raise httpx.ReadTimeout("timeout", request=req)
+
+    journal = TranscriptJournal(tmp_path / "journal")
+    deps = context()
+    thread = str(deps.thread_id)
+    journal.append_thread_context(thread, "project")
+    outbox = MemoryOutbox(tmp_path / "outbox", ids=EnvelopeFactory(machine_id="mac"))
+    emitter = RecordingEmitter()
+    args = dict(
+        agent=HarnessAgent(settings(), model=FunctionModel(lambda *_: None)),
+        journal=journal,
+        principal_id="owner",
+        machine_id="mac",
+        outbox=outbox,
+    )
+    first = ModelRequest([UserPromptPart("An old passage. " * 100)])
+    history = [
+        first,
+        ModelResponse([TextPart("Checked.")]),
+        deepcopy(first),
+        ModelResponse([TextPart("Done.")]),
+    ]
+
+    async def fallback(self, messages, ctx):
+        return messages if case == "all_kept" else messages[2:]
+
+    monkeypatch.setattr(SlidingWindowCompaction, "compact", fallback)
+    async with SpineClient(
+        "http://fixture", "test", transport=httpx.MockTransport(unavailable)
+    ) as client:
+        service = ExtractionService(spine=client, **args)
+        if case == "key":
+            journal.append_message(
+                thread, dict(message_id="u", role="user", content="Archive me."), parent_id=None
+            )
+            from harness.spine_client import SpineClientError
+
+            with pytest.raises(SpineClientError, match="Memory's model key is not set"):
+                await service.archive(deps.thread_id)
+            assert journal.extracted_tail(thread) is None
+        cut = MemoryCompaction(service, emitter)
+        result = await cut.manual(
+            history, model=FunctionModel(lambda *_: None), deps=deps, usage=RunUsage()
+        )
+    if case == "all_kept":
+        assert result == history and not outbox.waiting() and not journal.compaction_records(thread)
+        assert not any(e["event_kind"].startswith("compaction_") for e in emitter.events)
+        return
+    [record] = journal.compaction_records(thread)
+    if case == "key":
+        assert result == history[2:] and not outbox.waiting() and not record["extraction_deferred"]
+        assert "Memory's model key is not set" in record["extraction_error"]
+        return
+    [item] = outbox.waiting()
+    if case == "equal_messages":
+        assert [m["id"] for m in item.payload["segment"]["messages"]] == ["m0", "m1"]
+        assert [r["kept"] for r in record["span"]] == [False, False, True, True]
+        return
+    from unittest.mock import AsyncMock
+
+    facts = [
+        dict(
+            label="Paper",
+            body="The book uses paper.",
+            source_message_ids=["m0"],
+            outcome=dict(status="admitted"),
+        )
+    ]
+
+    if case == "old_adapter":
+        facts[0]["outcome"]["memory_id"] = str(deps.thread_id)
+
+    async def submit(segment):
+        assert segment.reason == "compaction"
+        return ConversationResult(
+            thread=thread, tail=segment.tail, cards=[], duplicate_count=0, facts=facts
+        )
+
+    notices = []
+
+    async def old_notice(event_uid, thread_id):
+        notices.append((event_uid, thread_id))
+
+    async def notice(event_uid, thread_id, *, record):
+        notices.append((event_uid, thread_id))
+        assert record["facts"] == []
+
+    online = SimpleNamespace(
+        conversation_extraction=submit,
+        notify_compaction=old_notice if case == "old_adapter" else notice,
+    )
+    if case != "old_adapter":
+        online.compaction_policy = AsyncMock()
+    replay = ExtractionService(spine=online, **args)
+
+    async def deliver(entry):
+        await replay.replay(entry.payload)
+
+    assert await outbox.flush(deliver) == 1
+    assert await outbox.flush(deliver) == 0
+    assert notices == [(item.payload["event_uid"], deps.thread_id)]
+    [record] = journal.compaction_records(thread)
+    assert record["facts"] == facts and not record["extraction_deferred"]

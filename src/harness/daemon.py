@@ -98,6 +98,7 @@ from harness.spine_client import (
     ActivateScorerConfigRequest,
     BatchDecisionResponse,
     CreateScorerConfigRequest,
+    ExtractorKeyMissing,
     InfrastructureInvoice,
     InjectPrepareRequest,
     MemoryGraphQuery,
@@ -2061,6 +2062,8 @@ def create_dev_app(
                 result = await extraction.archive(thread_id)
                 journal.append_archive(str(thread_id))
                 return result
+            except ExtractorKeyMissing as exc:
+                raise HTTPException(503, exc.public_message) from exc
             except (ValueError, SpineClientError) as exc:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2074,7 +2077,8 @@ def create_dev_app(
 
         @app.get("/v1/threads/{thread_id}/thread-end")
         async def thread_end(thread_id: UUID) -> ThreadEndResult:
-            messages = journal.read_messages(str(thread_id))
+            current = journal.current_thread(str(thread_id))
+            messages = current.messages if current else ()
             final_post = ""
             for message in reversed(messages):
                 if message.get("role") == "assistant" and isinstance(message.get("content"), str):

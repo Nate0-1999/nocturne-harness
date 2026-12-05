@@ -18,7 +18,7 @@ function disposition(fact: DrawnFact) {
   }
 }
 type DrawnFact = { label: string; body: string; source_message_ids: string[]; verdict: string; outcome?: Outcome }
-type Record = { run_id: string; extraction_deferred?: boolean; span: SpanEntry[]; facts: DrawnFact[] }
+type Record = { run_id: string; extraction_deferred?: boolean; extraction_error?: string; span: SpanEntry[]; facts: DrawnFact[] }
 
 // v2.133: the owner's check on extraction quality — a compaction's original span beside the
 // facts drawn from it; pointing at a fact lights the messages it came from.
@@ -54,6 +54,7 @@ export function CompactionRecord({ threadId, runId }: { threadId: string; runId:
       </summary>
       {status && <small role="status">{status}</small>}
       {record?.extraction_deferred && <small role="status">Memory extraction is waiting for a connection.</small>}
+      {record?.extraction_error && <small role="status">{record.extraction_error}</small>}
       {record === null && <small>Open a newly compacted turn to see its source record.</small>}
       {record && <div className="compaction-record__columns">
         <section aria-label="Compacted conversation">

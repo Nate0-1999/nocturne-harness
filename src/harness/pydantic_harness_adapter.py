@@ -39,6 +39,7 @@ import sys
 import tempfile
 import unicodedata
 import warnings
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -84,7 +85,12 @@ from harness.onboarding import _home_and_receipt, osimos_home, selected_home
 from harness.progressive_prompt import rendered_location
 from harness.project_path import project_environment, repository_root
 from harness.shell_fence import deny_paths, linux_fence, network_filter
-from harness.spine_client import SpineClientError, SpineResponseError, SpineTransportError
+from harness.spine_client import (
+    ExtractorKeyMissing,
+    SpineClientError,
+    SpineResponseError,
+    SpineTransportError,
+)
 from harness.toolset import (
     AgentLocation,
     Crossings,
@@ -1367,6 +1373,19 @@ class _PreparedSummary(SummarizingCompaction):
         return self.summary
 
 
+def _dropped_positions(messages, retained):
+    # Equal messages can straddle a cut. The window keeps original objects from the tail.
+    remaining = Counter(map(id, retained))
+    dropped = set()
+    for index in reversed(range(len(messages))):
+        identity = id(messages[index])
+        if remaining[identity]:
+            remaining[identity] -= 1
+        else:
+            dropped.add(f"m{index}")
+    return dropped
+
+
 class _MemoryStrategy:
     def __init__(self, owner):
         self.owner = owner
@@ -1397,14 +1416,20 @@ class _MemoryStrategy:
         if summarized:
             if find_token_cutoff(messages, options["keep_tokens"], cl100k_token_count) <= 0:
                 return messages
+            proposed = await SlidingWindowCompaction(**options).compact(messages, ctx)
         else:
             proposed = await engine.compact(messages, ctx)
             if proposed == messages:
                 return messages
+        dropped = _dropped_positions(messages, proposed)
+        started = {
+            "event_kind": "compaction_started",
+            "before_tokens": before,
+            "strategy": strategy,
+        }
+        if dropped:
+            await owner.emit.event(started)
         owner.original_history = list(messages)
-        await owner.emit.event(
-            {"event_kind": "compaction_started", "before_tokens": before, "strategy": strategy}
-        )
         history = own_history(messages)
         transcript, locations = located_transcript(history)
         journal = owner.service._journal
@@ -1456,6 +1481,7 @@ class _MemoryStrategy:
             ],
         )
         deferred = False
+        extraction_error = None
         event_uid = generate_ulid()
         try:
             result = await owner.service.submit(segment)
@@ -1471,31 +1497,40 @@ class _MemoryStrategy:
                 504,
             }:
                 raise
-            if owner.service._outbox is None:
-                raise
-            deferred = True
-            if summarized:
-                proposed = await SlidingWindowCompaction(**options).compact(messages, ctx)
-            dropped = {f"m{i}" for i, m in enumerate(history) if m not in proposed}
-            queued = segment.model_copy(
-                update={"messages": [m for m in segment.messages if m.id in dropped]}
-            )
-            owner.service._outbox.enqueue(
-                "extraction",
-                "Conversation waiting for memory extraction",
-                {
-                    "segment": queued.model_dump(mode="json", exclude_none=True),
-                    "event_uid": event_uid,
-                },
-            )
+            if isinstance(exc, ExtractorKeyMissing):
+                extraction_error = exc.public_message
+            else:
+                if owner.service._outbox is None:
+                    raise
+                deferred = True
             result = ConversationResult(
                 thread=thread, tail=owner.emit.run_id, cards=[], duplicate_count=0
             )
-        if summarized and not deferred:
-            engine.summary = result.working_summary + "\n\n" + "\n".join(result.open_loops)
-            proposed = await engine.compact(messages, ctx)
-        if proposed == messages:
+        else:
+            if summarized:
+                engine.summary = result.working_summary + "\n\n" + "\n".join(result.open_loops)
+                proposed = await engine.compact(messages, ctx)
+                summarized_drops = _dropped_positions(messages, proposed)
+                if summarized_drops and not dropped:
+                    await owner.emit.event(started)
+                dropped = summarized_drops
+        if not dropped:
             return messages
+        if deferred:
+            queued = segment.model_copy(
+                update={"messages": [m for m in segment.messages if m.id in dropped]}
+            )
+            if queued.messages:
+                owner.service._outbox.enqueue(
+                    "extraction",
+                    "Conversation waiting for memory extraction",
+                    {
+                        "segment": queued.model_dump(mode="json", exclude_none=True),
+                        "event_uid": event_uid,
+                    },
+                )
+            else:
+                deferred = False
         owner.completed = True
         owner.history = proposed
         generation = result.policy
@@ -1504,16 +1539,6 @@ class _MemoryStrategy:
             owner.emit.run_id,
             to_jsonable_python(proposed),
         )
-        record = {
-            "policy": generation,
-            "machine_id": owner.service._machine_id,
-            "source": transcript,
-            "facts": [
-                {**fact, "memory_id": outcome["memory_id"]}
-                for fact in result.facts
-                if (outcome := fact.get("outcome", {})).get("status") == "admitted"
-            ],
-        }
         owner.service._journal.append_compaction_record(
             str(ctx.deps.thread_id),
             {
@@ -1521,8 +1546,9 @@ class _MemoryStrategy:
                 "event_uid": event_uid,
                 "strategy": strategy,
                 "extraction_deferred": deferred,
+                **({"extraction_error": extraction_error} if extraction_error else {}),
                 "span": [
-                    {"id": f"m{index}", "text": text, "kept": message in proposed}
+                    {"id": f"m{index}", "text": text, "kept": f"m{index}" not in dropped}
                     for index, message in enumerate(history)
                     if (text := _format_messages([message]))
                 ],
@@ -1556,14 +1582,10 @@ class _MemoryStrategy:
                 "strategy": strategy,
             }
         )
-        if deferred:
+        if deferred or extraction_error:
             return proposed
         try:
-            # Older Palace adapters still support the event-only notification.
-            details = (
-                {"record": record} if hasattr(owner.service._spine, "compaction_policy") else {}
-            )
-            await owner.service._spine.notify_compaction(event_uid, ctx.deps.thread_id, **details)
+            await owner.service.notify_compaction(event_uid, ctx.deps.thread_id, transcript, result)
         except SpineClientError:
             await owner.emit.event(
                 {

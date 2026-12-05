@@ -1132,7 +1132,7 @@ class TranscriptJournal:
             except OSError:
                 continue
             thread_id: str | None = None
-            last_message_at: datetime | None = None
+            captured_by_message = {}
             for raw in rows:
                 try:
                     row = json.loads(raw)
@@ -1148,18 +1148,22 @@ class TranscriptJournal:
                     instant = datetime.fromisoformat(captured)
                 except ValueError:
                     continue
-                thread_id = value
-                last_message_at = instant
+                message = row.get("message")
+                if isinstance(message, dict) and isinstance(message.get("message_id"), str):
+                    thread_id = value
+                    captured_by_message[message["message_id"]] = instant
             if thread_id is not None:
                 try:
                     self.require_available(thread_id)
                 except DamagedConversation:
                     continue
+            tail = self.transcript_tail(thread_id) if thread_id is not None else None
+            last_message_at = captured_by_message.get(tail)
             if (
                 thread_id is not None
                 and last_message_at is not None
                 and last_message_at <= cutoff
-                and self.extracted_tail(thread_id) != self.transcript_tail(thread_id)
+                and self.extracted_tail(thread_id) != tail
             ):
                 found.append(thread_id)
         return found

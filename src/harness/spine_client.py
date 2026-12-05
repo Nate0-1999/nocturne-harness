@@ -1126,6 +1126,10 @@ class SpineBusyError(SpineResponseError):
         super().__init__(response, "The Palace is still busy. Try again shortly.")
 
 
+class ExtractorKeyMissing(SpineResponseError):
+    public_message = "Memory's model key is not set. Set SPINE_OPENAI_API_KEY in Memory."
+
+
 class CreateMemoryConflictError(SpineResponseError):
     """Memory creation hit one of C.4's exact domain conflicts."""
 
@@ -1908,6 +1912,17 @@ class SpineClient:
                     if response.status_code not in {429, 503}:
                         recovered = True
                         return response
+                    if path == "v1/conversation-extractions" and response.status_code == 503:
+                        try:
+                            problem = _PROBLEM_DETAIL.validate_json(response.content, strict=True)
+                        except ValueError:
+                            pass
+                        else:
+                            if problem.detail == "Memory extraction needs SPINE_OPENAI_API_KEY.":
+                                # WALL A-079: configuring a missing key requires the owner's action.
+                                raise ExtractorKeyMissing(
+                                    response, ExtractorKeyMissing.public_message
+                                )
                     if not busy:
                         busy = True
                         self._busy_requests += 1

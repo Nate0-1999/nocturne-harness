@@ -19,8 +19,10 @@ export function AgentPolicies({ level, browser }: { level?: 'Duet' | 'Symphony',
     events.dispatch({ type: 'policies.load' }).then((value) => {
       setPolicies((value as { policies: Record<string, string> }).policies)
       const errors = value as { curator_error?: string; policy_errors?: Record<string, string> }
-      setStatus([...Object.values(errors.policy_errors ?? {}), errors.curator_error].filter(Boolean)
-        .map((message) => serverMessage(message, 'A model policy could not be loaded. Reload to try again.')).join(' '))
+      const byRole = { ...errors.policy_errors }
+      if (errors.curator_error) byRole.curator = errors.curator_error
+      setStatus(Object.entries(byRole).map(([role, message]) => serverMessage(message,
+        `${ROLES[role as keyof typeof ROLES] ?? 'Model'} policy could not be loaded. Reload to try again.`)).join(' '))
     }).catch((error: unknown) => setStatus(failureMessage(error, 'Model policies could not be loaded. Reload to try again.')))
   }, [events])
   async function save(role: string) {

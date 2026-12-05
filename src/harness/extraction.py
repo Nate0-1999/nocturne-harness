@@ -1,6 +1,7 @@
 """M2H archive extraction over M2D durable transcripts."""
 
 import asyncio
+import inspect
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -61,20 +62,9 @@ class ExtractionService:
         if "segment" in payload:
             segment = ConversationExtraction.model_validate(payload["segment"])
             result = await self._spine.conversation_extraction(segment)
+            source = "\n".join(f"[{m.id}]\n{m.text}" for m in segment.messages)
+            await self.notify_compaction(payload["event_uid"], segment.thread_id, source, result)
             self._journal.append_deferred_extraction(segment.thread, segment.tail, result.facts)
-            record = {
-                "policy": result.policy,
-                "machine_id": self._machine_id,
-                "source": "\n".join(f"[{m.id}]\n{m.text}" for m in segment.messages),
-                "facts": [
-                    {**f, "memory_id": f["outcome"]["memory_id"]}
-                    for f in result.facts
-                    if f["outcome"]["status"] == "admitted"
-                ],
-            }
-            await self._spine.notify_compaction(
-                payload["event_uid"], segment.thread_id, record=record
-            )
             return
         request = ExtractionRequest.model_validate(payload["request"])
         try:
@@ -91,6 +81,26 @@ class ExtractionService:
             self._journal.append_admission_outcomes(
                 str(request.thread_id), self._outcomes(request, response)
             )
+
+    async def notify_compaction(self, event_uid, thread_id, source, result):
+        record = {
+            "policy": result.policy,
+            "machine_id": self._machine_id,
+            "source": source,
+            "facts": [
+                {**fact, "memory_id": outcome["memory_id"]}
+                for fact in result.facts
+                if (outcome := fact.get("outcome", {})).get("status") == "admitted"
+                and outcome.get("memory_id")
+            ],
+        }
+        notify = self._spine.notify_compaction
+        try:
+            inspect.signature(notify).bind(event_uid, thread_id, record=record)
+        except TypeError:
+            await notify(event_uid, thread_id)
+        else:
+            await notify(event_uid, thread_id, record=record)
 
     @staticmethod
     def _delivery_refusals(request: ExtractionRequest, exc: SpineProblemError) -> dict[str, dict]:
@@ -119,12 +129,8 @@ class ExtractionService:
         # Capture a stable tail even when a background turn appends during the read.
         while True:
             tail = self._journal.transcript_tail(text_id)
-            messages = list(
-                {
-                    message["message_id"]: message
-                    for message in self._journal.read_messages(text_id)
-                }.values()
-            )
+            current = self._journal.current_thread(text_id)
+            messages = current.messages if current else ()
             if tail == self._journal.transcript_tail(text_id):
                 break
         if not messages or tail is None:
