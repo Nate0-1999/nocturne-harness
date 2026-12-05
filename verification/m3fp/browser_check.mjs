@@ -81,6 +81,7 @@ try {
   await conversation.getByTestId('composer').press('Enter')
   await frame('gate').getByTestId('memory-gate').waitFor({ state: 'visible' })
   // SPEC B.6 r14 / M3GD: reviewing memory holds the send, not the owner's draft.
+  await conversation.getByText('Memory review', { exact: true }).waitFor()
   await conversation.getByTestId('composer').fill('Draft while reviewing memory')
   if (await conversation.getByTestId('send').isEnabled()) {
     throw new Error('Memory review must finish before sending another prompt')
