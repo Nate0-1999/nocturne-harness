@@ -2397,7 +2397,7 @@ function ThreadsModule() {
                   setArchiveBusyThreadId(entry.thread_id)
                   setArchiveFailure(null)
                   void events.dispatch({ type: 'thread.archive', thread_id: entry.thread_id })
-                    .catch(() => setArchiveFailure('That thread could not be archived. Try again from the thread.'))
+                    .catch((error: unknown) => setArchiveFailure(failureMessage(error, 'That thread could not be archived. Try again from the thread.')))
                     .finally(() => setArchiveBusyThreadId(null))
                 }}
               >
@@ -2591,6 +2591,7 @@ function ChatModule() {
   const [promptBusy, setPromptBusy] = useState(false)
   const [hasUnread, setHasUnread] = useState(false)
   const [archiveBusy, setArchiveBusy] = useState(false)
+  const [archiveError, setArchiveError] = useState<{ thread: string; message: string } | null>(null)
   const [archiveAsking, setArchiveAsking] = useState<string | null>(null) // the thread the question is about
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
@@ -2691,8 +2692,9 @@ function ChatModule() {
       return
     }
     setArchiveBusy(true)
+    setArchiveError(null)
     void events.dispatch({ type: 'thread.archive' })
-      .catch(() => undefined)
+      .catch((error: unknown) => setArchiveError({ thread: selectedThreadId, message: failureMessage(error, 'That thread could not be archived. Try again from the thread.') }))
       .finally(() => setArchiveBusy(false))
   }
 
@@ -2964,6 +2966,7 @@ function ChatModule() {
       )}
 
       <form className="composer" onSubmit={submitPrompt} aria-label="Prompt composer">
+        {archiveError && archiveError.thread === selectedThreadId && <p role="alert">{archiveError.message}</p>}
         {/* SD-096 (d): the question takes the composer's full width; the action column is too narrow for it. */}
         {archiveAsking !== null && archiveAsking === selectedThreadId && <Confirm question="Archive this thread?" lost="The thread closes and leaves the list; its memories go to your review."
           onYes={() => { setArchiveAsking(null); archiveThread() }} onNo={() => setArchiveAsking(null)} />}

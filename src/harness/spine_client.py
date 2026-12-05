@@ -21,6 +21,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
 )
+from spine.extraction.contracts import ConversationExtraction, ConversationResult
 from spine.queue.contracts import ExtractionOutcome
 
 type JsonObject = dict[str, Any]
@@ -1125,6 +1126,24 @@ class SpineBusyError(SpineResponseError):
         super().__init__(response, "The Palace is still busy. Try again shortly.")
 
 
+class ExtractorSettingsError(SpineResponseError):
+    @property
+    def configuration(self) -> str:
+        return self.response.headers.get("X-Extractor-Configuration", "missing-key")
+
+
+class ExtractorKeyMissing(ExtractorSettingsError):
+    public_message = "Memory's model key is not set. Set SPINE_OPENAI_API_KEY in Memory."
+
+
+class ExtractorModelRefused(ExtractorSettingsError):
+    public_message = "Memory's extractor model was refused by the provider."
+
+
+class ExtractorSettingsUnchanged(SpineClientError):
+    """The segment remains queued until the Memory settings change."""
+
+
 class CreateMemoryConflictError(SpineResponseError):
     """Memory creation hit one of C.4's exact domain conflicts."""
 
@@ -1696,6 +1715,40 @@ class SpineClient:
         )
         return _expect_success(response, status=200, adapter=_SCORER_CONFIGURATION)
 
+    async def extractor_configuration(self, principal_id: str) -> str:
+        response = await self._request(
+            "GET",
+            "v1/conversation-extractions/configuration",
+            params={"principal_id": principal_id},
+        )
+        return _expect_success(response, status=200, adapter=TypeAdapter(dict[str, str]))["version"]
+
+    async def conversation_extraction(self, request: ConversationExtraction) -> ConversationResult:
+        response = await self._request(
+            "POST",
+            "v1/conversation-extractions",
+            json_body=request.model_dump(mode="json", exclude_none=True),
+            timeout=1800.0,
+        )
+        return _expect_success(response, status=200, adapter=TypeAdapter(ConversationResult))
+
+    async def extraction_idle_cutoff(self):
+        response = await self._request("GET", "v1/conversation-extractions/idle-cutoff")
+        return _expect_success(
+            response, status=200, adapter=TypeAdapter(dict[str, datetime | None])
+        )["cutoff"]
+
+    async def extractor_model_policy(self, principal_id: str, policy: str | None = None) -> str:
+        path = "v1/conversation-extractions/model-policy"
+        response = (
+            await self._request("GET", path, params={"principal_id": principal_id})
+            if policy is None
+            else await self._request(
+                "PUT", path, json_body={"principal_id": principal_id, "policy": policy}
+            )
+        )
+        return _expect_success(response, status=200, adapter=TypeAdapter(dict[str, str]))["policy"]
+
     async def create_extraction(self, request: ExtractionRequest) -> ExtractionResponse:
         response = await self._request("POST", "v1/extractions", json_body=_request_body(request))
         return _expect_success(response, status=200, adapter=_EXTRACTION_RESPONSE)
@@ -1881,7 +1934,27 @@ class SpineClient:
                     if response.status_code not in {429, 503}:
                         recovered = True
                         return response
-                    if not busy:
+                    if path == "v1/conversation-extractions" and response.status_code == 503:
+                        try:
+                            problem = _PROBLEM_DETAIL.validate_json(response.content, strict=True)
+                        except ValueError:
+                            pass
+                        else:
+                            if problem.detail == "Memory extraction needs SPINE_OPENAI_API_KEY.":
+                                # WALL A-079: configuring a missing key requires the owner's action.
+                                raise ExtractorKeyMissing(
+                                    response, ExtractorKeyMissing.public_message
+                                )
+                            if problem.detail == ExtractorModelRefused.public_message:
+                                # WALL A-079: a provider refusal waits for a settings change.
+                                raise ExtractorModelRefused(
+                                    response, ExtractorModelRefused.public_message
+                                )
+                    background_cut = path == "v1/conversation-extractions/configuration" or (
+                        path == "v1/conversation-extractions"
+                        and (json_body or {}).get("reason") == "compaction"
+                    )
+                    if not busy and not background_cut:
                         busy = True
                         self._busy_requests += 1
                         if self.on_busy is not None:

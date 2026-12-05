@@ -115,7 +115,6 @@ def _app(
         principal_id="principal-test",
         machine_id=machine_id,
         agent_id="agent-test",
-        extraction_idle_hours=None,
         anthropic_api_key=None,
         openai_api_key=None,
         openrouter_api_key=None,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 
@@ -9,6 +10,7 @@ from spine.embeddings import EmbeddingInputError
 from spine.main import create_app as create_spine_app
 
 DIMENSIONS = 1536
+CUT_FACT = "The contract notebook uses grid paper."
 
 
 def _basis(axis: int) -> list[float]:
@@ -36,6 +38,7 @@ VECTORS = {
     "H2 CAS patched": _basis(5),
     "The contract lighthouse lamp is amber.": _basis(6),
     "What colour is the contract lighthouse lamp?": _basis(6),
+    CUT_FACT: _basis(7),
 }
 
 
@@ -57,4 +60,34 @@ class ContractEmbeddingProvider:
 def create_app():
     """Compose the production Spine app with its enacted provider-injection seam."""
 
-    return create_spine_app(embedding_provider=ContractEmbeddingProvider())
+    app = create_spine_app(embedding_provider=ContractEmbeddingProvider())
+    app.state.extractor.provider = ContractExtractor()
+    return app
+
+
+class ContractExtractor:
+    async def resolve_model(self, *_):
+        return "contract"
+
+    async def complete(self, messages, **kwargs):
+        assert CUT_FACT in messages[-1]["content"]
+        if messages[0]["content"].startswith("Compare one"):
+            return json.dumps({"verdict": "new", "target_ids": []})
+        return json.dumps(
+            {
+                "working_summary": CUT_FACT,
+                "open_loops": [],
+                "candidates": [
+                    dict(
+                        label="Grid paper",
+                        body=CUT_FACT,
+                        kind="fact",
+                        keywords=["grid", "paper"],
+                        source_message_ids=["m0"],
+                    )
+                ],
+            }
+        )
+
+    def finish(self, *_):
+        pass

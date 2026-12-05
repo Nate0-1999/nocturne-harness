@@ -52,6 +52,9 @@ def test_verification_daemon_cannot_list_owner_memories(tmp_path, monkeypatch):
     thread_id = str(uuid4())
 
     def palace(request):
+        if request.url.path == "/v1/conversation-extractions/idle-cutoff":
+            assert request.method == "GET"
+            return httpx.Response(200, json={"cutoff": None})
         assert request.url.path in {"/v1/memory-graph/query", "/v1/memories/scores"}, (
             "unscoped Palace read"
         )
@@ -183,6 +186,9 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
     )
 
     class Palace(GateSpine):
+        async def extractor_model_policy(self, principal_id):
+            return "pinned:openrouter:extractor"
+
         async def curator_model_policy(self, principal_id):
             return "pinned:openai:gpt-4o-mini"
 
@@ -197,6 +203,7 @@ def test_single_key_refuses_unavailable_pins_and_explains_saved_pin_fallback(tmp
     )
     with TestClient(app) as client:
         policies = client.get("/v1/model-policies").json()
+        assert policies["policies"]["extractor"] == "pinned:openrouter:extractor"
         assert policies["policies"]["chat"] == "pinned:openai:gpt-4o-mini"
         assert "OPENROUTER_API_KEY" in policies["policy_errors"]["chat"]
         rejected = client.put("/v1/model-policies/chat", json={"policy": saved["chat"]})
