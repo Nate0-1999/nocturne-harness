@@ -110,7 +110,7 @@ export type RackAction =
   | { type: 'models.ban'; target: string; banned: boolean }
   | { type: 'policies.save'; role: string; policy: string }
   | { type: 'prompt.interject'; run_id: string; prompt: string }
-  | { type: 'boundary.decide'; run_id: string; decision: 'allowed_once' | 'allowed_thread' | 'denied' }
+  | { type: 'boundary.decide'; thread_id?: string; run_id: string; decision: 'allowed_once' | 'allowed_thread' | 'denied' }
   | { type: 'symphony.context'; symphony_id: string }
   | { type: 'symphony.memory'; symphony_id: string; worker_id: string; memory_id: string; added: boolean }
   | { type: 'spend.invoice'; amount_usd: string; invoice_date: string; invoice_id: string }
@@ -118,6 +118,7 @@ export type RackAction =
   | { type: 'draft.update'; thread_id: string; draft: string }
   | { type: 'thread.create'; workspace_root: string; project_label?: string }
   | { type: 'thread.select'; thread_id: string }
+  | { type: 't3.voice'; thread_id: string; text: string; message_id: string }
   | { type: 'thread.rename_project'; thread_id: string; project_label: string }
   | { type: 'thread.bind_workspace'; thread_id: string; workspace_root: string }
   | { type: 'project.select'; project_key: string }
@@ -130,7 +131,7 @@ export type RackAction =
       proposed_response?: { proposal_run_id: string }
     }
   | { type: 'symphony.intervene'; intervention: SymphonyIntervention }
-  | { type: 'run.cancel'; run_id?: Ulid }
+  | { type: 'run.cancel'; run_id?: Ulid; thread_id?: string }
   | { type: 'thread.archive'; thread_id?: string }
   | { type: 'thread.rewind'; thread_id: string; prompt_id: string; scope: 'conversation' | 'files' | 'both' }
   | { type: 'thread.compactions'; thread_id: string }
@@ -160,7 +161,7 @@ export type RackAction =
       amended_body?: string
     }
   | { type: 'queue.feedback'; item_uid: string; feedback: string; actor_class: 'human' }
-  | { type: 'gate.commit'; decision: GateCommitPayload }
+  | { type: 'gate.commit'; decision: GateCommitPayload; thread_id?: string }
   | { type: 'memory.refresh' }
   | { type: 'memory.add'; memory_id: string }
   | { type: 'memory.remove'; memory_id: string }
@@ -340,7 +341,8 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
     slot: 'panel',
     streams: ['thread.snapshot', 'run.*', 'error', 'parameter.change', 'model.change'],
     actions: [
-      'project.select', 'prompt.submit', 'prompt.interject', 'boundary.decide', 'draft.update', 'run.cancel', 'thread.archive',
+      'project.select', 'prompt.submit', 'prompt.interject', 'boundary.decide', 'draft.update', 'run.cancel', 'thread.archive', 't3.voice',
+      'rack.scope.get', 'rack.scope.set',
       'queue.load', 'queue.decide', 'thread.select', 'symphony.intervene', 'thread.rename_project',
       'thread.rewind', 'thread.compactions',
       'symphony.context', 'symphony.memory',
@@ -602,13 +604,17 @@ function dispatchRackAction<Action extends RackAction>(
       case 'draft.update':
         useHarnessStore.getState().setDraft(action.thread_id, action.draft)
         return undefined as RackActionResult<Action>
-      case 'thread.create':
-        return harnessClient.createThread({
+      case 'thread.create': {
+        const threadId = harnessClient.createThread({
           workspaceRoot: action.workspace_root,
           projectLabel: action.project_label,
-        }) as RackActionResult<Action>
+        })
+        window.dispatchEvent(new CustomEvent('osimos.thread.pick', {detail: threadId}))
+        return threadId as RackActionResult<Action>
+      }
       case 'thread.select':
         harnessClient.selectThread(action.thread_id)
+        window.dispatchEvent(new CustomEvent('osimos.thread.pick', {detail: action.thread_id}))
         return undefined as RackActionResult<Action>
       case 'thread.rename_project':
         return harnessClient.renameProject(
@@ -638,6 +644,11 @@ function dispatchRackAction<Action extends RackAction>(
           undefined,
           action.proposed_response,
         )) as Promise<RackActionResult<Action>>
+      case 't3.voice':
+        return fetchJson('/v1/t3/front/voice', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({thread: action.thread_id, message_id: action.message_id, text: action.text}),
+        }) as Promise<RackActionResult<Action>>
       case 'prompt.interject': {
         const threadId = getRackSnapshot().selectedThreadId
         if (threadId === null) throw new Error('Select a thread first.')
@@ -649,6 +660,7 @@ function dispatchRackAction<Action extends RackAction>(
       case 'boundary.decide': {
         // F198: the owner's answer to the boundary card its run waits on.
         const threadId = getRackSnapshot().selectedThreadId
+        if (action.thread_id && threadId !== action.thread_id) throw new Error('Reopen the thread to answer its request.')
         if (threadId === null) throw new Error('Select a thread first.')
         return fetchJson(`/v1/threads/${encodeURIComponent(threadId)}/boundary`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -698,6 +710,7 @@ function dispatchRackAction<Action extends RackAction>(
           action.intervention,
         ) as RackActionResult<Action>
       case 'run.cancel':
+        if (action.thread_id && getRackSnapshot().selectedThreadId !== action.thread_id) throw new Error('Reopen the thread to stop its run.')
         return harnessClient.cancelRun(action.run_id) as RackActionResult<Action>
       case 'thread.archive': {
         const threadId = action.thread_id ?? getRackSnapshot().selectedThreadId
@@ -879,6 +892,7 @@ function dispatchRackAction<Action extends RackAction>(
           body: JSON.stringify({ event_uid: action.event_uid }),
         }) as Promise<RackActionResult<Action>>
       case 'gate.commit':
+        if (action.thread_id && getRackSnapshot().selectedThreadId !== action.thread_id) throw new Error('Reopen the thread to review its memories.')
         return harnessClient.commitGate(action.decision) as RackActionResult<Action>
       case 'memory.refresh':
         return harnessClient.refreshMemoryPanel() as RackActionResult<Action>
@@ -1129,15 +1143,22 @@ export function createHostPluginApi(
   const selection = spatialContext === null
     ? rackSelectionSurface
     : spatialSelectionSurface(spatialContext)
+  let lastHost: RackSnapshot | undefined
+  let projected: RackSnapshot
+  const getSnapshot = () => {
+    const snapshot = getRackSnapshot()
+    if (lastHost !== snapshot) {
+      const selectedInStack = manifest.id === 'conversation' && attunement?.kind === 'stack'
+        && snapshot.selectedThreadId !== null && attunement.thread_ids.includes(snapshot.selectedThreadId)
+      projected = contextualRackSnapshot(snapshot, attunement, attuned, ownsAttunementSource || selectedInStack)
+      lastHost = snapshot
+    }
+    return projected
+  }
   return {
     manifest,
     events: {
-      getSnapshot: () => contextualRackSnapshot(
-        getRackSnapshot(),
-        attunement,
-        attuned,
-        ownsAttunementSource,
-      ),
+      getSnapshot,
       subscribeState: subscribeRackState,
       subscribe(listener) {
         return subscribeRackEnvelopes((event) => {
@@ -1156,6 +1177,9 @@ export function createHostPluginApi(
       async dispatch<Action extends RackAction>(action: Action) {
         if (!(manifest.actions as readonly string[]).includes(action.type)) {
           throw new Error(`${manifest.id} is not permitted to dispatch ${action.type}`)
+        }
+        if (action.type === 't3.voice' && getSnapshot().selectedThreadId !== action.thread_id) {
+          throw new Error('Pick the speech target again.')
         }
         // WALL registry / ADR026: a control binds descriptors, never a free-hand write.
         if (action.type === 'parameter.write' && !manifest.bindings?.includes(action.parameter_id)) {
