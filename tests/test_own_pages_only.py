@@ -149,6 +149,7 @@ def test_the_launcher_opens_the_t3_window(served, monkeypatch):
 
 @pytest.mark.parametrize("route", ["frame", "voice", "state"])
 def test_front_accepts_the_daemons_localhost_page(served, monkeypatch, route):
+    """ADR-015: the daemon's own localhost page needs access to its T3 conversation routes."""
     from unittest.mock import AsyncMock
 
     from harness.t3_front import FrontServer

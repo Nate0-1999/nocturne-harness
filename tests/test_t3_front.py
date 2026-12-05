@@ -14,6 +14,7 @@ from harness.transcript import TranscriptJournal
 
 @pytest.mark.asyncio
 async def test_voice_refuses_an_unknown_journal_before_opening_the_front(tmp_path):
+    """ADR-018: dictation needs a known thread so speech reaches the selected conversation."""
     front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
     front.client = AsyncMock()
     with pytest.raises(T3Error, match="pick a thread in Threads first"):
@@ -280,6 +281,7 @@ async def test_native_window_reopens_its_recorded_binding_or_mints_an_osimos_id(
 
 @pytest.mark.asyncio
 async def test_no_project_native_sessions_share_a_workspace_but_named_folders_keep_theirs(tmp_path):
+    """SPEC C.3: projectless chats share memories while named projects keep their own scope."""
     front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
     front.client = AsyncMock(return_value=SimpleNamespace(environment_id="environment"))
     shared = front.root / "workspace"
@@ -305,6 +307,7 @@ async def test_no_project_native_sessions_share_a_workspace_but_named_folders_ke
 
 @pytest.mark.asyncio
 async def test_frame_pairs_again_after_the_local_front_restarts(tmp_path):
+    """ADR-018: the chat frame needs a fresh pairing when its local T3 server restarts."""
     front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
     from harness.t3_client import T3Client
 
@@ -346,6 +349,7 @@ async def test_frame_pairs_again_after_the_local_front_restarts(tmp_path):
     ],
 )
 async def test_front_relays_framed_responses_on_localhost(monkeypatch, method, answer, expected):
+    """ADR-018: the chat frame needs complete HTTP replies even when T3 keeps the socket open."""
     from unittest.mock import Mock
 
     from harness.t3_passthrough import T3PassThrough
@@ -372,6 +376,7 @@ async def test_front_relays_framed_responses_on_localhost(monkeypatch, method, a
 
 
 def test_frame_allows_both_local_spellings_when_the_daemon_has_two_windows():
+    """ADR-015: both local names on the daemon's port must be able to host the T3 frame."""
     from harness.t3_passthrough import hosting_answer
 
     for page in ("http://127.0.0.1:19101", "http://localhost:19101"):
