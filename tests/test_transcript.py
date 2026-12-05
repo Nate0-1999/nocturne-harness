@@ -1412,6 +1412,39 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
 
 
 @pytest.mark.asyncio
+async def test_shutdown_drains_a_queued_turns_checkpoint(tmp_path, monkeypatch):
+    """ADR-016: an in-flight FIFO checkpoint must not outlive the daemon that owns it."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    store = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def capture(path, message):
+        if ulid(2) in message:
+            entered.set()
+            await release.wait()
+        return "abc", None
+
+    monkeypatch.setattr(store, "capture", capture)
+    runner, sink = BlockingRunner(), Sink()
+    loop = RunLoop(runner, factory(Ids()), checkpoints=store)
+    await loop.request_snapshot("thread", sink, workspace_root=str(tmp_path))
+    await loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first")
+    await runner.first_started.wait()
+    await loop.submit(thread_id="thread", prompt_id=ulid(2), prompt="queued")
+    runner.release_first.set()
+    await asyncio.wait_for(entered.wait(), 2)
+    closing = asyncio.create_task(loop.close())
+    try:
+        await asyncio.wait({closing}, timeout=0.05)
+        assert not closing.done()
+    finally:
+        release.set()
+        await closing
+    assert sum(m.type is MessageType.RUN_STARTED for m in sink.messages) == 1
+
+
+@pytest.mark.asyncio
 async def test_another_thread_finishes_while_a_checkpoint_waits(tmp_path, monkeypatch):
     """ADR-016: a slow checkpoint on one project cannot block another thread's answer."""
     from harness.checkpoints import WorkspaceCheckpoints

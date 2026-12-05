@@ -837,7 +837,10 @@ class RunLoop:
                             ),
                         )
                 if start_now:
-                    await self._start(thread_id, state, turn)
+                    notice = await self._checkpoint(state, turn)
+                    async with self._lock:
+                        self._require_open()
+                        await self._start_locked(thread_id, state, turn, notice)
         except BaseException:
             async with self._lock:
                 if start_now and turn in state.queued:
@@ -1008,20 +1011,14 @@ class RunLoop:
         while self._terminal_tasks:
             await asyncio.gather(*tuple(self._terminal_tasks), return_exceptions=True)
 
-    async def _start(
-        self,
-        thread_id: str,
-        state: _ThreadState,
-        turn: _Turn,
-    ) -> None:
-        checkpoint_notice = None
+    async def _checkpoint(self, state: _ThreadState, turn: _Turn) -> dict[str, str] | None:
         if self._checkpoints is not None and state.workspace_root is not None:
             try:
                 commit, head = await self._checkpoints.capture(
                     state.workspace_root, f"Before {turn.prompt_id}"
                 )
             except CheckpointSkipped as exc:
-                checkpoint_notice = {
+                return {
                     "event_kind": "checkpoint_skipped",
                     "message": f"This turn has no rewind point because {exc}",
                 }
@@ -1032,10 +1029,7 @@ class RunLoop:
                     "location": state.current_location,
                     "head": head,
                 }
-        async with self._lock:
-            self._require_open()
-            state.queued.popleft()
-            await self._start_locked(thread_id, state, turn, checkpoint_notice)
+        return None
 
     async def _start_locked(
         self,
@@ -1044,6 +1038,7 @@ class RunLoop:
         turn: _Turn,
         checkpoint_notice: dict[str, str] | None,
     ) -> None:
+        state.queued.popleft()
         turn.user_message["state"] = "running"
         self._capture_message(
             thread_id,
@@ -1274,6 +1269,8 @@ class RunLoop:
             self._finish(thread_id, active, outcome, stop_reason),
             name=f"harness-finish-{active.turn.run_id}",
         )
+        self._terminal_tasks.add(terminal)
+        terminal.add_done_callback(self._terminal_tasks.discard)
         while True:
             try:
                 await asyncio.shield(terminal)
@@ -1487,7 +1484,10 @@ class RunLoop:
             if self._closing or self._capture_failure is not None or not state.queued:
                 return
             next_turn = state.queued[0]
-        await self._start(thread_id, state, next_turn)
+        notice = await self._checkpoint(state, next_turn)
+        async with self._lock:
+            if not self._closing and self._capture_failure is None:
+                await self._start_locked(thread_id, state, next_turn, notice)
 
     async def _resolve_model_command(
         self,
