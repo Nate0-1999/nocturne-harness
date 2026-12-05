@@ -19,6 +19,7 @@ import { AssistantMarkdown } from './AssistantMarkdown'
 import { ReplyReader } from './ReplyReader'
 import { failureMessage, RequestFailure, serverMessage } from './requestFailure'
 import { OutLoud } from './OutLoud'
+import { T3Conversation, T3Voice } from './T3Conversation'
 import { browserScreenshotDataUrl, elideBinaryPayload, toolCallLines } from './runEventDisplay'
 import { SymphonyDeliberationCard, SymphonyResultCard, SymphonyStatusCard } from './SymphonyCards'
 import { MemoryGate } from './MemoryGate'
@@ -353,6 +354,13 @@ function initialStickyAttunements(): Record<string, StickyAttunementPick> {
 }
 
 function App() {
+  const [phone, setPhone] = useState(() => matchMedia('(max-width: 599px)').matches)
+  useEffect(() => {
+    const media = matchMedia('(max-width: 599px)')
+    const resize = () => setPhone(media.matches)
+    media.addEventListener('change', resize)
+    return () => media.removeEventListener('change', resize)
+  }, [])
   const requestedModule = new URLSearchParams(globalThis.location.search).get('rack_module')
   const isRemoteModule = isRackModuleId(requestedModule)
   const isRegressionFixture = useVerifiedRegressionFixture(!isRemoteModule)
@@ -374,11 +382,30 @@ function App() {
   return (
     <>
       <RackRuntime>
-        <RackWorkspace isRegressionFixture={isRegressionFixture} />
+        {phone ? <PhoneConversation /> : <RackWorkspace isRegressionFixture={isRegressionFixture} />}
       </RackRuntime>
       <ControlTooltip />
     </>
   )
+}
+
+function PhoneConversation() {
+  const [bound, setBound] = useState<string | null>(null)
+  const [voice, setVoice] = useState(false)
+  const [controlsOpen, setControlsOpen] = useState(() => new URLSearchParams(location.search).has('out_loud'))
+  const showVoice = controlsOpen || voice
+  const voiceChanged = useCallback((active: boolean) => {
+    setVoice(active)
+    if (active) setControlsOpen(false)
+  }, [])
+  return <main className="phone-conversation">
+    <T3Conversation onBound={setBound} gate={<RackPluginIframe manifest={RACK_MANIFESTS.gate} theme={initialTheme()} />} />
+    <Button className="phone-voice-toggle" action="listen" iconOnly type="button" hidden={voice}
+      aria-label="Out Loud controls" aria-controls="phone-voice" aria-expanded={showVoice}
+      onClick={() => setControlsOpen(open => !open)} />
+    <div id="phone-voice" className="phone-voice" hidden={!showVoice}><RackPluginIframe manifest={RACK_MANIFESTS.conversation}
+      conversationMode="t3" voiceTarget={bound} onVoiceActive={voiceChanged} theme={initialTheme()} /></div>
+  </main>
 }
 
 function useVerifiedRegressionFixture(enabled: boolean): boolean | null {
@@ -490,6 +517,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
     viewportSize.width,
     viewportSize.height,
   ))
+  const reviewModule = layer.modules.find(module => module.conversation_mode === 't3' &&
+    (sheetMode || !offscreenModules.includes(module)))?.instance_id
   const selectedColorway = colorways.find((colorway) => colorway.id === theme) ?? null
   const stageCanvasStyle = {
     width: STAGE_COLUMNS * STAGE_UNIT_WIDTH,
@@ -1062,7 +1091,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         className={`stage-viewport${sheetMode ? ' stage-viewport--sheet' : ''}`}
         data-testid="stage-viewport"
         data-pointer-active={pointerActive ? 'true' : undefined}
-        inert={openGate !== null || dismissibleOverlay !== null || undefined}
+        inert={(openGate !== null && !reviewModule) || dismissibleOverlay !== null || undefined}
         onPointerDown={sheetMode ? undefined : beginPan}
       >
         <div
@@ -1074,7 +1103,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
         >
           {layer.modules.map((module) => {
             const isDrawerOpen = drawerModule === module.module_id
-            const isInert = openGate !== null || dismissibleOverlay !== null
+            const isInert = (openGate !== null && reviewModule !== module.instance_id) || dismissibleOverlay !== null
             const scope = layout.scopes[module.instance_id]
               ?? layout.scopes[module.module_id]
               ?? RACK_MANIFESTS[module.module_id].default_scope
@@ -1098,7 +1127,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
               scope={scope}
               attunement={attunement}
               namedStackSelected={scope !== 'GLOBAL' && Boolean(module.attunement_source_id)}
-              attunementControl={!attunements.sources.some((source) => source.source_instance_id === module.instance_id) && (
+              attunementControl={(module.module_id === 'conversation' || !attunements.sources.some((source) => source.source_instance_id === module.instance_id)) && (
                 <label className="rack-stack-control"><span>Named stack</span>
                   <Select
                     aria-label={`${RACK_MANIFESTS[module.module_id].name} named stack`}
@@ -1112,13 +1141,14 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
                     {module.attunement_source_id && !attunements.sources.some((source) => source.source_instance_id === module.attunement_source_id) && (
                       <option value={module.attunement_source_id}>Unavailable stack</option>
                     )}
-                    {attunements.sources.filter((source) => source.kind === 'stack').map((source) => (
+                    {attunements.sources.filter((source) => source.kind === 'stack' && source.source_instance_id !== module.instance_id).map((source) => (
                       <option key={source.source_instance_id} value={source.source_instance_id}>{source.name}</option>
                     ))}
                   </Select>
                 </label>
               )}
               conversationMode={module.conversation_mode}
+              showReview={module.instance_id === reviewModule}
               onConversationModeChange={changeConversationMode}
               spatialContext={{
                 ...frameAddresses.get(module.instance_id)!,
@@ -1256,8 +1286,8 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
       <div
         className="rack-overlay-module"
         data-rack-module="gate"
-        data-open={openGate !== null || undefined}
-        aria-hidden={openGate === null || undefined}
+        data-open={(openGate !== null && !reviewModule) || undefined}
+        aria-hidden={openGate === null || Boolean(reviewModule) || undefined}
       >
         <RackSettingsControl
           manifest={RACK_MANIFESTS.gate}
@@ -1353,6 +1383,7 @@ interface RackModuleFrameProps {
   attunementControl?: ReactNode
   namedStackSelected?: boolean
   conversationMode?: ConversationMode
+  showReview?: boolean
   onConversationModeChange?: (instanceId: string, mode: ConversationMode) => void
   spatialContext: SpatialSelectionContext
   onScopeChange?: (instanceId: string, moduleId: StageModuleId, scope: RackScope) => void
@@ -1382,6 +1413,7 @@ function RackModuleFrame({
   attunementControl,
   namedStackSelected,
   conversationMode,
+  showReview,
   onConversationModeChange,
   spatialContext,
   onScopeChange,
@@ -1394,6 +1426,8 @@ function RackModuleFrame({
   const [resizeSequence, setResizeSequence] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [boundThread, setBoundThread] = useState<string | null>(null)
+  const conversationContext = { instanceId, spatialContext, attunement: scope === 'ATTUNED' ? attunement : null }
   const isDocked = manifest.slot === 'panel'
   const isStrip = manifest.slot === 'strip'
   const usesTemplate = isDocked || isStrip
@@ -1581,35 +1615,29 @@ function RackModuleFrame({
           >
             <ActionIcon action="move" />
             <strong>{manifest.name}</strong>
-            <span
+            {conversationMode === undefined && <span
               className="rack-module__attunement"
               data-testid={`attunement-${instanceId}`}
             >
               {attunementBadge(scope, attunement)}
-            </span>
+            </span>}
           </div>
-          {manifest.id === 'conversation' && conversationMode !== undefined && (
-            <div className="conversation-mode" role="group" aria-label="Conversation mode">
-              {(['focused', 'stack'] as const).map((mode) => (
-                <Button variant="bare"
-                  key={mode}
-                  type="button"
-                  aria-pressed={conversationMode === mode}
-                  data-tooltip-detail={mode === 'focused' ? 'One conversation fills the module.' : 'The Deck: every live conversation as a stack of cards.'}
-                  onClick={() => onConversationModeChange?.(instanceId, mode)}
-                >
-                  {mode === 'focused' ? 'Focused' : 'Deck'}
-                </Button>
-              ))}
-            </div>
-          )}
           <RackSettingsControl
+            key={conversationMode}
             manifest={manifest}
             scope={scope}
             onScopeChange={(value) => onScopeChange?.(instanceId, moduleId, value)}
             onOpenChange={setSettingsOpen}
             attunementControl={attunementControl}
             namedStackSelected={namedStackSelected}
+            conversationMode={conversationMode}
+            onMode={mode => onConversationModeChange?.(instanceId, mode)}
+            threadLabel={attunementBadge(scope, attunement)}
+            focusedSettings={conversationMode === 'focused' && <RackPluginIframe manifest={manifest} theme={theme}
+              instanceId={instanceId} attunement={scope === 'ATTUNED' ? attunement : null} conversationMode="focused" settingsOnly />}
+            voiceTarget={boundThread}
+            conversationContext={conversationContext}
+            theme={theme}
           />
           {onRemove !== undefined && (
             <Button action="remove" iconOnly variant="bare"
@@ -1674,7 +1702,8 @@ function RackModuleFrame({
         )
       })}
       <div className="rack-module__content">
-        <RackPluginIframe
+        {conversationMode === 't3' ? <T3Conversation {...conversationContext} onBound={setBoundThread}
+          gate={showReview && <RackPluginIframe manifest={RACK_MANIFESTS.gate} theme={theme} isRegressionFixture={isRegressionFixture} />} /> : <RackPluginIframe
           key={`${instanceId}:${scope}:${attunement?.source_instance_id ?? 'none'}`}
           instanceId={instanceId}
           manifest={manifest}
@@ -1684,7 +1713,7 @@ function RackModuleFrame({
           attunement={scope === 'ATTUNED' ? attunement : null}
           theme={theme}
           isRegressionFixture={isRegressionFixture}
-        />
+        />}
       </div>
     </div>
   )
@@ -1697,6 +1726,7 @@ function RackSettingsControl({
   onOpenChange,
   attunementControl,
   namedStackSelected = false,
+  conversationMode, onMode, threadLabel, focusedSettings, voiceTarget, conversationContext, theme,
 }: {
   manifest: RackModuleManifest
   scope: RackScope
@@ -1704,8 +1734,16 @@ function RackSettingsControl({
   onOpenChange?: (open: boolean) => void
   attunementControl?: ReactNode
   namedStackSelected?: boolean
+  conversationMode?: ConversationMode
+  onMode?: (mode: ConversationMode) => void
+  focusedSettings?: ReactNode
+  threadLabel?: string
+  voiceTarget?: string | null
+  conversationContext?: Pick<RackModuleFrameProps, 'instanceId' | 'spatialContext' | 'attunement'>
+  theme?: ThemeId
 }) {
   const [open, setOpen] = useState(false)
+  const [voiceActive, setVoiceActive] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const scopeAdjustable = (manifest.actions as readonly string[]).includes('rack.scope.set')
   const spatial = manifest.id === 'recipe'
@@ -1713,10 +1751,11 @@ function RackSettingsControl({
     ? 'This module always shows all accessible data.'
     : 'This module follows the nearest thread or stack.'
 
+  const visible = open || (conversationMode === 't3' && voiceActive)
+  useEffect(() => { onOpenChange?.(visible) }, [onOpenChange, visible])
+
   function toggle() {
-    const next = !open
-    setOpen(next)
-    onOpenChange?.(next)
+    setOpen(value => !value)
   }
 
   useEffect(() => {
@@ -1724,13 +1763,11 @@ function RackSettingsControl({
     const close = (event: PointerEvent) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
         setOpen(false)
-        onOpenChange?.(false)
       }
     }
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setOpen(false)
-      onOpenChange?.(false)
     }
     document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', escape)
@@ -1738,11 +1775,28 @@ function RackSettingsControl({
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', escape)
     }
-  }, [onOpenChange, open])
+  }, [open])
+
+  const scopeControls = scopeAdjustable && (<>
+    <p>Choose what this module {spatial ? 'watches' : 'follows'}.</p>
+    <div className="rack-module__scope" aria-label={`${manifest.name} view`}>
+      {(['GLOBAL', 'ATTUNED'] as const).map((value) => (
+        <Button
+          key={value}
+          type="button"
+          aria-pressed={scope === value && !namedStackSelected}
+          onClick={() => onScopeChange?.(value)}
+        >
+          {value === 'GLOBAL' ? 'Everything' : spatial ? 'Nearest frame' : 'Nearest source'}
+        </Button>
+      ))}
+    </div>
+    {attunementControl}
+  </>)
 
   return (
-    <div ref={rootRef} className="rack-module__settings" data-settings-open={open || undefined}>
-      <Button action="settings" iconOnly variant="bare"
+    <div ref={rootRef} className="rack-module__settings" data-settings-open={visible || undefined}>
+      <Button action="settings" iconOnly={!conversationMode} variant="bare"
         className="rack-module__settings-toggle"
         type="button"
         data-testid={`rack-settings-${manifest.id}`}
@@ -1751,8 +1805,24 @@ function RackSettingsControl({
         data-tooltip={`${manifest.name} settings`}
         data-tooltip-detail="Open its view and module options."
         onClick={toggle}
-      />
-      {open && (
+      >{conversationMode && styleName(conversationMode)}</Button>
+      {conversationMode ? (
+        <div className="rack-module__settings-dialog chat-settings" role="dialog" aria-label="Conversation settings"
+          hidden={!visible}>
+          {open && <>
+            <header><strong>Conversation settings</strong><Button action="close" iconOnly onClick={toggle} aria-label="Close Conversation settings" /></header>
+            <div>Chat style</div><div className="conversation-mode" role="group" aria-label="Chat style">
+              {(['t3', 'focused', 'stack'] as const).map(mode => <Button type="button" key={mode}
+                aria-pressed={conversationMode === mode} onClick={() => { onMode?.(mode); toggle() }}>{styleName(mode)}</Button>)}
+            </div>
+          </>}
+          {conversationMode === 't3' && theme && <RackPluginIframe manifest={manifest} theme={theme}
+            {...conversationContext} conversationMode="t3" voiceTarget={voiceTarget} onVoiceActive={setVoiceActive} />}
+          {open && scopeControls}
+          {focusedSettings}
+          {open && conversationMode !== 't3' && <div>Thread · {threadLabel}</div>}
+        </div>
+      ) : open && (
         <dialog open className="rack-module__settings-dialog" aria-label={`${manifest.name} settings`}>
           {scopeAdjustable ? (
             <>
@@ -1764,20 +1834,7 @@ function RackSettingsControl({
                   onClick={toggle}
                 />
               </header>
-              <p>Choose what this module {spatial ? 'watches' : 'follows'}.</p>
-              <div className="rack-module__scope" aria-label={`${manifest.name} view`}>
-                {(['GLOBAL', 'ATTUNED'] as const).map((value) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    aria-pressed={scope === value && !namedStackSelected}
-                    onClick={() => onScopeChange?.(value)}
-                  >
-                    {value === 'GLOBAL' ? 'Everything' : spatial ? 'Nearest frame' : 'Nearest source'}
-                  </Button>
-                ))}
-              </div>
-              {attunementControl}
+              {scopeControls}
             </>
           ) : (
             <p>{fixedCopy}</p>
@@ -1786,6 +1843,10 @@ function RackSettingsControl({
       )}
     </div>
   )
+}
+
+function styleName(mode: ConversationMode) {
+  return {t3: 'T3', focused: 'Focused', stack: 'Deck'}[mode]
 }
 
 function RackRemoteApp({ moduleId }: { moduleId: RackModuleManifest['id'] }) {
@@ -1818,9 +1879,7 @@ function RegressionFixtureMarker({ remote = false }: { remote?: boolean }) {
 function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] }) {
   const selection = useRackSelection()
   const drawerOpen = rackModuleSelectionIsOpen(selection, moduleId)
-  const conversationMode = new URLSearchParams(globalThis.location.search).get('conversation_mode') === 'stack'
-    ? 'stack'
-    : 'focused'
+  const conversationMode = new URLSearchParams(globalThis.location.search).get('conversation_mode') ?? 't3'
   return (
     <div
       className={`rack-remote rack-remote--${moduleId}`}
@@ -1834,7 +1893,8 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       ) : moduleId === 'threads' ? (
         <ThreadsModule />
       ) : moduleId === 'conversation' ? (
-        conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
+        new URLSearchParams(location.search).has('settings_only') ? <FocusedSettingsSlot /> :
+        conversationMode === 't3' ? <T3Voice /> : conversationMode === 'stack' ? <SymphonyDeck /> : <ChatModuleSlot />
       ) : moduleId === 'memory' ? (
         <MemoryModule />
       ) : moduleId === 'vitals' ? (
@@ -1870,6 +1930,11 @@ function RackRemoteSurface({ moduleId }: { moduleId: RackModuleManifest['id'] })
       )}
     </div>
   )
+}
+
+function FocusedSettingsSlot() {
+  const { selectedThreadId } = useRackSnapshot()
+  return <FocusedSettings key={selectedThreadId} />
 }
 
 function ChatModuleSlot() {
@@ -2432,7 +2497,7 @@ function IncompleteSaveNotice({ incident, ready }: { incident: string; ready: bo
   )
 }
 
-function ChatModule() {
+function FocusedSettings() {
   const snapshot = useRackSnapshot()
   const rackSelection = useRackSelection()
   const { events, selection } = useRackPlugin()
@@ -2441,6 +2506,82 @@ function ChatModule() {
   const selectedMeta = snapshot.catalog.find((entry) => entry.thread_id === selectedThreadId)
   // FL-206: one read of the model list for the chip and the configuration disclosure.
   const browser = useModelBrowser(selectedThreadId, selectedThread?.resolvedModel ?? null)
+  const [orchestrationChoice, setOrchestration] = useState<'Duet' | 'Symphony' | null>(null)
+  const [error, setError] = useState('')
+  const messages = selectedThread?.messages ?? []
+  const activeRun = selectedThread?.activeRun ?? null
+  const awaitingSnapshot = selectedThread?.awaitingSnapshot ?? true
+  const projectSwitching = awaitingSnapshot && rackSelection?.kind === 'project'
+  const composerDisabled = snapshot.connection !== 'connected' || awaitingSnapshot ||
+    !!selectedThread?.openGate || !!selectedThread?.workspaceMissing
+  const orchestration = orchestrationChoice ?? (
+    messages.some((message) => message.role === 'assistant' && message.events.some((event) =>
+      String(event.event_kind).startsWith('symphony_'))) ? 'Symphony' : 'Duet'
+  )
+  return <section className="focused-settings">
+        <div className="chat-header__orchestration">
+          <label>Orchestration
+            <Select aria-label="Orchestration mode" value={orchestration} onChange={(event) => {
+              const next = event.target.value as 'Duet' | 'Symphony'
+              setOrchestration(next)
+            }}>
+              <option>Duet</option><option>Symphony</option>
+            </Select>
+          </label>
+          {orchestration === 'Symphony' && (
+            <Button type="button" disabled={composerDisabled /* WALL attention / C.6, H7: respect the current gate and snapshot. */} onClick={() => {
+              void events.dispatch({ type: 'prompt.submit', prompt: 'Take this to a Symphony.' })
+                .catch(() => setError('The deliberation could not be opened.'))
+            }}>Compose Symphony</Button>
+          )}
+        </div>
+        <details><summary>{orchestration} configuration</summary>
+          <AgentPolicies level={orchestration} browser={browser} />
+        </details>
+        <div className="chat-header__context">
+          {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (
+            <ThreadWorkspaceContext
+              key={`${selectedMeta.thread_id}:${selectedMeta.project_label ?? ''}`}
+              entry={selectedMeta}
+              disabled={false}
+              onRename={(projectLabel) => events.dispatch({
+                type: 'thread.rename_project',
+                thread_id: selectedMeta.thread_id,
+                project_label: projectLabel,
+              })}
+            />
+          ) : (
+            <ProjectSelector
+              selectedThreadId={selectedThreadId}
+              currentProjectKey={snapshot.currentProjectKey}
+              projectPaths={snapshot.projectPaths}
+              awaitingSnapshot={awaitingSnapshot}
+              switching={projectSwitching}
+              onSelect={(projectKey) => events.dispatch({
+                type: 'project.select',
+                project_key: projectKey,
+              })}
+            />
+          )}
+          <ModelSwitch
+            browser={browser}
+            threadId={selectedThreadId}
+            model={selectedThread?.resolvedModel ?? null}
+            busy={activeRun !== null}
+            onOpenDevice={() => selection.select({ kind: 'module', id: 'model_device' })}
+          />
+          <ToolInventory key={selectedThreadId} threadId={selectedThreadId} />
+        </div>
+    {error && <p role="status">{error}</p>}
+  </section>
+}
+
+function ChatModule() {
+  const snapshot = useRackSnapshot()
+  const { events } = useRackPlugin()
+  const selectedThreadId = snapshot.selectedThreadId
+  const selectedThread = selectedThreadId === null ? null : snapshot.threads[selectedThreadId]
+  const selectedMeta = snapshot.catalog.find((entry) => entry.thread_id === selectedThreadId)
   const [draft, setDraft] = useState(() =>
     selectedThreadId === null ? '' : snapshot.drafts[selectedThreadId] ?? '')
   const [pendingImage, setPendingImage] = useState<PendingImage | null>(null)
@@ -2452,7 +2593,6 @@ function ChatModule() {
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [archiveError, setArchiveError] = useState<{ thread: string; message: string } | null>(null)
   const [archiveAsking, setArchiveAsking] = useState<string | null>(null) // the thread the question is about
-  const [orchestrationChoice, setOrchestration] = useState<'Duet' | 'Symphony' | null>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -2490,7 +2630,6 @@ function ChatModule() {
   const openGate = selectedThread?.openGate ?? null
   const queuedPrompts = selectedThread?.queuedPrompts ?? []
   const awaitingSnapshot = selectedThread?.awaitingSnapshot ?? true
-  const projectSwitching = awaitingSnapshot && rackSelection?.kind === 'project'
   // WALL attention: C.6 / H7 holds sends at the reviewed gate and snapshot boundary.
   const composerDisabled =
     snapshot.connection !== 'connected' || awaitingSnapshot || openGate !== null ||
@@ -2517,10 +2656,7 @@ function ChatModule() {
   const symphonyLaunches = useMemo(() => new Map(latestDeckStacks(
     messages.filter((message): message is AssistantTranscriptMessage => message.role === 'assistant'),
   ).reverse().map((stack) => [stack.launch.draft_id, stack])), [messages])
-  const orchestration = orchestrationChoice ?? (
-    messages.some((message) => message.role === 'assistant' && message.events.some((event) =>
-      String(event.event_kind).startsWith('symphony_'))) ? 'Symphony' : 'Duet'
-  )
+
 
   useEffect(() => {
     followOutputRef.current = true
@@ -2739,25 +2875,6 @@ function ChatModule() {
   return (
     <main className="chat-panel" aria-labelledby="thread-title">
       <header className="chat-header">
-        <div className="chat-header__orchestration">
-          <label>Orchestration
-            <Select aria-label="Orchestration mode" value={orchestration} onChange={(event) => {
-              const next = event.target.value as 'Duet' | 'Symphony'
-              setOrchestration(next)
-            }}>
-              <option>Duet</option><option>Symphony</option>
-            </Select>
-          </label>
-          {orchestration === 'Symphony' && (
-            <Button type="button" disabled={composerDisabled /* WALL attention / C.6, H7: respect the current gate and snapshot. */} onClick={() => {
-              void events.dispatch({ type: 'prompt.submit', prompt: 'Take this to a Symphony.' })
-                .catch(() => setImageStatus('The deliberation could not be opened.'))
-            }}>Compose Symphony</Button>
-          )}
-        </div>
-        <details><summary>{orchestration} configuration</summary>
-          <AgentPolicies level={orchestration} browser={browser} />
-        </details>
         <h1 id="thread-title">
           {selectedMeta === undefined ? 'Opening thread' : distinctThreadTitles(snapshot.catalog.filter((entry) => !entry.archived)).get(selectedMeta.thread_id) ?? visibleThreadTitle(selectedMeta.title)}
         </h1>
@@ -2782,40 +2899,6 @@ function ChatModule() {
             </span>
           )}
           {selectedThreadId !== null && <span>{shortId(selectedThreadId)}</span>}
-        </div>
-        <div className="chat-header__context">
-          {selectedMeta?.workspace_root !== null && selectedMeta !== undefined ? (
-            <ThreadWorkspaceContext
-              key={`${selectedMeta.thread_id}:${selectedMeta.project_label ?? ''}`}
-              entry={selectedMeta}
-              disabled={false}
-              onRename={(projectLabel) => events.dispatch({
-                type: 'thread.rename_project',
-                thread_id: selectedMeta.thread_id,
-                project_label: projectLabel,
-              })}
-            />
-          ) : (
-            <ProjectSelector
-              selectedThreadId={selectedThreadId}
-              currentProjectKey={snapshot.currentProjectKey}
-              projectPaths={snapshot.projectPaths}
-              awaitingSnapshot={awaitingSnapshot}
-              switching={projectSwitching}
-              onSelect={(projectKey) => events.dispatch({
-                type: 'project.select',
-                project_key: projectKey,
-              })}
-            />
-          )}
-          <ModelSwitch
-            browser={browser}
-            threadId={selectedThreadId}
-            model={selectedThread?.resolvedModel ?? null}
-            busy={activeRun !== null}
-            onOpenDevice={() => selection.select({ kind: 'module', id: 'model_device' })}
-          />
-          <ToolInventory key={selectedThreadId} threadId={selectedThreadId} />
         </div>
       </header>
 
@@ -2942,10 +3025,8 @@ function ChatModule() {
           <div className="composer__utility">
             <OutLoud field={composerRef}
               onSend={transmitPrompt}
-              response={messages.filter((message) => message.role === 'assistant' && !message.partial).at(-1)?.content ?? ''}
-              responseId={messages.filter((message) => message.role === 'assistant' && !message.partial).at(-1)?.message_id ?? null}
+              journal={selectedThread}
               blocked={composerDisabled || promptBusy}
-              responding={activeRun !== null}
               onDraft={(value) => {
                 setDraft(value)
                 if (selectedThreadId !== null) {
@@ -3714,11 +3795,11 @@ function GateModule() {
       cancelling={activeRun?.state === 'cancelling'}
       serverError={selectedThread?.lastError?.detail ?? null}
       onCommit={(decision) => {
-        void events.dispatch({ type: 'gate.commit', decision }).catch(() => undefined)
+        void events.dispatch({ type: 'gate.commit', thread_id: snapshot.selectedThreadId!, decision }).catch(() => undefined)
       }}
       onStop={() => {
         void events
-          .dispatch({ type: 'run.cancel', run_id: activeRun?.run_id })
+          .dispatch({ type: 'run.cancel', thread_id: snapshot.selectedThreadId!, run_id: openGate.run_id })
           .catch(() => undefined)
       }}
     />

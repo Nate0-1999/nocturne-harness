@@ -1,5 +1,6 @@
 /** SPEC D.2 148: the packaged Rack heartbeat reaches gate, answer, receipt, and journal. */
 
+import { expectT3Screen, selectConversationStyle } from '../conversation_style.mjs'
 import { createRequire } from 'node:module'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -33,6 +34,8 @@ try {
     throw new Error(`packaged heartbeat did not load: ${response?.status() ?? 'no response'}`)
   }
 
+  await expectT3Screen(page)
+  await selectConversationStyle(page, 'Focused')
   const threads = frame('threads')
   const conversation = frame('conversation')
   await threads.getByTestId('new-thread').waitFor({ state: 'visible' })
@@ -72,8 +75,8 @@ try {
 
   await conversation.getByTestId('composer').fill(prompt)
   // F077: changing the iframe's Conversation mode must preserve its unsent draft.
-  await page.getByRole('button', { name: 'Deck', exact: true }).click()
-  await page.getByRole('button', { name: 'Focused', exact: true }).click()
+  await selectConversationStyle(page, 'Deck')
+  await selectConversationStyle(page, 'Focused')
   await waitUntil(async () => await conversation.getByTestId('composer').inputValue() === prompt)
   await conversation.getByTestId('composer').press('Enter')
   await frame('gate').getByTestId('memory-gate').waitFor({ state: 'visible' })

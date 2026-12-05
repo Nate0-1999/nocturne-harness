@@ -36,6 +36,7 @@ from harness.spine_client import (
 from harness.transcript import TranscriptJournal
 from verification.fixture_isolation import install_fixture_isolation
 from verification.m2st3.scenario_app import HonestDisplaySpine
+from verification.t3_surface import install_t3_surface
 
 FIXTURE = "M3FP REGRESSION"
 PROMPT = "Open the memory gate, then answer the heartbeat check."
@@ -182,6 +183,7 @@ def create_scenario_app() -> FastAPI:
     )
     app = FastAPI(title="M3FP packaged core-loop heartbeat")
     install_fixture_isolation(app, FIXTURE)
+    install_t3_surface(app)
 
     @app.get("/__scenario__/heartbeat")
     async def heartbeat() -> dict[str, Any]:

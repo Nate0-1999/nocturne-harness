@@ -145,3 +145,32 @@ def test_the_launcher_opens_the_t3_window(served, monkeypatch):
     assert opened == ["http://127.0.0.1:1/#token=fixture"]
     assert served.post("/v1/t3/front/open", headers={**window, "origin": OTHER}).status_code == 403
     assert opened == ["http://127.0.0.1:1/#token=fixture"]
+
+
+@pytest.mark.parametrize("route", ["frame", "voice", "state"])
+def test_front_accepts_the_daemons_localhost_page(served, monkeypatch, route):
+    """ADR-015: the daemon's own localhost page needs access to its T3 conversation routes."""
+    from unittest.mock import AsyncMock
+
+    from harness.t3_front import FrontServer
+
+    open_frame = AsyncMock(return_value={"bound": False})
+    monkeypatch.setattr(FrontServer, "frame", open_frame)
+    monkeypatch.setattr(FrontServer, "dictate", AsyncMock())
+    host = f"localhost:{PORT}"
+    body = {
+        "thread": "00000000-0000-4000-8000-000000000001",
+        "message_id": "00000000-0000-4000-8000-000000000002",
+        "text": "Hello",
+    }
+    url = f"/v1/t3/front/{route}"
+    if route == "state":
+        url += "?thread=" + body["thread"]
+    for origin in [PAGE.replace(str(PORT), str(PORT + 1)), OTHER, f"http://[::1]:{PORT}"]:
+        assert (
+            served.post(url, headers={"host": host, "origin": origin}, json=body).status_code == 403
+        )
+    response = served.post(url, headers={"host": host, "origin": f"http://{host}"}, json=body)
+    assert response.status_code == 200
+    if route == "frame":
+        assert open_frame.await_args.args[0] == f"http://{host}"
