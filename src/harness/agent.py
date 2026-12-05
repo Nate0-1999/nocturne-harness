@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from pydantic_ai import Agent, PromptedOutput, UsageLimits, capture_run_messages
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -27,6 +27,13 @@ from spine.extraction.facts import (
     checked_verdict,
     fact_problems,
     verdict_prompt,
+)
+from spine.model_policy import (
+    ModelCatalogUnavailable,
+    NamedModelResolutionError,
+    ThreadModelResolution,
+    filter_supported_parameters,
+    rejected_parameter,
 )
 from spine.tokens import cl100k_token_count
 
@@ -190,6 +197,10 @@ class BoundaryIntent(BaseModel):
 
 
 type DispatchResult = ChatResult | RememberResult
+
+
+class SeedVerdictResult(ExtractionVerdictDraft):
+    omitted_parameter: str | None = None
 
 
 class HarnessAgent:
@@ -358,7 +369,7 @@ class HarnessAgent:
             capabilities=self.tool_capabilities(context),
             message_history=message_history,
             model=self._select_model(
-                model or self._default_model or await self._background_memory_model()
+                model or self._default_model or (await self._background_memory_resolution()).model
             ),
             model_settings=model_settings,
             usage_limits=self._usage_limits,
@@ -388,7 +399,7 @@ class HarnessAgent:
             return RememberResult(False, "Nothing to remember; add text after /remember.")
 
         selected_model = self._select_model(
-            model or self._default_model or await self._background_memory_model()
+            model or self._default_model or (await self._background_memory_resolution()).model
         )
         remember_usage = usage if usage is not None else RunUsage()
         if cl100k_token_count(body) > self._settings.memory_max_tokens:
@@ -944,25 +955,55 @@ class HarnessAgent:
         usage: RunUsage | None = None,
         on_result=None,
         model_settings: ModelSettings | None = None,
-    ) -> ExtractionVerdictDraft:
+    ) -> SeedVerdictResult:
         """Give the thread-aware extractor the corpus neighborhood before queue birth."""
 
+        model = model or self._default_model
+        supported = None
         if model is None:
-            model = self._default_model or await self._background_memory_model()
-        result = await self._seed_verdict_agent.run(
-            verdict_prompt(candidate, neighbors),
-            model=self._select_model(model),
-            usage_limits=self._usage_limits,
-            usage=usage,
-            model_settings={
-                "openrouter_usage": {"include": True},
-                **(model_settings or {}),
-                "temperature": 0,
-            },
-        )
+            resolution = await self._background_memory_resolution()
+            model, supported = resolution.model, resolution.supported_parameters
+            broker = resolution.uses_openrouter
+        else:
+            name = model if isinstance(model, str) else f"{model.system}:{model.model_name}"
+            broker = name.startswith("openrouter:")
+            try:
+                slug = self._router.parse_named_model(name)
+                route, _ = await self._router.load_named_route(slug)
+                supported = route.supported_parameters
+            except (ModelCatalogUnavailable, NamedModelResolutionError):
+                pass
+        settings = dict(model_settings or {})
+        settings.pop("temperature", None)
+        settings.update(filter_supported_parameters({"temperature": 0}, supported))
+        if broker:
+            settings.setdefault("openrouter_usage", {"include": True})
+        else:
+            settings.pop("openrouter_usage", None)
+        usage = usage if usage is not None else RunUsage()
+
+        async def run():
+            return await self._seed_verdict_agent.run(
+                verdict_prompt(candidate, neighbors),
+                model=self._select_model(model),
+                usage_limits=self._usage_limits,
+                usage=usage,
+                model_settings=settings,
+            )
+
+        omitted = None
+        try:
+            result = await run()
+        except ModelHTTPError as exc:
+            omitted = rejected_parameter(exc.status_code, exc.body, settings)
+            if omitted is None:
+                raise
+            del settings[omitted]
+            result = await run()
         if on_result is not None:
             await on_result(result.all_messages())
-        return checked_verdict(result.output, neighbors)
+        verdict = checked_verdict(result.output, neighbors)
+        return SeedVerdictResult(**verdict.model_dump(), omitted_parameter=omitted)
 
     async def split_seed(
         self,
@@ -974,7 +1015,7 @@ class HarnessAgent:
         """Produce a lossless semantic split or fail before any queue write."""
 
         if model is None:
-            model = self._default_model or await self._background_memory_model()
+            model = self._default_model or (await self._background_memory_resolution()).model
         result = await self._seed_splitter_agent.run(
             f"Source: {source_name}\n\n{markdown}",
             model=self._select_model(model),
@@ -1001,7 +1042,7 @@ class HarnessAgent:
         )
         return result.output.model_copy(update={"candidates": candidates})
 
-    async def _background_memory_model(self) -> str:
+    async def _background_memory_resolution(self) -> ThreadModelResolution:
         # F196: these chat-owned memory jobs have no live turn to supply its resolution.
         # Read the current role policy, including edits made since the daemon started.
         resolver = ModelPolicyResolver(
@@ -1011,7 +1052,7 @@ class HarnessAgent:
             static_context_tokens=self._settings.model_context_tokens,
             catalog=self._router.catalog,
         )
-        return (await resolver.resolve("background-memory")).model
+        return await resolver.resolve("background-memory")
 
     async def dispatch(
         self,

@@ -310,7 +310,7 @@ async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -
     from harness.model_policy import ModelRoute
 
     async def listed(model):
-        return ModelRoute(model, 32_000), datetime.now(UTC)
+        return ModelRoute(model, 32_000, supported_parameters=frozenset()), datetime.now(UTC)
 
     monkeypatch.setattr(agent._router, "parse_named_model", lambda model: model)
     monkeypatch.setattr(agent._router, "load_named_route", listed)
@@ -329,10 +329,34 @@ async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -
     )
     await agent.split_seed("seed.md", "The stage is lark.")
     assert len(calls) == 2
+    assert "temperature" not in (calls[0][1].model_settings or {})
+    assert "openrouter_usage" not in (calls[0][1].model_settings or {})
     configured.model_policy_chat = "pinned:openai:changed"
     agent._models_by_name["openai:changed"] = structured_sequence_model([{"candidates": []}], calls)
     await agent.split_seed("next.md", "Another project.")
     assert len(calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_seed_verdict_recovers_from_named_parameter_refusal() -> None:
+    """ADR-022: a provider rejecting temperature must still return a reviewable seed verdict."""
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    requests = []
+
+    async def respond(messages, info):
+        requests.append(dict(info.model_settings or {}))
+        if "temperature" in requests[-1]:
+            raise ModelHTTPError(400, "reasoner", {"message": "Unsupported parameter: temperature"})
+        return ModelResponse(parts=[TextPart('{"verdict":"new","target_ids":[]}')])
+
+    agent = HarnessAgent(settings(), model=FunctionModel(respond))
+    result = await agent.propose_extraction_verdict(
+        ExtractionCandidateDraft(label="Fact", body="A fact.", kind="fact", keywords=["a", "b"]),
+        [],
+    )
+    assert requests == [{"temperature": 0}, {}]
+    assert result.verdict == "new" and result.omitted_parameter == "temperature"
 
 
 def split_response(source: str) -> MemorySplitResponse:
