@@ -970,7 +970,7 @@ async def test_offline_cut_tracks_positions_configuration_and_replay(tmp_path, m
         journal=journal,
         principal_id="owner",
         machine_id="mac",
-        outbox=outbox,
+        outbox=None if case == "all_kept" else outbox,
     )
     first = ModelRequest([UserPromptPart("An old passage. " * 100)])
     history = [

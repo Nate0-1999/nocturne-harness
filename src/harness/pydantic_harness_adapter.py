@@ -1497,6 +1497,8 @@ class _MemoryStrategy:
                 504,
             }:
                 raise
+            if not dropped:
+                return messages
             if isinstance(exc, ExtractorKeyMissing):
                 extraction_error = exc.public_message
             else:
