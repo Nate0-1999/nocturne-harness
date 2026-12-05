@@ -3818,7 +3818,7 @@ interface MessageRowProps {
   onRewound: (notice: string, returnedPrompt: string | null) => void
 }
 
-function MessageRow({
+export function MessageRow({
   message,
   threadId,
   queuePosition,
@@ -3884,6 +3884,7 @@ function MessageRow({
     )
   )
   const symphonyStack = latestDeckStacks([message]).at(0)
+  const checkpointNotice = message.events.find((event) => event.event_kind === 'checkpoint_skipped')
   const diagnosticEvents = message.events.filter((event) =>
     typeof event.event_kind !== 'string' || (
       !event.event_kind.startsWith('symphony_') &&
@@ -3904,9 +3905,7 @@ function MessageRow({
       </header>
       <div className="message__content">
       {status !== null && runState === 'error' && <p role="alert">{status}</p>}
-      {message.events.filter((event) => event.event_kind === 'checkpoint_skipped').map((event, index) => (
-        <p key={`checkpoint-${index}`} className="message__content--quiet">{String(event.message)}</p>
-      ))}
+      {checkpointNotice && <p className="message__content--quiet">{String(checkpointNotice.message)}</p>}
       {message.events.filter((event) => event.event_kind === 'human_interjection').map((event, index) => (
         <p key={`steering-${index}`}><strong>You interjected:</strong> {String(event.instruction)}</p>
       ))}

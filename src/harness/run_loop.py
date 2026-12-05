@@ -594,7 +594,7 @@ class RunLoop:
             assert workspace is not None
             # WALL ADR-016: shared files cannot be restored under another live writer.
             if scope in {"files", "both"} and any(
-                other.active and other.workspace_root == workspace
+                (other.active or other.queued) and other.workspace_root == workspace
                 for other in self._threads.values()
             ):
                 raise ValueError("Stop other runs in this workspace before restoring files.")
@@ -789,6 +789,7 @@ class RunLoop:
                 self._capture_message(thread_id, user_message, parent_id=turn.parent_id)
                 self._pending_captured.setdefault(thread_id, deque()).append(turn)
 
+        start_now = False
         try:
             async with submission_lock:
                 async with self._lock:
@@ -820,10 +821,9 @@ class RunLoop:
                     if self._transcript_journal is None:
                         turn.parent_id = self._parent_for_new_turn_locked(state)
                     state.messages.append(user_message)
-                    if state.active is None:
-                        await self._start_locked(thread_id, state, turn)
-                    else:
-                        state.queued.append(turn)
+                    start_now = state.active is None and not state.queued
+                    state.queued.append(turn)
+                    if not start_now:
                         await self._publish_locked(
                             thread_id,
                             self._factory.create(
@@ -836,8 +836,12 @@ class RunLoop:
                                 thread_id=thread_id,
                             ),
                         )
+                if start_now:
+                    await self._start(thread_id, state, turn)
         except BaseException:
             async with self._lock:
+                if start_now and turn in state.queued:
+                    state.queued.remove(turn)
                 self._discard_pending_capture_locked(thread_id, turn)
                 self._withdraw_unstarted_turn_locked(thread_id, turn)
             raise
@@ -1004,7 +1008,7 @@ class RunLoop:
         while self._terminal_tasks:
             await asyncio.gather(*tuple(self._terminal_tasks), return_exceptions=True)
 
-    async def _start_locked(
+    async def _start(
         self,
         thread_id: str,
         state: _ThreadState,
@@ -1028,6 +1032,18 @@ class RunLoop:
                     "location": state.current_location,
                     "head": head,
                 }
+        async with self._lock:
+            self._require_open()
+            state.queued.popleft()
+            await self._start_locked(thread_id, state, turn, checkpoint_notice)
+
+    async def _start_locked(
+        self,
+        thread_id: str,
+        state: _ThreadState,
+        turn: _Turn,
+        checkpoint_notice: dict[str, str] | None,
+    ) -> None:
         turn.user_message["state"] = "running"
         self._capture_message(
             thread_id,
@@ -1468,9 +1484,10 @@ class RunLoop:
                 ),
             )
             state.active = None
-
-            if not self._closing and self._capture_failure is None and state.queued:
-                await self._start_locked(thread_id, state, state.queued.popleft())
+            if self._closing or self._capture_failure is not None or not state.queued:
+                return
+            next_turn = state.queued[0]
+        await self._start(thread_id, state, next_turn)
 
     async def _resolve_model_command(
         self,

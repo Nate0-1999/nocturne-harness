@@ -1,15 +1,20 @@
 """ADR-016: a shadow git directory over the workspace, outside its real history."""
 
 import asyncio
+import fcntl
 import hashlib
+import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from itertools import islice
 from pathlib import Path
 
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_FILES = 4096
 DEFAULT_TIMEOUT_SECONDS = 2.0
 
 
@@ -23,19 +28,23 @@ class WorkspaceCheckpoints:
         root: Path,
         max_bytes: int = DEFAULT_MAX_BYTES,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        max_files: int = DEFAULT_MAX_FILES,
     ) -> None:
         self.root = root
         self.max_bytes = max_bytes
         self.timeout_seconds = timeout_seconds
+        self.max_files = max_files
+        self._writer_fd: int | None = None
 
     def _directory(self, workspace: str) -> Path:
         return self.root / hashlib.sha256(os.fsencode(workspace)).hexdigest()
 
-    def _git(self, workspace: str, *arguments: str) -> str:
+    def _git(self, workspace: str, *arguments: str, paths: bytes | None = None) -> str:
+        directory = self._directory(workspace)
         result = subprocess.run(
             [
                 "git",
-                f"--git-dir={self._directory(workspace)}",
+                f"--git-dir={directory}",
                 f"--work-tree={workspace}",
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -51,8 +60,12 @@ class WorkspaceCheckpoints:
             ],
             cwd=workspace,
             capture_output=True,
-            check=True,
+            input=paths,
+            env={**os.environ, "GIT_INDEX_FILE": str(directory / "capture-index")},
+            pass_fds=() if self._writer_fd is None else (self._writer_fd,),
         )
+        if not (paths is not None and result.returncode == 1):
+            result.check_returncode()
         return os.fsdecode(result.stdout).removesuffix("\n")
 
     async def capture(self, workspace: str, message: str) -> tuple[str, str | None]:
@@ -65,6 +78,7 @@ class WorkspaceCheckpoints:
             workspace,
             message,
             str(self.max_bytes),
+            str(self.max_files),
             stdout=subprocess.PIPE,
             start_new_session=True,
         )
@@ -88,37 +102,102 @@ class WorkspaceCheckpoints:
                 f"the {self.timeout_seconds:g}-second time limit expired."
             ) from exc
         if child.returncode == 2 and stdout:
-            raise CheckpointSkipped(os.fsdecode(stdout).strip())
+            reason, folder = json.loads(stdout)
+            label = "the workspace"
+            if folder is not None:
+                directory = self._directory(folder)
+                directory.mkdir(exist_ok=True)
+                with suppress(FileExistsError):
+                    (directory / "size-warning").touch(exist_ok=False)
+                    label = " ".join(
+                        os.fsencode(folder).decode("utf-8", "backslashreplace").splitlines()
+                    )
+            raise CheckpointSkipped(f"{label} {reason}")
         if child.returncode or not stdout.strip():
             raise CheckpointSkipped("Git could not save the workspace.")
         commit, _, head = stdout.decode().strip().partition(" ")
         return commit, head or None
 
+    def _file_sizes(self, workspace: str):
+        # Git collects and sorts the untracked tree even when ls-files stdout is piped.
+        # Enumerate lazily and let Git decide ignore rules for one small batch at a time.
+        def children(directory):
+            with suppress(FileNotFoundError, NotADirectoryError), os.scandir(directory) as entries:
+                yield from (entry for entry in entries if entry.name != ".git")
+
+        pending = [children(workspace)]
+
+        def entries():
+            while pending:
+                entry = next(pending[-1], None)
+                if entry is None:
+                    pending.pop()
+                else:
+                    yield entry
+
+        try:
+            while batch := list(islice(entries(), 256)):
+                names = ["./" + os.path.relpath(e.path, workspace) for e in batch]
+                ignored = self._git(
+                    workspace,
+                    "check-ignore",
+                    "-z",
+                    "--stdin",
+                    paths=b"".join(os.fsencode(name) + b"\0" for name in names),
+                )
+                excluded = set(ignored.split("\0"))
+                for entry, name in zip(batch, names, strict=True):
+                    if name in excluded:
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False) and not os.path.exists(
+                            os.path.join(entry.path, ".git")
+                        ):
+                            pending.append(children(entry.path))
+                        else:
+                            yield entry.stat(follow_symlinks=False).st_size
+                    except (FileNotFoundError, NotADirectoryError):
+                        continue
+        finally:
+            for directory in pending:
+                directory.close()
+
     def _check_size(self, workspace: str) -> None:
-        paths = self._git(workspace, "ls-files", "-zco", "--exclude-standard")
         size = 0
-        for path in paths.split("\0"):
-            if not path:
-                continue
-            try:
-                size += os.lstat(os.path.join(workspace, path)).st_size
-            except (FileNotFoundError, NotADirectoryError):
-                continue  # A tracked deletion has no bytes to stage.
+        for count, length in enumerate(self._file_sizes(workspace), 1):
+            size += length
             if size > self.max_bytes:
-                break
-        else:
-            return
-        folder = "the workspace"
-        if not (Path(workspace) / ".git").exists():
-            with suppress(FileExistsError):
-                (self._directory(workspace) / "size-warning").touch(exist_ok=False)
-                folder = " ".join(workspace.splitlines())
-        raise CheckpointSkipped(f"{folder} exceeds the checkpoint size limit.")
+                raise CheckpointSkipped("exceeds the checkpoint size limit.")
+            if count > self.max_files:
+                raise CheckpointSkipped("exceeds the checkpoint file-count limit.")
+
+    @contextmanager
+    def _index(self, workspace: str):
+        """Only promote a completed index. Git inherits the writer lock through termination."""
+        directory = self._directory(workspace)
+        directory.mkdir(parents=True, exist_ok=True)
+        index = directory / "capture-index"
+        complete = directory / "complete-index"
+        fd = os.open(directory, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self._writer_fd = fd
+            self._git(workspace, "init", "--quiet")
+            # No writer of this private index survives the flock. Leave Git's index.lock alone.
+            index.with_suffix(".lock").unlink(missing_ok=True)
+            index.unlink(missing_ok=True)
+            if complete.exists():
+                shutil.copyfile(complete, index)
+            elif self._git(workspace, "rev-parse", "--revs-only", "HEAD"):
+                self._git(workspace, "read-tree", "HEAD")
+            yield
+            os.replace(index, complete)
+        finally:
+            self._writer_fd = None
+            os.close(fd)
 
     def _snapshot(self, workspace: str, message: str, *, bounded: bool = False) -> str:
         """Preserve nonignored file state without moving the real repo's HEAD or index."""
-        self.root.mkdir(parents=True, exist_ok=True)
-        self._git(workspace, "init", "--quiet")
         if bounded:
             self._check_size(workspace)
         self._git(workspace, "add", "--all", "--", ".")
@@ -127,8 +206,9 @@ class WorkspaceCheckpoints:
 
     def restore(self, workspace: str, checkpoint: str) -> str:
         """Retain the abandoned file state before restoring the selected turn."""
-        abandoned = self._snapshot(workspace, "Before rewind")
-        self._git(workspace, "read-tree", "--reset", "-u", checkpoint)
+        with self._index(workspace):
+            abandoned = self._snapshot(workspace, "Before rewind")
+            self._git(workspace, "read-tree", "--reset", "-u", checkpoint)
         return abandoned
 
     @staticmethod
@@ -153,11 +233,19 @@ class WorkspaceCheckpoints:
 
 
 if __name__ == "__main__":
-    root, workspace, message, limit = sys.argv[1:]
-    store = WorkspaceCheckpoints(Path(root), int(limit))
+    root, workspace, message, limit, files = sys.argv[1:]
+    store = WorkspaceCheckpoints(Path(root), int(limit), max_files=int(files))
     try:
-        commit = store._snapshot(workspace, message, bounded=True)
+        with store._index(workspace):
+            commit = store._snapshot(workspace, message, bounded=True)
         print(commit, store.repository_head(workspace) or "")
     except CheckpointSkipped as exc:
-        print(exc)
+        inside = (
+            subprocess.run(
+                ["git", "-C", workspace, "rev-parse", "--is-inside-work-tree"],
+                capture_output=True,
+            ).stdout.strip()
+            == b"true"
+        )
+        print(json.dumps([str(exc), None if inside else os.path.realpath(workspace)]))
         sys.exit(2)

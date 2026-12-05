@@ -1459,6 +1459,7 @@ def create_dev_app(
             home / "checkpoints",
             configured.checkpoint_max_bytes,
             configured.checkpoint_timeout_seconds,
+            max_files=configured.checkpoint_max_files,
         ),
     )
 

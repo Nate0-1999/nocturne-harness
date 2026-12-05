@@ -1412,6 +1412,40 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
 
 
 @pytest.mark.asyncio
+async def test_another_thread_finishes_while_a_checkpoint_waits(tmp_path, monkeypatch):
+    """ADR-016: a slow checkpoint on one project cannot block another thread's answer."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    store = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = store.capture
+
+    async def delayed(path, message):
+        if path.endswith("/slow"):
+            entered.set()
+            await release.wait()
+        return await original(path, message)
+
+    monkeypatch.setattr(store, "capture", delayed)
+    loop = RunLoop(RecordingRunner(), factory(Ids()), checkpoints=store)
+    sinks = [Sink(), Sink()]
+    for name, sink in zip(("slow", "fast"), sinks, strict=True):
+        (tmp_path / name).mkdir()
+        await loop.request_snapshot(name, sink, workspace_root=str(tmp_path / name))
+    slow = asyncio.create_task(loop.submit(thread_id="slow", prompt_id=ulid(1), prompt="slow"))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        async with asyncio.timeout(1):
+            await loop.submit(thread_id="fast", prompt_id=ulid(2), prompt="fast")
+            await wait_for_done(sinks[1], 1)
+        assert not slow.done()
+    finally:
+        release.set()
+        await slow
+        await loop.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("limit", ["size", "time"])
 async def test_skipped_checkpoint_still_answers_and_can_recover(tmp_path, monkeypatch, limit):
     """ADR-016: a failed snapshot must neither strand a turn nor offer a partial rewind."""

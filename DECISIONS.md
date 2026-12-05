@@ -4685,5 +4685,6 @@ retained observations the elbow picked six different models. Report 336 records 
 
 ## M8CK — Bound the checkpoint before a turn [P2, ADR-016]
 
-Allow 64 MiB of nonignored workspace files and two seconds for the entire capture,
-including Git filters. An explicit rewind still saves the abandoned work in full.
+Allow 64 MiB or 4,096 Git-visible files and two seconds for the entire capture,
+including Git filters. The file cap bounds staging in a parent full of small projects.
+Only a complete operation publishes its shadow index. An explicit rewind still saves the abandoned work in full.

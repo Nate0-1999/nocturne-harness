@@ -8,7 +8,7 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from spine.model_policy import HomeModelChoices, parse_model_policy
 
-from harness.checkpoints import DEFAULT_MAX_BYTES, DEFAULT_TIMEOUT_SECONDS
+from harness.checkpoints import DEFAULT_MAX_BYTES, DEFAULT_MAX_FILES, DEFAULT_TIMEOUT_SECONDS
 
 
 class HarnessSettings(BaseSettings):
@@ -41,6 +41,7 @@ class HarnessSettings(BaseSettings):
     model_context_tokens: int | None = Field(default=None, ge=1)
     run_request_limit: int = Field(default=40, ge=1)
     checkpoint_max_bytes: int = Field(default=DEFAULT_MAX_BYTES, gt=0)
+    checkpoint_max_files: int = Field(default=DEFAULT_MAX_FILES, gt=0)
     checkpoint_timeout_seconds: float = Field(
         default=DEFAULT_TIMEOUT_SECONDS, gt=0, allow_inf_nan=False
     )
