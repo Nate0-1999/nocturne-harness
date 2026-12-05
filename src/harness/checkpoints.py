@@ -151,6 +151,8 @@ class WorkspaceCheckpoints:
                     yield entry
 
         inspected = size = 0
+        has_index = (self._directory(workspace) / "capture-index").is_file()
+        indexed_tree = None
         try:
             while batch := list(islice(entries(), 256)):
                 inspected += len(batch)
@@ -165,15 +167,16 @@ class WorkspaceCheckpoints:
                     paths=b"".join(os.fsencode(name) + b"\0" for name in names),
                 )
                 excluded = set(ignored.split("\0"))
+                pruned = []
                 for entry, name in zip(batch, names, strict=True):
-                    if name in excluded:
-                        continue
                     try:
-                        if entry.is_dir(follow_symlinks=False) and not os.path.exists(
-                            os.path.join(entry.path, ".git")
-                        ):
-                            pending.append(children(entry.path))
-                        else:
+                        if entry.is_dir(follow_symlinks=False):
+                            if name in excluded or os.path.exists(os.path.join(entry.path, ".git")):
+                                if has_index:
+                                    pruned.append(name)
+                            else:
+                                pending.append(children(entry.path))
+                        elif name not in excluded:
                             size += entry.stat(follow_symlinks=False).st_size
                             if size > self.max_bytes:
                                 raise limit("size")
@@ -181,6 +184,22 @@ class WorkspaceCheckpoints:
                         unreadable += 1
                     except (FileNotFoundError, NotADirectoryError):
                         continue
+                if pruned:
+                    # A new ignore rule or nested project cannot hide already tracked files.
+                    indexed_tree = indexed_tree or self._git(workspace, "write-tree")
+                    records = self._git(
+                        workspace,
+                        "--literal-pathspecs",
+                        "ls-tree",
+                        "-z",
+                        indexed_tree,
+                        "--",
+                        *pruned,
+                    )
+                    for record in records.split("\0"):
+                        mode, _, path = record.partition("\t")
+                        if mode.startswith("040000 tree "):
+                            pending.append(children(os.path.join(workspace, path)))
         finally:
             for directory in pending:
                 directory.close()

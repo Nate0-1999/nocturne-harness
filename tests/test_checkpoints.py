@@ -128,7 +128,8 @@ async def test_count_limits_directory_enumeration(tmp_path, kind):
 
 
 @pytest.mark.asyncio
-async def test_tracked_bytes_under_new_ignore_rule_still_count(tmp_path):
+@pytest.mark.parametrize("embedded", [False, True])
+async def test_tracked_bytes_under_new_ignore_rule_still_count(tmp_path, embedded):
     """ADR-016: a later ignore rule cannot hide a tracked file that Git will still stage."""
     work = tmp_path / "project"
     folder = work / "output"
@@ -137,6 +138,8 @@ async def test_tracked_bytes_under_new_ignore_rule_still_count(tmp_path):
     file.write_bytes(b"small")
     store = WorkspaceCheckpoints(tmp_path / "shadow", max_bytes=256)
     await store.capture(str(work), "initial")
+    if embedded:
+        subprocess.run(["git", "init", "-q", str(folder)], check=True)
     (work / ".gitignore").write_text("/output/\n")
     file.write_bytes(b"a" * 512)
     with pytest.raises(CheckpointSkipped, match="size limit"):
