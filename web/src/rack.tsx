@@ -604,11 +604,14 @@ function dispatchRackAction<Action extends RackAction>(
       case 'draft.update':
         useHarnessStore.getState().setDraft(action.thread_id, action.draft)
         return undefined as RackActionResult<Action>
-      case 'thread.create':
-        return harnessClient.createThread({
+      case 'thread.create': {
+        const threadId = harnessClient.createThread({
           workspaceRoot: action.workspace_root,
           projectLabel: action.project_label,
-        }) as RackActionResult<Action>
+        })
+        window.dispatchEvent(new CustomEvent('osimos.thread.pick', {detail: threadId}))
+        return threadId as RackActionResult<Action>
+      }
       case 'thread.select':
         harnessClient.selectThread(action.thread_id)
         window.dispatchEvent(new CustomEvent('osimos.thread.pick', {detail: action.thread_id}))

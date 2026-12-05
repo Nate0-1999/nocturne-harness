@@ -42,6 +42,7 @@ async def test_t3_cannot_recreate_or_load_damaged_session(tmp_path, imported, mo
     ]
     front = SimpleNamespace(
         journal=journal,
+        root=tmp_path / "t3" / "front",
         default_root=tmp_path,
         loop=AsyncMock(),
         client=AsyncMock(return_value=SimpleNamespace(environment_id="environment")),
@@ -230,7 +231,8 @@ async def test_healthy_load_in_damaged_native_window(tmp_path):
     request = json.dumps(
         {"id": 3, "method": "session/load", "params": {"sessionId": "garden", "cwd": str(tmp_path)}}
     ).encode()
-    front = SimpleNamespace(journal=journal, client=AsyncMock(), loop=AsyncMock())
+    front = FrontServer(tmp_path, AsyncMock(), journal, tmp_path)
+    front.client = AsyncMock()
     session = FrontSession(
         front, "orchard", SimpleNamespace(readline=AsyncMock(side_effect=[request, b""])), None
     )
@@ -258,10 +260,8 @@ async def test_native_window_reopens_its_recorded_binding_or_mints_an_osimos_id(
     request = json.dumps(
         {"id": 1, "method": method, "params": {"sessionId": native, "cwd": str(tmp_path)}}
     ).encode()
-    front = SimpleNamespace(
-        journal=journal,
-        client=AsyncMock(return_value=SimpleNamespace(environment_id="environment")),
-    )
+    front = FrontServer(tmp_path, None, journal, tmp_path)
+    front.client = AsyncMock(return_value=SimpleNamespace(environment_id="environment"))
     session = FrontSession(
         front, native, SimpleNamespace(readline=AsyncMock(side_effect=[request, b""])), None
     )
@@ -276,6 +276,31 @@ async def test_native_window_reopens_its_recorded_binding_or_mints_an_osimos_id(
         )
     else:
         assert session.session == str(uuid5(NAMESPACE_URL, "osimos:" + suffix))
+
+
+@pytest.mark.asyncio
+async def test_no_project_native_sessions_share_a_workspace_but_named_folders_keep_theirs(tmp_path):
+    front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
+    front.client = AsyncMock(return_value=SimpleNamespace(environment_id="environment"))
+    shared = front.root / "workspace"
+    scratch = front.root / "state" / "scratch"
+    named = tmp_path / "elsewhere" / "scratch" / "named"
+    for cwd, workspace in [
+        (scratch / "2026-12-05-first", shared),
+        (scratch / "2026-12-05-next", shared),
+        (named, named),
+    ]:
+        cwd.mkdir(parents=True)
+        request = {"id": 1, "method": "session/new", "params": {"cwd": str(cwd)}}
+        session = FrontSession(
+            front,
+            cwd.name,
+            SimpleNamespace(readline=AsyncMock(side_effect=[json.dumps(request).encode(), b""])),
+            None,
+        )
+        session.send = AsyncMock()
+        await session.serve()
+        assert session.workspace_root == str(workspace)
 
 
 @pytest.mark.asyncio

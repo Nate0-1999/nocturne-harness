@@ -132,7 +132,7 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
     {error && <p role="status">{error} <Button type="button" onClick={() => {
       at.current = null; generation.current = null; setScreen(null); setError(''); setRetry(n => n + 1)
     }}>Retry</Button></p>}
-    <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards /></RackApiProvider></div>
+    <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards inConversation /></RackApiProvider></div>
     {gate && <div className="t3-memory" hidden={!globalSelected || !snapshot.threads[globalSelected]?.openGate}>{gate}</div>}
   </div>
 }

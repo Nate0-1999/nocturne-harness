@@ -205,7 +205,7 @@ export function proposedResponseCards(
 
 /** The open thread's boundary cards and their answers. The Deck draws them, and so does the T3
  * module (M8TS): a crossing asked for from T3 is answered where the owner is looking. */
-export function BoundaryCards() {
+export function BoundaryCards({ inConversation = false }: { inConversation?: boolean } = {}) {
   const snapshot = useRackSnapshot()
   const { events } = useRackPlugin()
   const selected = snapshot.selectedThreadId === null
@@ -243,7 +243,8 @@ export function BoundaryCards() {
         <div role="alert">{failed.message} <Button type="button" disabled={deciding}
           onClick={() => decide(card, failed.decision)}>Retry</Button></div>
       )}
-      <h2>{card.wall === 'spend' ? 'Spend boundary · paused' : `Workspace boundary · ${String(card.wall)}`}</h2>
+      <h2>{card.wall === 'spend' ? 'Spend boundary · paused'
+        : inConversation ? 'Waiting on the Deck' : `Workspace boundary · ${String(card.wall)}`}</h2>
       <p>{String(card.reason)}</p>
       {card.wall === 'spend' ? (
         <>
@@ -252,7 +253,7 @@ export function BoundaryCards() {
         </>
       ) : (
         <footer>
-          <small>{String(card.judge)} · {String(card.policy)}</small>
+          {!inConversation && <small>{String(card.judge)} · {String(card.policy)}</small>}
           <Button action="approve" type="button" disabled={deciding} data-testid="boundary-allow-once"
             data-tooltip-detail="Let this request cross this wall; the next one asks again."
             onClick={() => decide(card, 'allowed_once')}>Allow once</Button>

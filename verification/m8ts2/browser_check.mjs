@@ -54,6 +54,10 @@ async function check(name, exercise, phone = false) {
     const start = native.getByRole('button', { name: 'Start', exact: true })
     if (await start.isVisible()) await start.click()
     const voiceFrame = p.locator('iframe[src*="voice_thread="]')
+    if (name.startsWith('R4')) {
+      const threads = p.frameLocator('iframe[title="Channel Stack"]')
+      await threads.getByRole('button', { name: /What should we pack for the coast/ }).first().press('Enter')
+    }
     await voiceFrame.waitFor({ state: 'attached' })
     const voice = voiceFrame.contentFrame()
     const settings = p.getByTestId('rack-settings-conversation')
@@ -85,6 +89,63 @@ async function check(name, exercise, phone = false) {
 }
 
 try {
+  await check('R4 creating in Threads opens a fresh native conversation', async ({ p, native, shot }) => {
+    const threads = p.frameLocator('iframe[title="Channel Stack"]')
+    const row = threads.locator('.thread-item--selected')
+    const previous = await row.getAttribute('data-thread-id')
+    await threads.getByTestId('new-thread').press('Enter')
+    await threads.getByRole('button', { name: 'Create', exact: true }).press('Enter')
+    await threads.locator(`.thread-item--selected:not([data-thread-id="${previous}"])`).waitFor()
+    const id = await row.getAttribute('data-thread-id')
+    await p.waitForFunction(id => document.querySelector('iframe[title=T3]')?.src.split('#')[0].endsWith('/' + id), id, {timeout:8000})
+    const editor = native.locator('[contenteditable=true]:visible').last()
+    await editor.fill('/move')
+    await editor.press('Enter')
+    await native.getByText('/move', {exact:true}).first().waitFor()
+    await p.waitForFunction(async id => (await (await fetch('/v1/t3/front/frame')).json()).prompt?.thread === id, id)
+    await shot('created-thread')
+    const emptyEditor = async () => {
+      await editor.waitFor()
+      assert.equal((await editor.innerText()).trim(), '')
+    }
+    await emptyEditor()
+    for (const pick of [previous, id]) {
+      await threads.locator(`[data-thread-id="${pick}"] .thread-item__select`).press('Enter')
+      await p.waitForFunction(id => document.querySelector('iframe[title=T3]')?.src.split('#')[0].endsWith('/' + id), pick)
+    }
+    await native.getByText('/move', {exact:true}).first().waitFor()
+    await emptyEditor()
+    await p.reload()
+    await native.getByText('/move', {exact:true}).first().waitFor()
+    await emptyEditor()
+  })
+  await check('R4 workspace decision uses the Focused status', async ({ p, publish, shot }) => {
+    publish('waiting_gate', true)
+    const card = p.getByTestId('boundary-card')
+    await card.waitFor()
+    assert.equal(await card.getByRole('heading').innerText(), 'Waiting on the Deck')
+    assert.equal(await card.locator('small').count(), 0)
+    await shot('workspace-decision')
+  })
+  for (const style of ['Focused', 'T3']) {
+    await check('R4 voice activation in ' + style, async ({ p, settings, enable, publish, voice }) => {
+      let chat = voice
+      if (style === 'Focused') {
+        await settings.press('Enter')
+        await p.getByRole('button', {name:style, exact:true}).click()
+        chat = p.frameLocator('iframe[title=Conversation]')
+        await chat.getByRole('button', {name:'Out Loud', exact:true}).press('Enter')
+      } else await enable()
+      const seen = () => chat.locator('body').evaluate(() => window.heard)
+      await p.waitForTimeout(400)
+      console.log(style, 'activation synthesis', JSON.stringify(await seen()))
+      const onEnable = await seen()
+      assert.deepEqual(onEnable, ['Pack a rain jacket, walking shoes, and a water bottle.'])
+      publish(null)
+      await p.waitForTimeout(400)
+      assert.deepEqual(await seen(), [...onEnable, newReply])
+    })
+  }
   await check('R3 scope opens and speaks to the module thread', async ({ p, native, settings, voiceFrame, voice, toggle, shot }) => {
     const threads = p.frameLocator('iframe[title="Channel Stack"]')
     const rows = threads.locator('.thread-item[data-thread-id]')
