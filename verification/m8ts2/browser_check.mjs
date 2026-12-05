@@ -106,7 +106,7 @@ try {
     await voice.getByRole('button', { name: 'Stop listening' }).click()
     await voice.getByRole('button', { name: 'Listen', exact: true }).click()
     await voice.locator('body').evaluate(() => window.recognizer.dictate('Bring water.'))
-    assert.match(await voice.locator('body').innerText(), /Pack a jacket\. Bring water\./)
+    await voice.getByText(/Pack a jacket\. Bring water\./).waitFor()
   })
   await check('3 listening and sending both wait during a running reply', async ({ voice, enable, publish }) => {
     await enable()
@@ -173,7 +173,7 @@ try {
     await enable()
     const module = p.getByTestId('rack-module-conversation')
     await p.getByRole('button', { name: 'Focused', exact: true }).click()
-    assert.equal(await module.getAttribute('data-settings-open'), null)
+    await p.locator('[data-testid="rack-module-conversation"]:not([data-settings-open])').waitFor()
     // Delay only the next voice frame so a stale open state cannot hide behind its first paint.
     await p.route(url => url.hostname === 'rack.localhost' && url.searchParams.get('conversation_mode') === 't3', route => route.fulfill({contentType:'text/html',body:''}))
     // Clear the same-origin voice preference in Focused before returning to T3.
