@@ -1,4 +1,4 @@
-/** Run against an installed scratch app with live T3 and at least one settled, mapped thread.
+/** Run against an installed scratch app with live T3 and the settled Coast and Trail fixtures.
  * The browser supplies speech callbacks and controlled socket snapshots. No model is called.
  */
 import assert from 'node:assert/strict'
@@ -56,7 +56,10 @@ async function check(name, exercise, phone = false) {
     const voiceFrame = p.locator('iframe[src*="voice_thread="]')
     if (name.startsWith('R4')) {
       const threads = p.frameLocator('iframe[title="Channel Stack"]')
-      await threads.getByRole('button', { name: /What should we pack for the coast/ }).first().press('Enter')
+      const coast = threads.locator('.thread-item').filter({ hasText: 'What should we pack for the coast?' }).first()
+      const id = await coast.getAttribute('data-thread-id')
+      await coast.locator('.thread-item__select').press('Enter')
+      await p.locator(`iframe[src*="voice_thread=${id}"]`).waitFor({state:'attached'})
     }
     await voiceFrame.waitFor({ state: 'attached' })
     const voice = voiceFrame.contentFrame()
@@ -127,6 +130,15 @@ try {
     assert.equal(await card.locator('small').count(), 0)
     await shot('workspace-decision')
   })
+  await check('R4 Focused workspace wording', async ({ p, settings, publish }) => {
+    await settings.press('Enter')
+    await p.getByRole('button', {name:'Focused', exact:true}).click()
+    const chat = p.frameLocator('iframe[title=Conversation]')
+    await chat.getByText('Pack a rain jacket, walking shoes, and a water bottle.', {exact:true}).waitFor()
+    publish('waiting_gate', true)
+    await chat.getByText('Waiting on the Deck', {exact:true}).first().waitFor()
+    assert.equal(await chat.getByText('Workspace boundary · workspace', {exact:true}).count(), 0)
+  })
   for (const style of ['Focused', 'T3']) {
     await check('R4 voice activation in ' + style, async ({ p, settings, enable, publish, voice }) => {
       let chat = voice
@@ -149,8 +161,8 @@ try {
   await check('R3 scope opens and speaks to the module thread', async ({ p, native, settings, voiceFrame, voice, toggle, shot }) => {
     const threads = p.frameLocator('iframe[title="Channel Stack"]')
     const rows = threads.locator('.thread-item[data-thread-id]')
-    const pinned = await rows.nth(0).getAttribute('data-thread-id')
-    const other = await rows.nth(1).getAttribute('data-thread-id')
+    const pinned = await rows.filter({hasText:'Which trail shall we walk?'}).first().getAttribute('data-thread-id')
+    const other = await rows.filter({hasText:'What should we pack for the coast?'}).first().getAttribute('data-thread-id')
     const pick = id => threads.locator(`[data-thread-id="${id}"] .thread-item__select`).press('Enter')
     const nativeRoute = id => p.waitForFunction(id => document.querySelector('iframe[title=T3]')?.src.split('#')[0].endsWith('/' + id), id, {timeout: 6000})
     await pick(other)
