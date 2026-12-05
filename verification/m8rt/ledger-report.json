@@ -7,16 +7,18 @@
     {
       "repo": "harness",
       "base": "44b00b662c8e90e42267e6636b4012dd0a1da18a",
-      "head": "306568475511a37450f7d4d71c5315df7040f9fc"
+      "head": "25b6149d56e6e5eee82dec39abff10307aee5eab"
     }
   ],
   "unmapped": {
     "harness/tests/test_agent.py": "Regression coverage or provider fixture for the model call; no shipped code in this file.",
+    "harness/tests/test_queue_provenance.py": "Regression coverage or provider fixture for the model call; no shipped code in this file.",
     "harness/verification/m8rt/FL-114.png": "M8RT evidence and checksums; no runtime behavior.",
-    "harness/verification/m8rt/FL-163.png": "M8RT evidence and checksums; no runtime behavior.",
     "harness/verification/m8rt/FL-154.png": "M8RT evidence and checksums; no runtime behavior.",
+    "harness/verification/m8rt/FL-163.png": "M8RT evidence and checksums; no runtime behavior.",
+    "harness/verification/m8rt/SHA256SUMS": "M8RT evidence and checksums; no runtime behavior.",
     "harness/verification/m8rt/ledger-report.json": "M8RT evidence and checksums; no runtime behavior.",
-    "harness/verification/m8rt/SHA256SUMS": "M8RT evidence and checksums; no runtime behavior."
+    "harness/verification/m8rt/impacted.json": "M8RT evidence and checksums; no runtime behavior."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
