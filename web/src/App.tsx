@@ -1661,7 +1661,7 @@ function RackModuleFrame({
               instanceId={instanceId} attunement={scope === 'ATTUNED' ? attunement : null} conversationMode="focused" settingsOnly />}
             voiceTarget={boundThread}
             conversationContext={conversationContext}
-            theme={theme}
+            theme={keyFile ? undefined : theme}
           />
           {onRemove !== undefined && (
             <Button action="remove" iconOnly variant="bare"
@@ -3193,6 +3193,7 @@ function ThreadEndModule({ inline = false, conversation }: { inline?: boolean; c
     RACK_MANIFESTS.thread_end.default_scope,
   )
   const [cards, setCards] = useState<ThreadEndQueueCard[]>([])
+  const [queueUnavailable, setQueueUnavailable] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const selectedThreadId = conversation?.id ?? snapshot.selectedThreadId
   const selectedThread = selectedThreadId === null ? null : snapshot.threads[selectedThreadId]
@@ -3213,14 +3214,17 @@ function ThreadEndModule({ inline = false, conversation }: { inline?: boolean; c
     const threadId = conversation?.id ?? (scope === 'ATTUNED' ? selectedThreadId ?? undefined : undefined)
     let live = true
     void events.dispatch({ type: 'queue.load', thread_id: threadId, birthplace: 'thread' }).then((value) => {
-      if (live) setCards(queueCardsFrom(value))
-    }).catch(() => { if (live) setCards([]) })
+      if (live) {
+        setCards(queueCardsFrom(value))
+        setQueueUnavailable(false)
+      }
+    }).catch(() => { if (live) setQueueUnavailable(true) })
     return () => { live = false }
   }, [events, scope, selectedThreadId, refresh, conversation?.id])
 
   return (
     <div className="thread-end-module">
-      {cards.length === 0 ? (inline ? null : (
+      {queueUnavailable ? <p role="alert">Could not read the review queue. <Button type="button" onClick={() => setRefresh(value => value + 1)}>Retry</Button></p> : cards.length === 0 ? (inline ? null : (
         <section className="thread-end-card thread-end-card--empty">
           <p title="Duplicate lessons are folded out; only durable candidates need review.">{conversation ? 'No memories waiting for review.' : 'Archive a thread to review the memories it suggests.'}</p>
         </section>

@@ -47,14 +47,26 @@ export function ConversationMemory({ thread, review }: {thread: string; review: 
   }, [events, thread, refresh, reviewing])
   useEffect(() => {
     let live = true
+    let pending = false
     const load = async () => {
+      if (pending) return
+      pending = true
       try {
         const result = await query.query({ resource: 'conversation_turns', thread_id: thread })
-        if (live) { setTurns(result.data as unknown as Turn[]); setLoaded(true); setError('') }
-      } catch { if (live) setError('Could not read this conversation. Refresh to try again.') }
+        if (live) {
+          setTurns(result.data as unknown as Turn[])
+          setLoaded(true)
+          setError('')
+        }
+      } catch {
+        if (live) setError('Could not read this conversation. Refresh to try again.')
+      } finally {
+        pending = false
+      }
     }
     void load()
-    return () => { live = false }
+    const timer = window.setInterval(load, 15000)
+    return () => { live = false; clearInterval(timer) }
   }, [thread, refresh, query])
   async function correct(batch: string, id: string, add: boolean) {
     setBusy(true); setError(''); setNotice('')
@@ -90,7 +102,7 @@ export function ConversationMemory({ thread, review }: {thread: string; review: 
         {turn.answer.length > 320 && <Button type="button" onClick={() => setExpanded(v => !v)} aria-expanded={expanded}>{expanded ? 'Collapse answer' : 'Expand answer'}</Button>}</section>}
       {turn && !turn.injections.length && <p>No injection recorded.</p>}
       {turn?.injections.map(batch => <section key={batch.injection_id} aria-label="Recorded injection">
-        {!batch.cards.length && <p>No memories selected.</p>}
+        {!batch.cards.some(card => card.delivered || ['injected', 'pinned'].includes(card.shown_as)) && <p>No memories selected.</p>}
         {batch.cards.map(card => {
           const selected = ['injected', 'pinned'].includes(card.shown_as)
           const used = card.delivered === true

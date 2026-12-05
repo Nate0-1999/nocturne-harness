@@ -8,7 +8,8 @@ export function timeLabel(date: string | null) {
 
 export function conversationLabel(row: Conversation) {
   const tool = ({ codex: 'Codex', 'claude-code': 'Claude Code', harness: 'Harness' } as Record<string, string>)[row.host] ?? row.host
-  return [tool, row.project?.split('/').filter(Boolean).at(-1), row.first_prompt?.trim() || timeLabel(row.last_activity)].filter(Boolean).join(' · ')
+  const folder = row.project?.split(/[\\/]/).filter(Boolean).at(-1)
+  return [tool, folder, row.first_prompt?.trim() || timeLabel(row.last_activity)].filter(Boolean).join(' · ')
 }
 
 export function conversationTarget(row: Conversation): AttunementTarget {
