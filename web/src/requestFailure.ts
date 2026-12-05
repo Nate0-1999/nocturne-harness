@@ -13,6 +13,7 @@ const PUBLIC_MESSAGES = new Set([
   'Curator settings are unavailable from this Palace.',
   'Extractor settings are unavailable from this Palace.',
   "Memory's model key is not set. Set SPINE_OPENAI_API_KEY in Memory.",
+  "Memory's extractor model was refused by the provider.",
   'A curator pass is already running for this Palace.',
   'Backup is incomplete while a conversation is damaged.',
   'Checking the bill needs a newer Palace.',

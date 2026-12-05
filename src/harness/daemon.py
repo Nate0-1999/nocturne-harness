@@ -98,7 +98,7 @@ from harness.spine_client import (
     ActivateScorerConfigRequest,
     BatchDecisionResponse,
     CreateScorerConfigRequest,
-    ExtractorKeyMissing,
+    ExtractorSettingsError,
     InfrastructureInvoice,
     InjectPrepareRequest,
     MemoryGraphQuery,
@@ -2062,7 +2062,7 @@ def create_dev_app(
                 result = await extraction.archive(thread_id)
                 journal.append_archive(str(thread_id))
                 return result
-            except ExtractorKeyMissing as exc:
+            except ExtractorSettingsError as exc:
                 raise HTTPException(503, exc.public_message) from exc
             except (ValueError, SpineClientError) as exc:
                 raise HTTPException(

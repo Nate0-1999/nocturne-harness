@@ -341,3 +341,48 @@ async def test_idle_relay_submits_only_the_retained_branch_after_a_rewind(tmp_pa
     result = await service.archive(thread, reason="idle", cutoff=cutoff)
     assert [m.id for m in fake.requests[0].messages] == ["root"]
     assert not result.final_post
+
+
+@pytest.mark.asyncio
+async def test_daemon_archive_names_a_missing_memory_key(tmp_path):
+    """A-033 gives the owner the missing setting and leaves archive eligible."""
+    import httpx
+
+    from harness.config import HarnessSettings
+    from harness.daemon import create_dev_app
+    from harness.spine_client import SpineClient
+
+    thread = uuid4()
+    journal = _journal(tmp_path / "journal", str(thread), NOW)
+
+    def missing(req):
+        return httpx.Response(
+            503,
+            json=dict(
+                status=503,
+                title="Unavailable",
+                detail="Memory extraction needs SPINE_OPENAI_API_KEY.",
+            ),
+        )
+
+    settings = HarnessSettings(
+        _env_file=None,
+        osimos_home=tmp_path / "data",
+        spine_url="http://memory",
+        spine_token="fixture",
+        principal_id="local",
+    )
+    async with SpineClient(
+        "http://memory", "fixture", transport=httpx.MockTransport(missing)
+    ) as memory:
+        app = create_dev_app(settings=settings, spine=memory, transcript_journal=journal)
+        async with httpx.AsyncClient(
+            base_url="http://host", transport=httpx.ASGITransport(app=app)
+        ) as host:
+            r = await host.post(f"/v1/threads/{thread}/archive")
+            assert (
+                r.status_code == 503
+                and r.json()["detail"]
+                == "Memory's model key is not set. Set SPINE_OPENAI_API_KEY in Memory."
+            )
+    assert journal.extracted_tail(str(thread)) is None

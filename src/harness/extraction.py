@@ -14,6 +14,8 @@ from harness.memory_outbox import MemoryOutbox, palace_refused
 from harness.spine_client import (
     ExtractionRequest,
     ExtractionResponse,
+    ExtractorSettingsError,
+    ExtractorSettingsUnchanged,
     ProjectBackfillRequest,
     QueueCard,
     SpineClient,
@@ -37,6 +39,8 @@ class ThreadEndResult:
     already_extracted: bool
     # v2.133: every fact drawn, with its source messages, for the compaction record.
     facts: list[dict[str, object]] = field(default_factory=list)
+    model: str | None = None
+    fallback_from: str | None = None
 
 
 class ExtractionService:
@@ -61,10 +65,28 @@ class ExtractionService:
         """M4BW: a queued compaction batch reaches the Palace's queue now, through its law."""
         if "segment" in payload:
             segment = ConversationExtraction.model_validate(payload["segment"])
-            result = await self._spine.conversation_extraction(segment)
+            blocked = payload.get("blocked_configuration")
+            if blocked and blocked == await self._spine.extractor_configuration(
+                segment.principal_id
+            ):
+                raise ExtractorSettingsUnchanged()
+            try:
+                result = await self._spine.conversation_extraction(segment)
+            except ExtractorSettingsError as exc:
+                self._journal.append_deferred_extraction(
+                    segment.thread, segment.tail, waiting_reason=exc.public_message
+                )
+                raise
             source = "\n".join(f"[{m.id}]\n{m.text}" for m in segment.messages)
-            await self.notify_compaction(payload["event_uid"], segment.thread_id, source, result)
-            self._journal.append_deferred_extraction(segment.thread, segment.tail, result.facts)
+            self._journal.append_deferred_extraction(segment.thread, segment.tail, result)
+            try:
+                await self.notify_compaction(
+                    payload["event_uid"], segment.thread_id, source, result
+                )
+            except SpineClientError:
+                logger.warning(
+                    "Deferred facts recorded; Memory could not start compaction optimization."
+                )
             return
         request = ExtractionRequest.model_validate(payload["request"])
         try:
@@ -177,6 +199,8 @@ class ExtractionService:
             result.duplicate_count,
             result.already_extracted,
             result.facts,
+            result.model,
+            result.fallback_from,
         )
 
     async def submit(self, segment):

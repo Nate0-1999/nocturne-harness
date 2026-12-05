@@ -1003,9 +1003,7 @@ class TranscriptJournal:
         with self._lock:
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         delayed = {
-            row["run_id"]: row["facts"]
-            for row in rows
-            if row.get("record_type") == "deferred_extraction"
+            row["run_id"]: row for row in rows if row.get("record_type") == "deferred_extraction"
         }
         outcomes = {}
         for row in rows:
@@ -1014,13 +1012,19 @@ class TranscriptJournal:
         records = [row for row in rows if row.get("record_type") == "compaction_record"]
         for record in records:
             if record.get("run_id") in delayed:
-                record.update(facts=delayed[record["run_id"]], extraction_deferred=False)
+                update = delayed[record["run_id"]]
+                reason = update.get("waiting_reason")
+                record.update(
+                    facts=update["facts"], extraction_deferred=bool(reason), extraction_error=reason
+                )
+                if update.get("fallback_from"):
+                    record.update(model=update["model"], fallback_from=update["fallback_from"])
             for fact in record.get("facts", []):
                 if fact.get("candidate_id") in outcomes:
                     fact["outcome"] = outcomes[fact["candidate_id"]]
         return records
 
-    def append_deferred_extraction(self, thread_id, run_id, facts):
+    def append_deferred_extraction(self, thread_id, run_id, result=None, *, waiting_reason=None):
         with self._lock:
             self._append(
                 thread_id,
@@ -1028,7 +1032,13 @@ class TranscriptJournal:
                     "version": 1,
                     "record_type": "deferred_extraction",
                     "run_id": run_id,
-                    "facts": facts,
+                    "facts": result.facts if result else [],
+                    **(
+                        {"model": result.model, "fallback_from": result.fallback_from}
+                        if result and result.fallback_from
+                        else {}
+                    ),
+                    **({"waiting_reason": waiting_reason} if waiting_reason else {}),
                 },
             )
 

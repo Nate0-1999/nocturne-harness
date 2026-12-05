@@ -1060,3 +1060,127 @@ async def test_offline_cut_tracks_positions_configuration_and_replay(tmp_path, m
     assert notices == [(item.payload["event_uid"], deps.thread_id)]
     [record] = journal.compaction_records(thread)
     assert record["facts"] == facts and not record["extraction_deferred"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replay_failure", ["refused", "key", "notice", "empty"])
+async def test_compaction_waits_for_changed_settings_and_finishes_the_turn(
+    tmp_path, monkeypatch, replay_failure
+):
+    """A-079 and A-033 keep a successful cut usable while deferred review waits for settings."""
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    import harness.pydantic_harness_adapter as adapter
+    import harness.spine_client as client_module
+    from harness.envelope import EnvelopeFactory
+    from harness.memory_outbox import MemoryOutbox
+    from harness.spine_client import SpineClient
+
+    monkeypatch.setattr(client_module, "_RETRY_DELAYS", ())
+    deps = context()
+    thread = str(deps.thread_id)
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_thread_context(thread, "project")
+    box = MemoryOutbox(tmp_path / "box", ids=EnvelopeFactory(machine_id="mac"))
+    history = tuple(
+        msg
+        for i in range(10)
+        for msg in (
+            ModelRequest([UserPromptPart(f"Grid {i}. " + "detail " * 100)]),
+            ModelResponse([TextPart("Ready.")]),
+        )
+    )
+    if replay_failure == "empty":
+        monkeypatch.setattr(
+            adapter,
+            "_format_messages",
+            lambda messages: "Ready." if messages[-1] is history[-1] else "",
+        )
+    attempts = []
+    notifications = []
+    version = "v1"
+    reason = "Memory's extractor model was refused by the provider."
+
+    def respond(req):
+        if req.url.path.endswith("/configuration"):
+            return httpx.Response(200, json={"version": version})
+        if req.url.path.endswith("/compactions"):
+            notifications.append(req)
+            assert not journal.compaction_records(thread)[0]["extraction_deferred"]
+            return httpx.Response(
+                403, json=dict(status=403, title="Forbidden", detail="Only the owner can notify.")
+            )
+        attempts.append(req)
+        if len(attempts) == 1 and replay_failure != "refused":
+            raise httpx.ReadTimeout("offline", request=req)
+        if version == "v1" and replay_failure in ("refused", "key"):
+            return httpx.Response(
+                503,
+                json=dict(
+                    status=503,
+                    title="Unavailable",
+                    detail=reason
+                    if replay_failure == "refused"
+                    else "Memory extraction needs SPINE_OPENAI_API_KEY.",
+                ),
+                headers={"X-Extractor-Configuration": version},
+            )
+        return httpx.Response(
+            200,
+            json=dict(
+                thread=thread,
+                tail=RecordingEmitter().run_id,
+                cards=[],
+                duplicate_count=0,
+                model="configured",
+                fallback_from="selected",
+                facts=[dict(body="Grid paper.", outcome={"status": "admitted"})],
+            ),
+        )
+
+    async with SpineClient(
+        "http://fixture", "test", transport=httpx.MockTransport(respond)
+    ) as client:
+        client.on_busy = AsyncMock()
+        agent = HarnessAgent(settings(), model=FunctionModel(lambda *_: None))
+        service = ExtractionService(
+            journal=journal,
+            outbox=box,
+            agent=agent,
+            spine=client,
+            principal_id="owner",
+            machine_id="mac",
+        )
+        runner = PydanticAITurnRunner(agent, lambda _: deps, extraction=service)
+        outcome = await runner.run(
+            thread_id=thread, prompt="/compact", message_history=history, emit=RecordingEmitter()
+        )
+        assert outcome.stop_reason.value == "end_turn" and not outcome.error_message
+        client.on_busy.assert_not_awaited()
+        if replay_failure == "empty":
+            assert not notifications and not box.waiting()
+            return
+        if replay_failure == "refused":
+            assert reason in journal.compaction_records(thread)[0]["extraction_error"]
+
+        async def deliver(item):
+            await service.replay(item.payload)
+
+        if replay_failure in ("key", "refused"):
+            assert await box.flush(deliver) == 0
+            n = len(attempts)
+            assert await box.flush(deliver) == 0 and len(attempts) == n
+            [record] = journal.compaction_records(thread)
+            assert (
+                record["extraction_deferred"]
+                and ("key" if replay_failure == "key" else "refused") in record["extraction_error"]
+            )
+            version = "v2"
+        assert await box.flush(deliver) == 1 and len(notifications) == 1
+        [done] = journal.compaction_records(thread)
+        assert (done["model"], done["fallback_from"]) == ("configured", "selected")
+        assert (
+            done["facts"] and not done["extraction_deferred"] and not done.get("extraction_error")
+        )

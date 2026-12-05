@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from harness.envelope import EnvelopeFactory
 from harness.spine_client import (
+    ExtractorSettingsError,
+    ExtractorSettingsUnchanged,
     ProblemDetail,
     SpineBusyError,
     SpineClientError,
@@ -149,6 +151,12 @@ class MemoryOutbox:
             item = QueuedWrite.model_validate_json(path.read_text("utf-8"))
             try:
                 refusal = await push(item)
+            except ExtractorSettingsUnchanged:
+                continue
+            except ExtractorSettingsError as exc:
+                item.payload["blocked_configuration"] = exc.configuration
+                self._write(path, item.model_dump_json())
+                continue
             except SpineClientError as exc:
                 if not palace_refused(exc):
                     break

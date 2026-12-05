@@ -152,6 +152,7 @@ def test_client_exposes_all_spine_routes() -> None:
         "conversation_extraction",
         "extractor_model_policy",
         "extraction_idle_cutoff",
+        "extractor_configuration",
         "create_extraction",
         "backfill_projects",
         "create_seed",

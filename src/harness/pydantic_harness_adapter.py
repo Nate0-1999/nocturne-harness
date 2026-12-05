@@ -87,6 +87,7 @@ from harness.project_path import project_environment, repository_root
 from harness.shell_fence import deny_paths, linux_fence, network_filter
 from harness.spine_client import (
     ExtractorKeyMissing,
+    ExtractorSettingsError,
     SpineClientError,
     SpineResponseError,
     SpineTransportError,
@@ -1481,6 +1482,7 @@ class _MemoryStrategy:
             ],
         )
         deferred = False
+        extracted = False
         extraction_error = None
         event_uid = generate_ulid()
         try:
@@ -1499,16 +1501,29 @@ class _MemoryStrategy:
                 raise
             if not dropped:
                 return messages
-            if isinstance(exc, ExtractorKeyMissing):
+            if isinstance(exc, ExtractorSettingsError):
                 extraction_error = exc.public_message
-            else:
+            queued = [message for message in segment.messages if message.id in dropped]
+            if queued and not isinstance(exc, ExtractorKeyMissing):
                 if owner.service._outbox is None:
                     raise
+                payload = {
+                    "segment": segment.model_copy(update={"messages": queued}).model_dump(
+                        mode="json", exclude_none=True
+                    ),
+                    "event_uid": event_uid,
+                }
+                if isinstance(exc, ExtractorSettingsError):
+                    payload["blocked_configuration"] = exc.configuration
+                owner.service._outbox.enqueue(
+                    "extraction", "Conversation waiting for memory extraction", payload
+                )
                 deferred = True
             result = ConversationResult(
                 thread=thread, tail=owner.emit.run_id, cards=[], duplicate_count=0
             )
         else:
+            extracted = True
             if summarized:
                 engine.summary = result.working_summary + "\n\n" + "\n".join(result.open_loops)
                 proposed = await engine.compact(messages, ctx)
@@ -1518,21 +1533,6 @@ class _MemoryStrategy:
                 dropped = summarized_drops
         if not dropped:
             return messages
-        if deferred:
-            queued = segment.model_copy(
-                update={"messages": [m for m in segment.messages if m.id in dropped]}
-            )
-            if queued.messages:
-                owner.service._outbox.enqueue(
-                    "extraction",
-                    "Conversation waiting for memory extraction",
-                    {
-                        "segment": queued.model_dump(mode="json", exclude_none=True),
-                        "event_uid": event_uid,
-                    },
-                )
-            else:
-                deferred = False
         owner.completed = True
         owner.history = proposed
         generation = result.policy
@@ -1549,6 +1549,11 @@ class _MemoryStrategy:
                 "strategy": strategy,
                 "extraction_deferred": deferred,
                 **({"extraction_error": extraction_error} if extraction_error else {}),
+                **(
+                    {"model": result.model, "fallback_from": result.fallback_from}
+                    if result.fallback_from
+                    else {}
+                ),
                 "span": [
                     {"id": f"m{index}", "text": text, "kept": f"m{index}" not in dropped}
                     for index, message in enumerate(history)
@@ -1584,7 +1589,7 @@ class _MemoryStrategy:
                 "strategy": strategy,
             }
         )
-        if deferred or extraction_error:
+        if not extracted:
             return proposed
         try:
             await owner.service.notify_compaction(event_uid, ctx.deps.thread_id, transcript, result)
