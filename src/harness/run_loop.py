@@ -546,6 +546,12 @@ class RunLoop:
             self._transcript_journal.append_thread_location(thread_id, canonical)
         state.current_location = canonical
 
+    async def thread_snapshot(self, thread_id: str) -> Envelope | None:
+        """Read a module's journal without changing the active browser subscription."""
+        async with self._lock:
+            state = self._threads.get(thread_id)
+            return self._snapshot_envelope(thread_id, state) if state is not None else None
+
     async def publish_thread_snapshot(self, thread_id: str) -> None:
         """Publish current durable thread context after an out-of-band tool move."""
 

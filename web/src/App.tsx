@@ -1427,6 +1427,7 @@ function RackModuleFrame({
   const [dragging, setDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [boundThread, setBoundThread] = useState<string | null>(null)
+  const conversationContext = { instanceId, spatialContext, attunement: scope === 'ATTUNED' ? attunement : null }
   const isDocked = manifest.slot === 'panel'
   const isStrip = manifest.slot === 'strip'
   const usesTemplate = isDocked || isStrip
@@ -1635,6 +1636,7 @@ function RackModuleFrame({
             focusedSettings={conversationMode === 'focused' && <RackPluginIframe manifest={manifest} theme={theme}
               instanceId={instanceId} attunement={scope === 'ATTUNED' ? attunement : null} conversationMode="focused" settingsOnly />}
             voiceTarget={boundThread}
+            conversationContext={conversationContext}
             theme={theme}
           />
           {onRemove !== undefined && (
@@ -1700,7 +1702,7 @@ function RackModuleFrame({
         )
       })}
       <div className="rack-module__content">
-        {conversationMode === 't3' ? <T3Conversation onBound={setBoundThread}
+        {conversationMode === 't3' ? <T3Conversation {...conversationContext} onBound={setBoundThread}
           gate={showReview && <RackPluginIframe manifest={RACK_MANIFESTS.gate} theme={theme} isRegressionFixture={isRegressionFixture} />} /> : <RackPluginIframe
           key={`${instanceId}:${scope}:${attunement?.source_instance_id ?? 'none'}`}
           instanceId={instanceId}
@@ -1724,7 +1726,7 @@ function RackSettingsControl({
   onOpenChange,
   attunementControl,
   namedStackSelected = false,
-  conversationMode, onMode, threadLabel, focusedSettings, voiceTarget, theme,
+  conversationMode, onMode, threadLabel, focusedSettings, voiceTarget, conversationContext, theme,
 }: {
   manifest: RackModuleManifest
   scope: RackScope
@@ -1737,6 +1739,7 @@ function RackSettingsControl({
   focusedSettings?: ReactNode
   threadLabel?: string
   voiceTarget?: string | null
+  conversationContext?: Pick<RackModuleFrameProps, 'instanceId' | 'spatialContext' | 'attunement'>
   theme?: ThemeId
 }) {
   const [open, setOpen] = useState(false)
@@ -1814,7 +1817,7 @@ function RackSettingsControl({
             </div>
           </>}
           {conversationMode === 't3' && theme && <RackPluginIframe manifest={manifest} theme={theme}
-            conversationMode="t3" voiceTarget={voiceTarget} onVoiceActive={setVoiceActive} />}
+            {...conversationContext} conversationMode="t3" voiceTarget={voiceTarget} onVoiceActive={setVoiceActive} />}
           {open && scopeControls}
           {focusedSettings}
           {open && conversationMode !== 't3' && <div>Thread · {threadLabel}</div>}

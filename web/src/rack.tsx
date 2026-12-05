@@ -642,7 +642,6 @@ function dispatchRackAction<Action extends RackAction>(
           action.proposed_response,
         )) as Promise<RackActionResult<Action>>
       case 't3.voice':
-        if (getRackSnapshot().selectedThreadId !== action.thread_id) throw new Error('Pick the speech target again.')
         return fetchJson('/v1/t3/front/voice', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({thread: action.thread_id, message_id: action.message_id, text: action.text}),
@@ -1141,15 +1140,22 @@ export function createHostPluginApi(
   const selection = spatialContext === null
     ? rackSelectionSurface
     : spatialSelectionSurface(spatialContext)
+  let lastHost: RackSnapshot | undefined
+  let projected: RackSnapshot
+  const getSnapshot = () => {
+    const snapshot = getRackSnapshot()
+    if (lastHost !== snapshot) {
+      const selectedInStack = manifest.id === 'conversation' && attunement?.kind === 'stack'
+        && snapshot.selectedThreadId !== null && attunement.thread_ids.includes(snapshot.selectedThreadId)
+      projected = contextualRackSnapshot(snapshot, attunement, attuned, ownsAttunementSource || selectedInStack)
+      lastHost = snapshot
+    }
+    return projected
+  }
   return {
     manifest,
     events: {
-      getSnapshot: () => {
-        const snapshot = getRackSnapshot()
-        const selectedInStack = manifest.id === 'conversation' && attunement?.kind === 'stack'
-          && snapshot.selectedThreadId !== null && attunement.thread_ids.includes(snapshot.selectedThreadId)
-        return contextualRackSnapshot(snapshot, attunement, attuned, ownsAttunementSource || selectedInStack)
-      },
+      getSnapshot,
       subscribeState: subscribeRackState,
       subscribe(listener) {
         return subscribeRackEnvelopes((event) => {
@@ -1168,6 +1174,9 @@ export function createHostPluginApi(
       async dispatch<Action extends RackAction>(action: Action) {
         if (!(manifest.actions as readonly string[]).includes(action.type)) {
           throw new Error(`${manifest.id} is not permitted to dispatch ${action.type}`)
+        }
+        if (action.type === 't3.voice' && getSnapshot().selectedThreadId !== action.thread_id) {
+          throw new Error('Pick the speech target again.')
         }
         // WALL registry / ADR026: a control binds descriptors, never a free-hand write.
         if (action.type === 'parameter.write' && !manifest.bindings?.includes(action.parameter_id)) {

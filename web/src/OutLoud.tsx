@@ -246,9 +246,9 @@ export function OutLoud({ field, voiceDraft, journal, response = '', responseId,
           }
         }}>{playback !== 'idle' && !listenBlocked ? 'Interrupt and listen' : phase === 'listening' && !listenBlocked ? 'Stop listening' : 'Listen'}</Button>
         {playback === 'idle' && <ReadingSpeed />}
-        <small role="status">{listenBlocked && !blocked && responding ? 'Listening resumes after this reply.'
+        <small role="status">{playback === 'paused' ? 'Reading paused.' : playback === 'reading' ? 'Reading aloud…'
+          : listenBlocked && !blocked && responding ? 'Listening resumes after this reply.'
           : blocked ? 'Waiting for the conversation…'
-          : playback === 'paused' ? 'Reading paused.' : playback === 'reading' ? 'Reading aloud…'
           : responding && phase === 'idle' ? 'Reply running. Tap Listen to dictate.' : status}</small>
       </>}
     </div>

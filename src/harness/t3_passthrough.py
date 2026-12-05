@@ -171,9 +171,16 @@ class T3PassThrough:
             if lengths:
                 await _copy_length(reader, up_writer, int(lengths[0]))
             await up_writer.drain()
-            status, answer = _parse(await up_reader.readuntil(b"\r\n\r\n"))
+            while True:
+                status, answer = _parse(await up_reader.readuntil(b"\r\n\r\n"))
+                code = int(status.split()[1])
+                if not 100 <= code < 200 or code == 101:
+                    break
+                # Informational headers end here. The final response has its own framing.
+                writer.write(_join(status, answer))
+                await writer.drain()
             answer = hosting_answer(answer, self.page)
-            upgraded = status.split()[1:2] == [b"101"]
+            upgraded = socket and code == 101
             if not upgraded:
                 answer = [(n, v) for n, v in answer if n.lower() != b"connection"]
                 answer.append((b"Connection", b"close"))
@@ -186,7 +193,7 @@ class T3PassThrough:
                 finally:
                     back.cancel()
                     await asyncio.gather(back, return_exceptions=True)
-            elif first.startswith(b"HEAD ") or status.split()[1] in {b"204", b"304"}:
+            elif first.startswith(b"HEAD ") or code in {101, 204, 304}:
                 return
             elif (
                 b",".join(_values(answer, b"transfer-encoding")).lower().rsplit(b",", 1)[-1].strip()

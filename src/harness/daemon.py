@@ -1570,6 +1570,14 @@ def create_dev_app(
         async def front_frame_state():
             return {"running": front.running, "prompt": front.last_prompt}
 
+        @app.post("/v1/t3/front/state")
+        async def scoped_front_state(request: Request, thread: UUID):
+            frame_parent(request)
+            return {
+                **await front_frame_state(),
+                "snapshot": await loop.thread_snapshot(str(thread)),
+            }
+
         @app.post("/v1/t3/front/voice")
         async def send_front_voice(request: Request, voice: T3VoicePrompt):
             frame_parent(request)

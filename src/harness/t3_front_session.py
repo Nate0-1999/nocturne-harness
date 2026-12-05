@@ -13,7 +13,7 @@ from harness.transcript import DamagedConversation
 MODELS = {
     "models": {
         "currentModelId": "default",
-        "availableModels": [{"modelId": "default", "name": "Osimos home strategy"}],
+        "availableModels": [{"modelId": "default", "name": "Osimos picks the model"}],
     }
 }
 

@@ -139,6 +139,7 @@ export interface HarnessStoreState extends PersistedHarnessState {
   clearTransportError: (source: string) => void
   clearError: (threadId?: string) => void
   receiveEnvelope: (envelope: Envelope) => boolean
+  receiveBackgroundSnapshot: (envelope: Envelope) => void
 }
 
 function emptyThreadState(): ThreadState {
@@ -970,6 +971,15 @@ export const useHarnessStore = create<HarnessStoreState>()(
             projectConflictAwaitingSnapshot: false,
           })),
         }))
+      },
+
+      receiveBackgroundSnapshot: (envelope) => {
+        const id = envelope.thread_id
+        const state = get()
+        if (!id || id === state.selectedThreadId || !state.threads[id]) return
+        const event = decodeServerEnvelope(envelope)
+        if (event?.type !== 'thread.snapshot') return
+        set({ threads: { ...state.threads, [id]: replaceFromSnapshot(event.payload, state.threads[id]) } })
       },
 
       receiveEnvelope: (envelope) => {

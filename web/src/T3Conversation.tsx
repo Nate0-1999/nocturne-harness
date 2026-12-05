@@ -1,36 +1,47 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { BoundaryCards } from './SymphonyDeck'
 import { OutLoud } from './OutLoud'
 import { Button } from './kit'
 import {
   createHostPluginApi, getRackSnapshot, RackApiProvider, RACK_MANIFESTS,
-  useRackHostSnapshot, useRackPlugin, useRackSnapshot,
+  useRackPlugin, useRackSnapshot,
 } from './rack'
+import type { AttunementTarget } from './attunement'
+import type { SpatialSelectionContext } from './spatialSelection'
+import type { Envelope } from './protocol'
+import { useHarnessStore } from './store'
 import { harnessClient } from './socket'
 import { distinctThreadTitles } from './threadTitles'
 
-const host = createHostPluginApi(RACK_MANIFESTS.conversation)
-const api = { ...host, events: { ...host.events, getSnapshot: getRackSnapshot } }
 const needsThread = 'Send a message in T3 or pick a thread in Threads first.'
 type Prompt = { id: string; thread: string }
 
-export function T3Conversation({ onBound, gate }: { onBound: (id: string | null) => void; gate: ReactNode }) {
-  const snapshot = useRackHostSnapshot()
+export function T3Conversation({ onBound, gate, instanceId, spatialContext = null, attunement = null }: {
+  onBound: (id: string | null) => void
+  gate: ReactNode
+  instanceId?: string
+  spatialContext?: SpatialSelectionContext | null
+  attunement?: AttunementTarget | null
+}) {
+  const api = useMemo(() => createHostPluginApi(RACK_MANIFESTS.conversation, spatialContext, instanceId, attunement),
+    [spatialContext, instanceId, attunement])
+  const snapshot = useSyncExternalStore(api.events.subscribeState, api.events.getSnapshot)
+  const globalSelected = useHarnessStore(state => state.selectedThreadId)
   const selected = snapshot.selectedThreadId
-  const ready = selected !== null && snapshot.threads[selected]?.awaitingSnapshot === false
+  const background = selected !== globalSelected ? selected : null
+  const ready = selected !== null && (background !== null || snapshot.threads[selected]?.awaitingSnapshot === false)
   const target = ready ? selected : null
-  const [screen, setScreen] = useState<{url: string; load: number; generation: string} | null>(null)
+  const [screen, setScreen] = useState<{url: string; load: number} | null>(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const at = useRef<string | null>(null)
   const picked = useRef<string | null>(null)
   const cursor = useRef<string | null>(null)
   const paired = screen !== null
-  const generation = screen?.generation
+  const generation = useRef<string | null>(null)
 
   useEffect(() => {
     const pick = (event: Event) => {
-      at.current = null
       picked.current = (event as CustomEvent<string>).detail
       setRetry(n => n + 1)
     }
@@ -39,26 +50,29 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
   }, [])
 
   useEffect(() => {
-    if (paired && (target === null || at.current === target)) return
+    if (generation.current && (target === null || (at.current === target && picked.current !== target))) return
     let active = true
     const query = new URLSearchParams()
     if (target) query.set('thread', target)
     if (target && target === picked.current) query.set('picked', 'true')
-    if (paired) query.set('paired', 'true')
-    if (generation) query.set('generation', generation)
+    if (generation.current) {
+      query.set('paired', 'true')
+      query.set('generation', generation.current)
+    }
     fetch('/v1/t3/front/frame?' + query, { method: 'POST' }).then(async res => {
       const result = await res.json()
       if (!res.ok) throw new Error(result.detail || 'T3 could not start.')
       if (!active) return
-      if (generation !== result.generation) cursor.current = result.prompt?.id ?? null
-      at.current = result.bound ? target : null
+      if (generation.current !== result.generation) cursor.current = result.prompt?.id ?? null
+      generation.current = result.generation
+      at.current = target
       if (target) picked.current = null
-      onBound(at.current)
+      onBound(result.bound ? target : null)
       setError('')
-      if (result.url) setScreen(current => ({url: result.url, load: (current?.load ?? 0) + 1, generation: result.generation}))
+      if (result.url) setScreen(current => ({url: result.url, load: (current?.load ?? 0) + 1}))
     }).catch((e: Error) => { if (active) { setError(e.message); onBound(null) } })
     return () => { active = false }
-  }, [target, paired, generation, retry, onBound])
+  }, [target, retry, onBound])
 
   useEffect(() => {
     if (!paired) return
@@ -68,10 +82,13 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
       if (pending) return
       pending = true
       try {
-        const response = await fetch('/v1/t3/front/frame', { cache: 'no-store' })
+        const response = background
+          ? await fetch('/v1/t3/front/state?thread=' + encodeURIComponent(background), { method: 'POST' })
+          : await fetch('/v1/t3/front/frame', { cache: 'no-store' })
         if (!response.ok) return
-        const { running, prompt } = await response.json() as { running: boolean; prompt: Prompt | null }
+        const { running, prompt, snapshot: journal } = await response.json() as { running: boolean; prompt: Prompt | null; snapshot?: Envelope }
         if (!active) return
+        if (background && journal?.thread_id === background) useHarnessStore.getState().receiveBackgroundSnapshot(journal)
         if (!running) {
           at.current = null
           setError('T3 stopped.'); onBound(null)
@@ -82,15 +99,17 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
         const current = getRackSnapshot()
         if (!current.catalog.some(row => row.thread_id === prompt.thread && !row.archived)) return
         cursor.current = prompt.id
-        at.current = prompt.thread
-        onBound(prompt.thread)
         if (current.selectedThreadId !== prompt.thread) harnessClient.selectThread(prompt.thread)
         else if (!current.threads[prompt.thread]?.activeRun) harnessClient.requestSnapshot(prompt.thread)
+        at.current = prompt.thread
+        onBound(prompt.thread)
+        if (target !== prompt.thread) setRetry(n => n + 1)
       } finally { pending = false }
     }
+    void poll().catch(() => undefined)
     const timer = window.setInterval(() => { void poll().catch(() => undefined) }, 600)
     return () => { active = false; clearInterval(timer) }
-  }, [paired, onBound])
+  }, [paired, background, onBound, target])
 
   return <div className="t3-conversation">
     {screen && <iframe key={screen.load} title="T3" data-testid="t3-module-frame" src={screen.url}
@@ -99,10 +118,10 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
       allow="clipboard-read; clipboard-write; microphone" />}
     {!screen && !error && <p role="status">Opening T3…</p>}
     {error && <p role="status">{error} <Button type="button" onClick={() => {
-      at.current = null; setScreen(null); setError(''); setRetry(n => n + 1)
+      at.current = null; generation.current = null; setScreen(null); setError(''); setRetry(n => n + 1)
     }}>Retry</Button></p>}
     <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards /></RackApiProvider></div>
-    {gate && <div className="t3-memory" hidden={!selected || !snapshot.threads[selected]?.openGate}>{gate}</div>}
+    {gate && <div className="t3-memory" hidden={!globalSelected || !snapshot.threads[globalSelected]?.openGate}>{gate}</div>}
   </div>
 }
 
@@ -134,7 +153,7 @@ export function T3Voice() {
   }, [speaking])
   const valid = !!entry && id === bound
   const title = (id && distinctThreadTitles(snapshot.catalog.filter(row => !row.archived)).get(id)) || 'No thread selected'
-  const paused = !valid || busy || !!thread?.openGate || thread?.activeRun?.state === 'waiting_gate' || snapshot.connection !== 'connected'
+  const paused = !valid || !thread || thread.awaitingSnapshot || busy || !!thread.openGate || thread.activeRun?.state === 'waiting_gate' || snapshot.connection !== 'connected'
   const blocked = paused || !!thread?.activeRun
   function update(text: string) {
     if (draft.current !== text) messageId.current = crypto.randomUUID()

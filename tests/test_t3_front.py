@@ -267,6 +267,8 @@ async def test_native_window_reopens_its_recorded_binding_or_mints_an_osimos_id(
     )
     session.send = AsyncMock()
     await session.serve()
+    model = session.send.await_args.kwargs["result"]["models"]
+    assert model["availableModels"] == [{"modelId": "default", "name": "Osimos picks the model"}]
     if settled:
         assert session.thread == previous
         assert (
@@ -303,7 +305,22 @@ async def test_frame_pairs_again_after_the_local_front_restarts(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_front_finishes_a_length_delimited_refusal_on_a_persistent_connection(monkeypatch):
+@pytest.mark.parametrize(
+    ("method", "answer", "expected"),
+    [
+        ("GET", b"403 Forbidden\r\nContent-Length: 4\r\n\r\nStop", b"Stop"),
+        (
+            "GET",
+            b"200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-End: ok\r\n\r\n",
+            b"3\r\nabc\r\n0\r\nX-End: ok\r\n\r\n",
+        ),
+        ("HEAD", b"200 OK\r\nContent-Length: 70\r\n\r\n", b""),
+        ("GET", b"204 No Content\r\n\r\n", b""),
+        ("GET", b"304 Not Modified\r\nContent-Length: 70\r\n\r\n", b""),
+        ("GET", b"103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nend", b"end"),
+    ],
+)
+async def test_front_relays_framed_responses_on_localhost(monkeypatch, method, answer, expected):
     from unittest.mock import Mock
 
     from harness.t3_passthrough import T3PassThrough
@@ -312,16 +329,21 @@ async def test_front_finishes_a_length_delimited_refusal_on_a_persistent_connect
     relay.port = 19100
     relay.page = "http://localhost:19101"
     request = asyncio.StreamReader()
-    request.feed_data(b"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:19100\r\nConnection: Upgrade\r\n\r\n")
+    request.feed_data(
+        f"{method} / HTTP/1.1\r\nHost: localhost:19100\r\nConnection: Upgrade\r\n\r\n".encode()
+    )
     response = asyncio.StreamReader()
-    response.feed_data(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 4\r\n\r\nStop")
+    response.feed_data(b"HTTP/1.1 " + answer)
     upstream = Mock(drain=AsyncMock())
     downstream = Mock(drain=AsyncMock())
     monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(response, upstream)))
     await asyncio.wait_for(relay._relay(request, downstream), 1)
-    assert b"".join(call.args[0] for call in downstream.write.call_args_list).endswith(
-        b"\r\n\r\nStop"
-    )
+    wire = b"".join(call.args[0] for call in downstream.write.call_args_list)
+    assert wire.startswith(b"HTTP/1.1 " + answer.split(b"\r\n")[0])
+    if answer.startswith(b"103"):
+        wire = wire.split(b"\r\n\r\n", 1)[1]
+        assert wire.startswith(b"HTTP/1.1 200 OK\r\n")
+    assert wire.split(b"\r\n\r\n", 1)[1] == expected
 
 
 def test_frame_allows_both_local_spellings_when_the_daemon_has_two_windows():

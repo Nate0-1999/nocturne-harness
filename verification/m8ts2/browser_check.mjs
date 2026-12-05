@@ -64,12 +64,12 @@ async function check(name, exercise, phone = false) {
       const frame = await (await voiceFrame.elementHandle()).contentFrame()
       await frame.waitForFunction(() => !!window.recognizer, undefined, { timeout: 5000 })
     }
-    function publish(state, boundary = false) {
+    function publish(state, boundary = false, content = state ? '' : newReply) {
       assert(original, 'A real journal snapshot must arrive before injecting the test turn')
       const update = structuredClone(original)
       const prev = update.payload.messages.findLast(m => m.role === 'assistant')
       update.payload.messages.push({ ...prev, run_id: runId, message_id: runId,
-        content: state ? '' : newReply, partial: Boolean(state), events: boundary ? [{
+        content, partial: Boolean(state), events: boundary ? [{
           event_kind: 'boundary_card', card_id: 'walk', decision: 'owner_action', run_id: runId, wall: 'workspace', reason: 'Read a file', judge: 'walk', policy: 'ask',
         }] : [] })
       update.payload.active_run = state ? { run_id: runId, prompt_id: runId, state, usage: { requests: 0, input_tokens: 0, output_tokens: 0 }, queued: [] } : null
@@ -85,6 +85,79 @@ async function check(name, exercise, phone = false) {
 }
 
 try {
+  await check('R3 scope opens and speaks to the module thread', async ({ p, settings, voice, toggle, shot }) => {
+    const threads = p.frameLocator('iframe[title="Channel Stack"]')
+    const rows = threads.locator('.thread-item[data-thread-id]')
+    const pinned = await rows.nth(0).getAttribute('data-thread-id')
+    const other = await rows.nth(1).getAttribute('data-thread-id')
+    const pick = id => threads.locator(`[data-thread-id="${id}"] .thread-item__select`).press('Enter')
+    const nativeRoute = id => p.waitForFunction(id => document.querySelector('iframe[title=T3]')?.src.split('#')[0].endsWith('/' + id), id, {timeout: 6000})
+    await pick(other)
+    await nativeRoute(other)
+    await p.evaluate(id => {
+      const key = 'osimos.stage.layout.v5', layout = JSON.parse(localStorage.getItem(key))
+      const chat = layout.layers[0].modules.find(m => m.instance_id === 'conversation')
+      chat.source_thread_id = id
+      layout.scopes.conversation = 'ATTUNED'
+      localStorage.setItem(key, JSON.stringify(layout))
+    }, pinned)
+    await p.reload()
+    await nativeRoute(pinned)
+    await settings.press('Enter')
+    const title = await threads.locator(`[data-thread-id="${pinned}"] .thread-item__title`).innerText()
+    await voice.getByText('Thread · ' + title, { exact: true }).waitFor()
+    await toggle.press('Enter')
+    await voice.getByText(title, { exact: true }).waitFor()
+    await voice.locator('body').evaluate(() => new Promise(resolve => {
+      const timer = setInterval(() => { if (window.recognizer) { clearInterval(timer); resolve() } }, 25)
+    }))
+    assert.equal(await threads.locator('.thread-item--selected').getAttribute('data-thread-id'), other)
+    assert((await voice.locator('body').evaluate(() => window.heard)).length > 0)
+    await shot('attuned-voice')
+    await p.route('**/v1/t3/front/voice', route => route.fulfill({ json: {} }))
+    const sent = p.waitForRequest(r => r.url().endsWith('/v1/t3/front/voice'))
+    await voice.locator('body').evaluate(() => { window.recognizer.dictate('/move'); window.recognizer.dictate('Send') })
+    assert.equal((await sent).postDataJSON().thread, pinned)
+    await toggle.press('Enter')
+    await p.getByRole('combobox', { name: 'Conversation named stack' }).selectOption('threads')
+    await nativeRoute(other)
+    const otherTitle = await threads.locator(`[data-thread-id="${other}"] .thread-item__title`).innerText()
+    await voice.getByText('Thread · ' + otherTitle, { exact: true }).waitFor()
+    await pick(pinned)
+    await nativeRoute(pinned)
+    await settings.press('Enter')
+    await voice.getByText('Thread · ' + title, { exact: true }).waitFor()
+  })
+  for (const bound of [true, false]) {
+    await check('R3 re-pick after stop, restarted binding ' + bound, async ({ p }) => {
+      const threads = p.frameLocator('iframe[title="Channel Stack"]')
+      const row = threads.locator('.thread-item--selected')
+      const id = await row.getAttribute('data-thread-id')
+      let opens = 0
+      await p.route('**/v1/t3/front/frame*', async route => {
+        if (route.request().method() === 'GET') return route.fulfill({ json: { running: opens > 0, prompt: null } })
+        opens++
+        const url = new URL(route.request().url()); url.searchParams.delete('paired')
+        const res = await route.fetch({ url: url.href })
+        const data = await res.json()
+        await route.fulfill({ json: { ...data, bound, generation: 'new-process' } })
+      })
+      await p.getByText('T3 stopped.', { exact: false }).waitFor()
+      await row.locator('.thread-item__select').press('Enter')
+      await p.getByText('T3 stopped.', { exact: false }).waitFor({state:'hidden'})
+      if (bound) await p.locator(`iframe[src*="voice_thread=${id}"]`).waitFor({state:'attached'})
+      await p.waitForTimeout(800)
+      assert.equal(opens, 1)
+    })
+  }
+  await check('R3 streaming status reports playback first', async ({ voice, enable, publish }) => {
+    await enable()
+    publish('running', false, 'First sentence. Next sentence is streaming.')
+    await voice.getByText('Reading aloud…', { exact: true }).waitFor()
+  })
+  await check('R3 model picker explains who chooses', async ({native}) => {
+    await native.getByText('Osimos picks the model', {exact:true}).first().waitFor()
+  })
   await check('1 a new named journal reply reaches synthesis once', async ({ voice, enable, publish }) => {
     await enable()
     publish('running')
