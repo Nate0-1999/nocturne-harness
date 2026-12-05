@@ -118,12 +118,27 @@ class WorkspaceCheckpoints:
         commit, _, head = stdout.decode().strip().partition(" ")
         return commit, head or None
 
-    def _file_sizes(self, workspace: str):
+    def _check_size(self, workspace: str) -> None:
         # Git collects and sorts the untracked tree even when ls-files stdout is piped.
         # Enumerate lazily and let Git decide ignore rules for one small batch at a time.
+        unreadable = 0
+
+        def unreadable_count():
+            return f"{unreadable} unreadable " + ("entry" if unreadable == 1 else "entries")
+
+        def limit(kind):
+            detail = f" ({unreadable_count()} skipped)" if unreadable else ""
+            return CheckpointSkipped(f"exceeds the checkpoint {kind} limit{detail}.")
+
         def children(directory):
-            with suppress(FileNotFoundError, NotADirectoryError), os.scandir(directory) as entries:
-                yield from (entry for entry in entries if entry.name != ".git")
+            nonlocal unreadable
+            try:
+                with os.scandir(directory) as entries:
+                    yield from (entry for entry in entries if entry.name != ".git")
+            except PermissionError:
+                unreadable += 1
+            except (FileNotFoundError, NotADirectoryError):
+                pass
 
         pending = [children(workspace)]
 
@@ -135,8 +150,12 @@ class WorkspaceCheckpoints:
                 else:
                     yield entry
 
+        inspected = size = 0
         try:
             while batch := list(islice(entries(), 256)):
+                inspected += len(batch)
+                if inspected > self.max_files:
+                    raise limit("file-count")
                 names = ["./" + os.path.relpath(e.path, workspace) for e in batch]
                 ignored = self._git(
                     workspace,
@@ -155,21 +174,19 @@ class WorkspaceCheckpoints:
                         ):
                             pending.append(children(entry.path))
                         else:
-                            yield entry.stat(follow_symlinks=False).st_size
+                            size += entry.stat(follow_symlinks=False).st_size
+                            if size > self.max_bytes:
+                                raise limit("size")
+                    except PermissionError:
+                        unreadable += 1
                     except (FileNotFoundError, NotADirectoryError):
                         continue
         finally:
             for directory in pending:
                 directory.close()
 
-    def _check_size(self, workspace: str) -> None:
-        size = 0
-        for count, length in enumerate(self._file_sizes(workspace), 1):
-            size += length
-            if size > self.max_bytes:
-                raise CheckpointSkipped("exceeds the checkpoint size limit.")
-            if count > self.max_files:
-                raise CheckpointSkipped("exceeds the checkpoint file-count limit.")
+        if unreadable:
+            raise CheckpointSkipped(f"contains {unreadable_count()}.")
 
     @contextmanager
     def _index(self, workspace: str):

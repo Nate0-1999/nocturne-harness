@@ -1412,6 +1412,131 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("position", ["first", "queued"])
+async def test_capture_error_still_answers_and_drains_fifo(tmp_path, monkeypatch, position):
+    """ADR-016: a failed capture must allow the affected turn and its successor to complete."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    store = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    journal = TranscriptJournal(tmp_path / "journal")
+    runner, sink = BlockingRunner(), Sink()
+    loop = RunLoop(runner, factory(Ids()), checkpoints=store, transcript_journal=journal)
+    await loop.request_snapshot("thread", sink, workspace_root=str(tmp_path))
+    failed_id = ulid(1 if position == "first" else 2)
+
+    async def capture(path, message):
+        if failed_id in message:
+            raise OSError("injected capture failure")
+        return "abc", None
+
+    monkeypatch.setattr(store, "capture", capture)
+    await loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first")
+    await runner.first_started.wait()
+    await loop.submit(thread_id="thread", prompt_id=ulid(2), prompt="queued")
+    await loop.submit(thread_id="thread", prompt_id=ulid(3), prompt="last")
+    runner.release_first.set()
+    try:
+        await wait_for_done(sink, 3)
+        messages = journal.current_thread("thread").messages
+        user = next(m for m in messages if m["message_id"] == failed_id)
+        assert "checkpoint" not in user
+        answer = next(m for m in messages if m["message_id"] == user["run_id"])
+        (notice,) = [
+            e["message"] for e in answer["events"] if e["event_kind"] == "checkpoint_skipped"
+        ]
+        assert "This turn has no rewind point because" in notice and "\n" not in notice
+        assert not loop._threads["thread"].queued
+        await loop.rewind("thread", ulid(3), "conversation")
+    finally:
+        await loop.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["removed", "replaced", "active"])
+@pytest.mark.parametrize("queued", [False, True])
+async def test_checkpoint_completion_rechecks_its_reserved_turn(
+    tmp_path, monkeypatch, change, queued
+):
+    """ADR-016: a superseded capture cannot publish a rewind or consume another reserved turn."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    store = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def capture(path, message):
+        if ulid(2) in message:
+            entered.set()
+            await release.wait()
+        return "abc", None
+
+    monkeypatch.setattr(store, "capture", capture)
+    runner, sink = BlockingRunner(), Sink()
+    loop = RunLoop(runner, factory(Ids()), checkpoints=store)
+    await loop.request_snapshot("thread", sink, workspace_root=str(tmp_path))
+    state = loop._threads["thread"]
+    stale = dict(thread_id="thread", prompt_id=ulid(2), prompt="stale")
+    if queued:
+        await loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first")
+        await runner.first_started.wait()
+        driver = state.active.task
+        await loop.submit(**stale)
+        runner.release_first.set()
+    else:
+        driver = asyncio.create_task(loop.submit(**stale))
+    await asyncio.wait_for(entered.wait(), 2)
+    async with loop._lock:
+        turn = state.queued[0]
+        if change == "active":
+            state.active = SimpleNamespace(task=None)
+        else:
+            state.queued.popleft()
+            if change == "replaced":
+                state.queued.append(replace(turn, prompt_id=ulid(3)))
+        reserved = tuple(state.queued)
+    try:
+        release.set()
+        await driver
+        assert tuple(state.queued) == reserved
+        assert "checkpoint" not in turn.user_message
+        assert sum(m.type is MessageType.RUN_STARTED for m in sink.messages) == int(queued)
+    finally:
+        state.active = None
+        await loop.close()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_waits_for_first_checkpoint(tmp_path, monkeypatch):
+    """ADR-016: the daemon must drain a first checkpoint before releasing its working state."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    store = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def capture(path, message):
+        entered.set()
+        await release.wait()
+        return "abc", None
+
+    monkeypatch.setattr(store, "capture", capture)
+    loop = RunLoop(RecordingRunner(), factory(Ids()), checkpoints=store)
+    await loop.request_snapshot("thread", Sink(), workspace_root=str(tmp_path))
+    submitting = asyncio.create_task(
+        loop.submit(thread_id="thread", prompt_id=ulid(1), prompt="first")
+    )
+    await entered.wait()
+    closing = asyncio.create_task(loop.close())
+    closing_again = asyncio.create_task(loop.close())
+    try:
+        done, _ = await asyncio.wait({closing, closing_again}, timeout=0.05)
+        assert not done
+    finally:
+        release.set()
+        await asyncio.gather(closing, closing_again)
+        with pytest.raises(RuntimeError, match="closed"):
+            await submitting
+
+
+@pytest.mark.asyncio
 async def test_shutdown_drains_a_queued_turns_checkpoint(tmp_path, monkeypatch):
     """ADR-016: an in-flight FIFO checkpoint must not outlive the daemon that owns it."""
     from harness.checkpoints import WorkspaceCheckpoints
@@ -1545,7 +1670,7 @@ async def test_skipped_checkpoint_still_answers_and_can_recover(tmp_path, monkey
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failure", ["catalog", "cancel", "shutdown", "prepare", "checkpoint", "start_publication"]
+    "failure", ["catalog", "cancel", "shutdown", "prepare", "start_publication"]
 )
 async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failure):
     """SPEC D.2 082 preserves a browser resend after an outage or interruption during acceptance."""
@@ -1582,9 +1707,7 @@ async def test_retry_after_failed_submit_runs_once(tmp_path, monkeypatch, failur
         async def close_during_lookup(thread_id):
             await loop.close()
 
-        if failure == "checkpoint":
-            patch.setattr(checkpoints, "capture", fail)
-        elif failure == "prepare":
+        if failure == "prepare":
             patch.setattr(loop, "_open_symphony_draft_ids", fail)
         elif failure == "shutdown":
             patch.setattr(loop, "_resolution_for_thread", close_during_lookup)

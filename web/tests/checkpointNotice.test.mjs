@@ -31,6 +31,8 @@ test('the checkpoint fallback decodes as an event and MessageRow renders it once
       receive('run.started', { run_id, prompt_id })
       receive('run.delta', delta)
       assert.equal(answer().content, '')
+      assert.deepEqual(answer().events.filter((item) => item.event_kind === 'checkpoint_skipped'),
+        reconnect ? [event, event] : [event])
       const html = renderToStaticMarkup(createElement(MessageRow, {
         threadId: thread, symphonyLaunches: new Map(), message: answer(),
       }))

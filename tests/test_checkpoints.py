@@ -1,6 +1,9 @@
+import errno
+import json
 import os
 import shutil
 import subprocess
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
@@ -64,20 +67,29 @@ async def test_other_git_lock_is_preserved(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["count", "alias", "repository", "bytes"])
-async def test_folder_limits_identify_the_folder_once(tmp_path, case):
+async def test_folder_limits_identify_the_folder_once(tmp_path, monkeypatch, case):
     """ADR-016: a folder limit gives a readable reason once even across aliases and restarts."""
     name = os.fsdecode(b"project-\xff") if case == "bytes" else "project"
     work = tmp_path / name
     try:
         work.mkdir()
     except OSError as exc:
-        if case == "bytes":
-            pytest.skip(f"filesystem cannot create a non-UTF-8 directory: {exc}")
-        raise
+        if case != "bytes" or exc.errno != errno.EILSEQ:
+            raise
+        # APFS refuses this name. Exercise the actual parent decoder and marker with
+        # exactly the ASCII JSON a POSIX worker sends for the resolved byte path.
+        import asyncio
+        from types import SimpleNamespace
+
+        reply = json.dumps(["exceeds the checkpoint size limit.", str(work)]).encode("ascii")
+        child = SimpleNamespace(returncode=2, communicate=AsyncMock(return_value=(reply, None)))
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=child))
+        (tmp_path / "shadow").mkdir()
     if case == "repository":
         subprocess.run(["git", "init", "-q", tmp_path], check=True)
-    for i in range(3):
-        (work / str(i)).write_bytes(b"abc")
+    if work.exists():
+        for i in range(3):
+            (work / str(i)).write_bytes(b"abc")
     store = WorkspaceCheckpoints(tmp_path / "shadow", max_bytes=100 if case == "count" else 1)
     store.max_files = 2
     with pytest.raises(CheckpointSkipped) as first:
@@ -94,6 +106,67 @@ async def test_folder_limits_identify_the_folder_once(tmp_path, case):
     alias.symlink_to(work, target_is_directory=True)
     with pytest.raises(CheckpointSkipped, match="^the workspace "):
         await store.capture(str(alias) + "/", "second")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["empty directories", "ignored files"])
+async def test_count_limits_directory_enumeration(tmp_path, kind):
+    """ADR-016: empty or ignored entries in a project parent must trip the named limit promptly."""
+    work = tmp_path / "projects"
+    work.mkdir()
+    (work / ".gitignore").write_text("*.cache\n")
+    for i in range(12):
+        entry = work / f"{i}.cache"
+        if kind == "empty directories":
+            (work / str(i)).mkdir()
+        else:
+            entry.touch()
+    store = WorkspaceCheckpoints(tmp_path / "shadow", max_files=4)
+    with pytest.raises(CheckpointSkipped) as skip:
+        await store.capture(str(work), "start")
+    assert str(work) in str(skip.value) and "file-count limit" in str(skip.value)
+
+
+@pytest.mark.asyncio
+async def test_tracked_bytes_under_new_ignore_rule_still_count(tmp_path):
+    """ADR-016: a later ignore rule cannot hide a tracked file that Git will still stage."""
+    work = tmp_path / "project"
+    folder = work / "output"
+    folder.mkdir(parents=True)
+    file = folder / "artifact"
+    file.write_bytes(b"small")
+    store = WorkspaceCheckpoints(tmp_path / "shadow", max_bytes=256)
+    await store.capture(str(work), "initial")
+    (work / ".gitignore").write_text("/output/\n")
+    file.write_bytes(b"a" * 512)
+    with pytest.raises(CheckpointSkipped, match="size limit"):
+        await store.capture(str(work), "too large")
+    file.write_bytes(b"changed")
+    (folder / "untracked").write_bytes(b"a" * 2048)
+    commit, _ = await store.capture(str(work), "fits")
+    assert store._git(str(work), "show", f"{commit}:output/artifact") == "changed"
+    assert "untracked" not in store._git(str(work), "ls-tree", "-r", "--name-only", commit)
+
+
+def test_unreadable_subtree_is_counted_and_other_files_still_checked(tmp_path, monkeypatch):
+    """ADR-016: a protected folder cannot hide accessible bytes or yield a partial rewind."""
+    work = tmp_path / "projects"
+    protected = work / "private"
+    protected.mkdir(parents=True)
+    store = WorkspaceCheckpoints(tmp_path / "shadow", max_bytes=64)
+    scandir = os.scandir
+
+    def guarded(path):
+        if os.path.normpath(path) == str(protected):
+            raise PermissionError(str(protected))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", guarded)
+    with pytest.raises(CheckpointSkipped, match="1 unreadable"), store._index(str(work)):
+        store._check_size(str(work))
+    (work / "large").write_bytes(b"x" * 512)
+    with pytest.raises(CheckpointSkipped, match="size limit"), store._index(str(work)):
+        store._check_size(str(work))
 
 
 def test_checkpoint_limits_reach_the_daemon(tmp_path, monkeypatch):
