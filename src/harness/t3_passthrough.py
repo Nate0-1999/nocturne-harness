@@ -7,14 +7,17 @@ Requests pass through here unchanged; the one answer becomes "only Nocturne's ow
 import asyncio
 import contextlib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _LIMIT = 64 * 1024
 
 
 def hosting_answer(headers: list[tuple[bytes, bytes]], page: str) -> list[tuple[bytes, bytes]]:
-    """Replace T3's "nobody may host this page" with "only this Nocturne page may"."""
+    """Only the two loopback names of this Osimos daemon may embed the shared front."""
     # M8TT: T3's page also names T3 Connect and Axiom; it may connect to this address alone.
-    ours = b"frame-ancestors " + page.encode("ascii") + b"; connect-src 'self'"
+    port = urlsplit(page).port
+    parents = f"http://127.0.0.1:{port} http://localhost:{port}"
+    ours = f"frame-ancestors {parents}; connect-src 'self'".encode("ascii")
     answer = []
     for name, value in headers:
         lower = name.lower()
@@ -58,6 +61,31 @@ async def _pipe(reader, writer):
             await writer.drain()
     with contextlib.suppress(OSError):
         writer.close()
+
+
+async def _copy_length(reader, writer, remaining):
+    while remaining:
+        chunk = await reader.readexactly(min(remaining, _LIMIT))
+        writer.write(chunk)
+        await writer.drain()
+        remaining -= len(chunk)
+
+
+async def _copy_chunked(reader, writer):
+    while True:
+        line = await reader.readuntil(b"\r\n")
+        size = int(line.split(b";", 1)[0].strip(), 16)
+        if size < 0:
+            raise ValueError("chunk length")
+        writer.write(line)
+        if size == 0:
+            while True:
+                trailer = await reader.readuntil(b"\r\n")
+                writer.write(trailer)
+                await writer.drain()
+                if trailer == b"\r\n":
+                    return
+        await _copy_length(reader, writer, size + 2)
 
 
 class T3PassThrough:
@@ -141,14 +169,7 @@ class T3PassThrough:
         try:
             up_writer.write(_join(first, headers))
             if lengths:
-                remaining = int(lengths[0])
-                while remaining:
-                    chunk = await reader.read(min(remaining, _LIMIT))
-                    if not chunk:
-                        raise asyncio.IncompleteReadError(b"", remaining)
-                    up_writer.write(chunk)
-                    await up_writer.drain()
-                    remaining -= len(chunk)
+                await _copy_length(reader, up_writer, int(lengths[0]))
             await up_writer.drain()
             status, answer = _parse(await up_reader.readuntil(b"\r\n\r\n"))
             answer = hosting_answer(answer, self.page)
@@ -165,6 +186,17 @@ class T3PassThrough:
                 finally:
                     back.cancel()
                     await asyncio.gather(back, return_exceptions=True)
+            elif first.startswith(b"HEAD ") or status.split()[1] in {b"204", b"304"}:
+                return
+            elif (
+                b",".join(_values(answer, b"transfer-encoding")).lower().rsplit(b",", 1)[-1].strip()
+                == b"chunked"
+            ):
+                await _copy_chunked(up_reader, writer)
+            elif length := _values(answer, b"content-length"):
+                if len(length) != 1 or not length[0].isdigit():
+                    raise ValueError("response length")
+                await _copy_length(up_reader, writer, int(length[0]))
             else:
                 await _pipe(up_reader, writer)
         finally:

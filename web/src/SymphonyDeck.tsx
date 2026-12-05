@@ -205,7 +205,7 @@ export function proposedResponseCards(
 
 /** The open thread's boundary cards and their answers. The Deck draws them, and so does the T3
  * module (M8TS): a crossing asked for from T3 is answered where the owner is looking. */
-export function BoundaryCards({ onFailure }: { onFailure: (message: string) => void }) {
+export function BoundaryCards() {
   const snapshot = useRackSnapshot()
   const { events } = useRackPlugin()
   const selected = snapshot.selectedThreadId === null
@@ -224,14 +224,25 @@ export function BoundaryCards({ onFailure }: { onFailure: (message: string) => v
     )) : []
   ))
   const [deciding, setDeciding] = useState(false)
-  const decide = (card: (typeof boundaries)[number], decision: 'allowed_once' | 'allowed_thread' | 'denied') => {
+  type Decision = 'allowed_once' | 'allowed_thread' | 'denied'
+  const [failed, setFailed] = useState<{thread: string; run: string; card: unknown; decision: Decision; message: string} | null>(null)
+  const decide = (card: (typeof boundaries)[number], decision: Decision) => {
+    const thread = snapshot.selectedThreadId
+    if (!thread) return
     setDeciding(true)
-    void events.dispatch({ type: 'boundary.decide', thread_id: snapshot.selectedThreadId!, run_id: String(card.run_id), decision })
-      .catch((error: unknown) => onFailure(failureMessage(error, 'The card was not answered. Keep your reply and try again.')))
+    setFailed(null)
+    const run = String(card.run_id)
+    void events.dispatch({ type: 'boundary.decide', thread_id: thread, run_id: run, decision })
+      .catch((error: unknown) => setFailed({ thread, run, card: card.card_id, decision,
+        message: failureMessage(error, 'The card was not answered. Try again.') }))
       .finally(() => setDeciding(false))
   }
   return boundaries.map((card) => (
     <article className="deck-proposal-card" data-testid="boundary-card" key={String(card.run_id)}>
+      {failed && failed.thread === snapshot.selectedThreadId && failed.run === card.run_id && failed.card === card.card_id && (
+        <div role="alert">{failed.message} <Button type="button" disabled={deciding}
+          onClick={() => decide(card, failed.decision)}>Retry</Button></div>
+      )}
       <h2>{card.wall === 'spend' ? 'Spend boundary · paused' : `Workspace boundary · ${String(card.wall)}`}</h2>
       <p>{String(card.reason)}</p>
       {card.wall === 'spend' ? (
@@ -370,7 +381,7 @@ export function SymphonyDeck() {
         <span>{visibleCards.length} waiting · {stacks.filter((stack) => stack.state === 'running').length} live{blockedCount > 0 && ` · ${blockedCount} blocked`}</span>
       </header>
       <p className="symphony-deck__rule" title="The longest-waiting reply stays first. Browse freely; steer the conductor here. Workers are never directly addressable.">Reply to steer the conductor.</p>
-      <BoundaryCards onFailure={setStatus} />
+      <BoundaryCards />
       {visibleCards.length === 0 ? (
         <p className="symphony-deck__empty" data-testid="deck-empty">Run a Symphony to receive replies for review.</p>
       ) : (

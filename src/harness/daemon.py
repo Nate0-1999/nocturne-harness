@@ -1544,18 +1544,25 @@ def create_dev_app(
         job_scheduler.mount(app)
 
         def frame_parent(request):
-            page = f"http://127.0.0.1:{request.scope['server'][1]}"
-            if request.headers.get("origin") != page:
+            port = request.scope["server"][1]
+            page = request.headers.get("origin")
+            if page not in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
                 raise HTTPException(403, "Open Osimos on this machine to use T3.")
             return page
 
         @app.post("/v1/t3/front/frame")
         async def open_front_frame(
-            request: Request, thread: UUID | None = None, paired: bool = False, picked: bool = False
+            request: Request,
+            thread: UUID | None = None,
+            paired: bool = False,
+            picked: bool = False,
+            generation: str | None = None,
         ):
             page = frame_parent(request)
             try:
-                return await front.frame(page, str(thread) if thread else None, paired, picked)
+                return await front.frame(
+                    page, str(thread) if thread else None, paired, picked, generation
+                )
             except T3Error as exc:
                 raise HTTPException(409, str(exc)) from None
 

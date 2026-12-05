@@ -392,11 +392,19 @@ function App() {
 function PhoneConversation() {
   const [bound, setBound] = useState<string | null>(null)
   const [voice, setVoice] = useState(false)
-  const showVoice = voice || new URLSearchParams(location.search).has('out_loud')
+  const [controlsOpen, setControlsOpen] = useState(() => new URLSearchParams(location.search).has('out_loud'))
+  const showVoice = controlsOpen || voice
+  const voiceChanged = useCallback((active: boolean) => {
+    setVoice(active)
+    if (active) setControlsOpen(false)
+  }, [])
   return <main className="phone-conversation">
     <T3Conversation onBound={setBound} gate={<RackPluginIframe manifest={RACK_MANIFESTS.gate} theme={initialTheme()} />} />
-    <div className="phone-voice" hidden={!showVoice}><RackPluginIframe manifest={RACK_MANIFESTS.conversation}
-      conversationMode="t3" voiceTarget={bound} onVoiceActive={setVoice} theme={initialTheme()} /></div>
+    <Button className="phone-voice-toggle" action="listen" iconOnly type="button" hidden={voice}
+      aria-label="Out Loud controls" aria-controls="phone-voice" aria-expanded={showVoice}
+      onClick={() => setControlsOpen(open => !open)} />
+    <div id="phone-voice" className="phone-voice" hidden={!showVoice}><RackPluginIframe manifest={RACK_MANIFESTS.conversation}
+      conversationMode="t3" voiceTarget={bound} onVoiceActive={voiceChanged} theme={initialTheme()} /></div>
   </main>
 }
 
@@ -1119,7 +1127,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
               scope={scope}
               attunement={attunement}
               namedStackSelected={scope !== 'GLOBAL' && Boolean(module.attunement_source_id)}
-              attunementControl={!attunements.sources.some((source) => source.source_instance_id === module.instance_id) && (
+              attunementControl={(module.module_id === 'conversation' || !attunements.sources.some((source) => source.source_instance_id === module.instance_id)) && (
                 <label className="rack-stack-control"><span>Named stack</span>
                   <Select
                     aria-label={`${RACK_MANIFESTS[module.module_id].name} named stack`}
@@ -1133,7 +1141,7 @@ function RackWorkspace({ isRegressionFixture }: { isRegressionFixture: boolean }
                     {module.attunement_source_id && !attunements.sources.some((source) => source.source_instance_id === module.attunement_source_id) && (
                       <option value={module.attunement_source_id}>Unavailable stack</option>
                     )}
-                    {attunements.sources.filter((source) => source.kind === 'stack').map((source) => (
+                    {attunements.sources.filter((source) => source.kind === 'stack' && source.source_instance_id !== module.instance_id).map((source) => (
                       <option key={source.source_instance_id} value={source.source_instance_id}>{source.name}</option>
                     ))}
                   </Select>
@@ -1614,6 +1622,7 @@ function RackModuleFrame({
             </span>}
           </div>
           <RackSettingsControl
+            key={conversationMode}
             manifest={manifest}
             scope={scope}
             onScopeChange={(value) => onScopeChange?.(instanceId, moduleId, value)}
@@ -1739,10 +1748,11 @@ function RackSettingsControl({
     ? 'This module always shows all accessible data.'
     : 'This module follows the nearest thread or stack.'
 
+  const visible = open || (conversationMode === 't3' && voiceActive)
+  useEffect(() => { onOpenChange?.(visible) }, [onOpenChange, visible])
+
   function toggle() {
-    const next = !open
-    setOpen(next)
-    onOpenChange?.(next)
+    setOpen(value => !value)
   }
 
   useEffect(() => {
@@ -1750,13 +1760,11 @@ function RackSettingsControl({
     const close = (event: PointerEvent) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
         setOpen(false)
-        onOpenChange?.(false)
       }
     }
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setOpen(false)
-      onOpenChange?.(false)
     }
     document.addEventListener('pointerdown', close)
     document.addEventListener('keydown', escape)
@@ -1764,10 +1772,27 @@ function RackSettingsControl({
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', escape)
     }
-  }, [onOpenChange, open])
+  }, [open])
+
+  const scopeControls = scopeAdjustable && (<>
+    <p>Choose what this module {spatial ? 'watches' : 'follows'}.</p>
+    <div className="rack-module__scope" aria-label={`${manifest.name} view`}>
+      {(['GLOBAL', 'ATTUNED'] as const).map((value) => (
+        <Button
+          key={value}
+          type="button"
+          aria-pressed={scope === value && !namedStackSelected}
+          onClick={() => onScopeChange?.(value)}
+        >
+          {value === 'GLOBAL' ? 'Everything' : spatial ? 'Nearest frame' : 'Nearest source'}
+        </Button>
+      ))}
+    </div>
+    {attunementControl}
+  </>)
 
   return (
-    <div ref={rootRef} className="rack-module__settings" data-settings-open={open || undefined}>
+    <div ref={rootRef} className="rack-module__settings" data-settings-open={visible || undefined}>
       <Button action="settings" iconOnly={!conversationMode} variant="bare"
         className="rack-module__settings-toggle"
         type="button"
@@ -1780,7 +1805,7 @@ function RackSettingsControl({
       >{conversationMode && styleName(conversationMode)}</Button>
       {conversationMode ? (
         <div className="rack-module__settings-dialog chat-settings" role="dialog" aria-label="Conversation settings"
-          hidden={!open && !(conversationMode === 't3' && voiceActive)}>
+          hidden={!visible}>
           {open && <>
             <header><strong>Conversation settings</strong><Button action="close" iconOnly onClick={toggle} aria-label="Close Conversation settings" /></header>
             <div>Chat style</div><div className="conversation-mode" role="group" aria-label="Chat style">
@@ -1790,6 +1815,7 @@ function RackSettingsControl({
           </>}
           {conversationMode === 't3' && theme && <RackPluginIframe manifest={manifest} theme={theme}
             conversationMode="t3" voiceTarget={voiceTarget} onVoiceActive={setVoiceActive} />}
+          {open && scopeControls}
           {focusedSettings}
           {open && conversationMode !== 't3' && <div>Thread · {threadLabel}</div>}
         </div>
@@ -1805,20 +1831,7 @@ function RackSettingsControl({
                   onClick={toggle}
                 />
               </header>
-              <p>Choose what this module {spatial ? 'watches' : 'follows'}.</p>
-              <div className="rack-module__scope" aria-label={`${manifest.name} view`}>
-                {(['GLOBAL', 'ATTUNED'] as const).map((value) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    aria-pressed={scope === value && !namedStackSelected}
-                    onClick={() => onScopeChange?.(value)}
-                  >
-                    {value === 'GLOBAL' ? 'Everything' : spatial ? 'Nearest frame' : 'Nearest source'}
-                  </Button>
-                ))}
-              </div>
-              {attunementControl}
+              {scopeControls}
             </>
           ) : (
             <p>{fixedCopy}</p>
@@ -3006,10 +3019,8 @@ function ChatModule() {
           <div className="composer__utility">
             <OutLoud field={composerRef}
               onSend={transmitPrompt}
-              response={messages.filter((message) => message.role === 'assistant' && !message.partial).at(-1)?.content ?? ''}
-              responseId={messages.filter((message) => message.role === 'assistant' && !message.partial).at(-1)?.message_id ?? null}
+              journal={selectedThread}
               blocked={composerDisabled || promptBusy}
-              responding={activeRun !== null}
               onDraft={(value) => {
                 setDraft(value)
                 if (selectedThreadId !== null) {

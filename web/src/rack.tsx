@@ -342,6 +342,7 @@ export const RACK_MANIFESTS: Record<RackModuleId, RackModuleManifest> = {
     streams: ['thread.snapshot', 'run.*', 'error', 'parameter.change', 'model.change'],
     actions: [
       'project.select', 'prompt.submit', 'prompt.interject', 'boundary.decide', 'draft.update', 'run.cancel', 'thread.archive', 't3.voice',
+      'rack.scope.get', 'rack.scope.set',
       'queue.load', 'queue.decide', 'thread.select', 'symphony.intervene', 'thread.rename_project',
       'thread.rewind', 'thread.compactions',
       'symphony.context', 'symphony.memory',
@@ -1143,12 +1144,12 @@ export function createHostPluginApi(
   return {
     manifest,
     events: {
-      getSnapshot: () => contextualRackSnapshot(
-        getRackSnapshot(),
-        attunement,
-        attuned,
-        ownsAttunementSource,
-      ),
+      getSnapshot: () => {
+        const snapshot = getRackSnapshot()
+        const selectedInStack = manifest.id === 'conversation' && attunement?.kind === 'stack'
+          && snapshot.selectedThreadId !== null && attunement.thread_ids.includes(snapshot.selectedThreadId)
+        return contextualRackSnapshot(snapshot, attunement, attuned, ownsAttunementSource || selectedInStack)
+      },
       subscribeState: subscribeRackState,
       subscribe(listener) {
         return subscribeRackEnvelopes((event) => {

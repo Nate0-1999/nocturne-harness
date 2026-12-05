@@ -283,7 +283,7 @@ export function RackPluginIframe({
     <iframe
       ref={frameRef}
       className="rack-plugin-frame"
-      data-testid={`rack-plugin-frame-${manifest.id}`}
+      data-testid={settingsOnly ? 'rack-plugin-frame-conversation-settings' : `rack-plugin-frame-${manifest.id}`}
       title={settingsOnly ? "Focused settings" : manifest.name}
       allow={!customPlugin && manifest.id === 'conversation' ? 'microphone; autoplay' : undefined}
       sandbox={customPlugin ? 'allow-scripts' : 'allow-scripts allow-same-origin'}

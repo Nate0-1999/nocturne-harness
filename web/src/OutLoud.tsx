@@ -4,6 +4,7 @@ import './assets/out-loud.css'
 import { Button } from './kit'
 import { ReadingSpeed } from './ReplyReader'
 import { reader, storedRate } from './speechReader'
+import type { ThreadState } from './store'
 
 // Web Speech's recognition types are not yet included in TypeScript's DOM library.
 interface Recognition extends EventTarget {
@@ -35,26 +36,27 @@ function subscribePreference(listener: () => void) {
 }
 
 /** PLAN M3OU / SD-048, SD-063: speech uses the ordinary composer and send rule. */
-export function OutLoud({ field, response, responseId, blocked, onDraft, onSend, replaceDraft = false, responding, onActiveChange, targetTitle }: {
+export function OutLoud({ field, voiceDraft, journal, response = '', responseId, blocked, listenBlocked = blocked, onDraft, onSend, replaceDraft = false, onActiveChange, targetTitle }: {
   field?: RefObject<HTMLTextAreaElement | null>
+  voiceDraft?: RefObject<string>
   onActiveChange?: (active: boolean) => void
   targetTitle?: string
-  response: string
-  responseId: string | null
+  response?: string
+  responseId?: string | null
   blocked: boolean
+  listenBlocked?: boolean
   onDraft: (text: string) => void
   onSend: () => void
   replaceDraft?: boolean
-  responding?: boolean
+  journal?: ThreadState | null
 }) {
   const supported = SpeechRecognition !== undefined && 'speechSynthesis' in globalThis
-  const { preferenceScope, selectedThreadId, threads } = useRackSnapshot()
-  const thread = selectedThreadId ? threads[selectedThreadId] : undefined
-  const chatReply = responding === undefined ? undefined : thread?.messages.filter(message => message.role === 'assistant').at(-1)
-  const replyId = responding === undefined ? (responseId && `deck:${responseId}`)
-    : chatReply && `chat:${chatReply.run_id ?? chatReply.message_id}`
+  const { preferenceScope } = useRackSnapshot()
+  const responding = Boolean(journal?.activeRun)
+  const chatReply = journal?.messages.filter(message => message.role === 'assistant').at(-1)
+  const replyId = chatReply ? `chat:${chatReply.run_id ?? chatReply.message_id}` : responseId && `deck:${responseId}`
   const replyText = chatReply?.content ?? response
-  const incoming = responding && thread?.activeRun?.run_id !== chatReply?.run_id
+  const incoming = responding && journal?.activeRun?.run_id !== chatReply?.run_id
   const playback = useSyncExternalStore(reader.subscribe, reader.phase)
   const preferenceKey = preferenceScope && !preferenceScope.endsWith(':unbound')
     ? `osimos.out-loud:${preferenceScope}` : null
@@ -91,9 +93,10 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
   function listen() {
     stop()
     const input = field?.current
-    if (!SpeechRecognition || blocked || (field && !input)) return
+    if (!SpeechRecognition || listenBlocked || (field && !input)) return
     reader.interrupt()
-    const before = replaceDraft || !input ? '' : input.value.slice(0, input.selectionStart)
+    const existing = voiceDraft?.current.trimEnd() ?? ''
+    const before = input && !replaceDraft ? input.value.slice(0, input.selectionStart) : existing ? existing + ' ' : ''
     const after = replaceDraft || !input ? '' : input.value.slice(input.selectionEnd)
     const current = new SpeechRecognition()
     recognition.current = current
@@ -181,7 +184,12 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
       removeEventListener('out-loud-finished', afterReading)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, blocked, responding, replyId])
+  }, [enabled, blocked, listenBlocked, responding, replyId])
+
+  // T3 can keep reading the active reply while it waits to accept another send.
+  useEffect(() => {
+    if (listenBlocked) stop()
+  }, [listenBlocked])
 
   useEffect(() => {
     if (!enabled || blocked) return
@@ -229,16 +237,17 @@ export function OutLoud({ field, response, responseId, blocked, onDraft, onSend,
       {enabled && targetTitle && <strong>{targetTitle}</strong>}
       {!supported && <small>This browser does not support Out Loud. Typing is available.</small>}
       {enabled && <>
-        <Button action={phase === "listening" ? "stop" : "listen"} type="button" disabled={blocked} onClick={() => {
+        <Button action={phase === "listening" && !listenBlocked ? "stop" : "listen"} type="button" disabled={listenBlocked} onClick={() => {
           if (phase === 'listening') {
             recognition.current?.stop()
             setStatus('Listening stopped.')
           } else {
             listen()
           }
-        }}>{playback !== 'idle' ? 'Interrupt and listen' : phase === 'listening' ? 'Stop listening' : 'Listen'}</Button>
+        }}>{playback !== 'idle' && !listenBlocked ? 'Interrupt and listen' : phase === 'listening' && !listenBlocked ? 'Stop listening' : 'Listen'}</Button>
         {playback === 'idle' && <ReadingSpeed />}
-        <small role="status">{blocked ? 'Waiting for the conversation…'
+        <small role="status">{listenBlocked && !blocked && responding ? 'Listening resumes after this reply.'
+          : blocked ? 'Waiting for the conversation…'
           : playback === 'paused' ? 'Reading paused.' : playback === 'reading' ? 'Reading aloud…'
           : responding && phase === 'idle' ? 'Reply running. Tap Listen to dictate.' : status}</small>
       </>}

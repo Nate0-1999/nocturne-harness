@@ -19,13 +19,14 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
   const selected = snapshot.selectedThreadId
   const ready = selected !== null && snapshot.threads[selected]?.awaitingSnapshot === false
   const target = ready ? selected : null
-  const [screen, setScreen] = useState<{url: string; load: number} | null>(null)
+  const [screen, setScreen] = useState<{url: string; load: number; generation: string} | null>(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const at = useRef<string | null>(null)
   const picked = useRef<string | null>(null)
   const cursor = useRef<string | null>(null)
   const paired = screen !== null
+  const generation = screen?.generation
 
   useEffect(() => {
     const pick = (event: Event) => {
@@ -44,19 +45,20 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
     if (target) query.set('thread', target)
     if (target && target === picked.current) query.set('picked', 'true')
     if (paired) query.set('paired', 'true')
+    if (generation) query.set('generation', generation)
     fetch('/v1/t3/front/frame?' + query, { method: 'POST' }).then(async res => {
       const result = await res.json()
       if (!res.ok) throw new Error(result.detail || 'T3 could not start.')
       if (!active) return
-      if (!paired) cursor.current = result.prompt?.id ?? null
+      if (generation !== result.generation) cursor.current = result.prompt?.id ?? null
       at.current = result.bound ? target : null
       if (target) picked.current = null
       onBound(at.current)
       setError('')
-      if (result.url) setScreen(current => ({url: result.url, load: (current?.load ?? 0) + 1}))
+      if (result.url) setScreen(current => ({url: result.url, load: (current?.load ?? 0) + 1, generation: result.generation}))
     }).catch((e: Error) => { if (active) { setError(e.message); onBound(null) } })
     return () => { active = false }
-  }, [target, paired, retry, onBound])
+  }, [target, paired, generation, retry, onBound])
 
   useEffect(() => {
     if (!paired) return
@@ -71,6 +73,7 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
         const { running, prompt } = await response.json() as { running: boolean; prompt: Prompt | null }
         if (!active) return
         if (!running) {
+          at.current = null
           setError('T3 stopped.'); onBound(null)
           return
         }
@@ -98,7 +101,7 @@ export function T3Conversation({ onBound, gate }: { onBound: (id: string | null)
     {error && <p role="status">{error} <Button type="button" onClick={() => {
       at.current = null; setScreen(null); setError(''); setRetry(n => n + 1)
     }}>Retry</Button></p>}
-    <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards onFailure={setError} /></RackApiProvider></div>
+    <div className="t3-decision"><RackApiProvider api={api}><BoundaryCards /></RackApiProvider></div>
     {gate && <div className="t3-memory" hidden={!selected || !snapshot.threads[selected]?.openGate}>{gate}</div>}
   </div>
 }
@@ -131,7 +134,8 @@ export function T3Voice() {
   }, [speaking])
   const valid = !!entry && id === bound
   const title = (id && distinctThreadTitles(snapshot.catalog.filter(row => !row.archived)).get(id)) || 'No thread selected'
-  const blocked = !valid || busy || !!thread?.openGate || !!thread?.activeRun || snapshot.connection !== 'connected'
+  const paused = !valid || busy || !!thread?.openGate || thread?.activeRun?.state === 'waiting_gate' || snapshot.connection !== 'connected'
+  const blocked = paused || !!thread?.activeRun
   function update(text: string) {
     if (draft.current !== text) messageId.current = crypto.randomUUID()
     draft.current = text; setWords(text)
@@ -146,8 +150,8 @@ export function T3Voice() {
     finally { setBusy(false) }
   }
   return <div className="t3-voice" ref={panel}>
-    <OutLoud response="" responseId={null} responding={!!thread?.activeRun}
-      blocked={!valid || busy || !!thread?.openGate || thread?.activeRun?.state === 'waiting_gate' || snapshot.connection !== 'connected'}
+    <OutLoud voiceDraft={draft} journal={valid ? thread : null}
+      blocked={paused} listenBlocked={blocked}
       onDraft={update} onSend={() => void send()} onActiveChange={setSpeaking}
       targetTitle={title} />
     {!speaking && <div>Thread · {title}</div>}

@@ -274,3 +274,63 @@ async def test_native_window_reopens_its_recorded_binding_or_mints_an_osimos_id(
         )
     else:
         assert session.session == str(uuid5(NAMESPACE_URL, "osimos:" + suffix))
+
+
+@pytest.mark.asyncio
+async def test_frame_pairs_again_after_the_local_front_restarts(tmp_path):
+    front = FrontServer(tmp_path, None, TranscriptJournal(tmp_path / "journal"), tmp_path)
+    from harness.t3_client import T3Client
+
+    first, second = T3Client(19101), T3Client(19101)
+    front.client = AsyncMock(side_effect=[first, second, second, second])
+    front.through.start = AsyncMock()
+    front.browser_url = AsyncMock(return_value="local-pairing-url")
+    before = await front.frame("http://localhost:19100", None, False)
+    legacy = await front.frame("http://localhost:19100", None, True)
+    assert legacy["url"] == "local-pairing-url"
+    restarted = await front.frame(
+        "http://localhost:19100", None, True, generation=before["generation"]
+    )
+    assert restarted["url"] == "local-pairing-url"
+    assert restarted["generation"] != before["generation"]
+    current = await front.frame(
+        "http://localhost:19100", None, True, generation=restarted["generation"]
+    )
+    assert current["url"] is None
+    assert front.browser_url.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_front_finishes_a_length_delimited_refusal_on_a_persistent_connection(monkeypatch):
+    from unittest.mock import Mock
+
+    from harness.t3_passthrough import T3PassThrough
+
+    relay = T3PassThrough()
+    relay.port = 19100
+    relay.page = "http://localhost:19101"
+    request = asyncio.StreamReader()
+    request.feed_data(b"GET /ws HTTP/1.1\r\nHost: 127.0.0.1:19100\r\nConnection: Upgrade\r\n\r\n")
+    response = asyncio.StreamReader()
+    response.feed_data(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 4\r\n\r\nStop")
+    upstream = Mock(drain=AsyncMock())
+    downstream = Mock(drain=AsyncMock())
+    monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(response, upstream)))
+    await asyncio.wait_for(relay._relay(request, downstream), 1)
+    assert b"".join(call.args[0] for call in downstream.write.call_args_list).endswith(
+        b"\r\n\r\nStop"
+    )
+
+
+def test_frame_allows_both_local_spellings_when_the_daemon_has_two_windows():
+    from harness.t3_passthrough import hosting_answer
+
+    for page in ("http://127.0.0.1:19101", "http://localhost:19101"):
+        headers = dict(hosting_answer([], page))
+        ancestors, connections = headers[b"Content-Security-Policy"].split(b"; ")
+        assert set(ancestors.split()) == {
+            b"frame-ancestors",
+            b"http://127.0.0.1:19101",
+            b"http://localhost:19101",
+        }
+        assert connections == b"connect-src 'self'"

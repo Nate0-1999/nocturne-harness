@@ -4048,3 +4048,12 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
 .chat-settings .rack-plugin-frame[title="Focused settings"] { height: min(19rem, 42vh); }
 .focused-settings { padding: .5rem; display: grid; gap: .65rem; }
 .rack-remote--conversation:has(.focused-settings) { overflow: auto; }
+.phone-voice-toggle {
+  position: absolute;
+  right: max(.4rem, env(safe-area-inset-right));
+  top: calc(env(safe-area-inset-top) + 3rem);
+  border-radius: 50%;
+  background: var(--surface-deep);
+}
+.phone-voice { top: calc(env(safe-area-inset-top) + 5.35rem); }
+.phone-voice-toggle[hidden] { display: none; }

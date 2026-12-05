@@ -72,6 +72,10 @@ class FrontServer(T3Server):
         }
 
     async def _start(self):
+        if self.sync is not None:
+            self.sync.cancel()
+            await asyncio.gather(self.sync, return_exceptions=True)
+            self.sync = None
         if self.listener is None:
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             # macOS sockaddr_un has a 104-byte path, including the terminator.
@@ -122,9 +126,10 @@ class FrontServer(T3Server):
             + urlencode({"token": response.json()["credential"]})
         )
 
-    async def frame(self, page, thread, paired, picked=False):
+    async def frame(self, page, thread, paired, picked=False, generation=None):
         cursor = self.last_prompt
         client = await self.client()
+        paired = paired and generation == client.generation
         async with self.syncing:
             await self.through.start(urlsplit(client.origin).port, page, self.root / "frame-port")
             row = next(
@@ -142,7 +147,12 @@ class FrontServer(T3Server):
         url = self.through.origin + route if paired and native else None
         if not paired:
             url = await self.browser_url(self.through.origin, route)
-        return {"url": url, "bound": bool(native), "prompt": cursor}
+        return {
+            "url": url,
+            "bound": bool(native),
+            "prompt": cursor,
+            "generation": client.generation,
+        }
 
     async def dictate(self, thread, message_id, text):
         row = next((r for r in self.journal.catalog() if r.thread_id == thread), None)
