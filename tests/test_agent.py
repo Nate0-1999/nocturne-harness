@@ -310,7 +310,9 @@ async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -
     from harness.model_policy import ModelRoute
 
     async def listed(model):
-        return ModelRoute(model, 32_000), datetime.now(UTC)
+        return ModelRoute(model, 32_000, supported_parameters=frozenset({"top_p"})), datetime.now(
+            UTC
+        )
 
     monkeypatch.setattr(agent._router, "parse_named_model", lambda model: model)
     monkeypatch.setattr(agent._router, "load_named_route", listed)
@@ -326,13 +328,51 @@ async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -
             label="Stage name", body="The stage is lark.", kind="fact", keywords=["stage", "lark"]
         ),
         [],
+        model_settings={"top_p": 0.8, "top_k": 20},
     )
     await agent.split_seed("seed.md", "The stage is lark.")
     assert len(calls) == 2
+    assert "temperature" not in (calls[0][1].model_settings or {})
+    assert "openrouter_usage" not in (calls[0][1].model_settings or {})
+    assert calls[0][1].model_settings == {"top_p": 0.8}
     configured.model_policy_chat = "pinned:openai:changed"
     agent._models_by_name["openai:changed"] = structured_sequence_model([{"candidates": []}], calls)
     await agent.split_seed("next.md", "Another project.")
     assert len(calls) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broker", [False, True])
+async def test_seed_verdict_recovers_from_named_parameter_refusal(broker) -> None:
+    """ADR-022: a provider rejecting temperature must still return a reviewable seed verdict."""
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    requests = []
+
+    async def respond(messages, info):
+        requests.append(dict(info.model_settings or {}))
+        field = "usage" if broker else "temperature"
+        if ("openrouter_usage" if broker else field) in requests[-1]:
+            raise ModelHTTPError(400, "reasoner", {"message": f"Unsupported parameter: {field}"})
+        return ModelResponse(parts=[TextPart('{"verdict":"new","target_ids":[]}')])
+
+    agent = HarnessAgent(settings(), model=FunctionModel(respond))
+    name = "openrouter:vendor/reasoner" if broker else "openai:reasoner"
+    agent._models_by_name[name] = agent._default_model
+    result = await agent.propose_extraction_verdict(
+        ExtractionCandidateDraft(label="Fact", body="A fact.", kind="fact", keywords=["a", "b"]),
+        [],
+        model=name,
+    )
+    if broker:
+        assert requests == [
+            {"temperature": 0, "openrouter_usage": {"include": True}},
+            {"temperature": 0},
+        ]
+    else:
+        assert requests == [{"temperature": 0}, {}]
+    assert result.verdict == "new"
+    assert result.omitted_parameter == ("openrouter_usage" if broker else "temperature")
 
 
 def split_response(source: str) -> MemorySplitResponse:
