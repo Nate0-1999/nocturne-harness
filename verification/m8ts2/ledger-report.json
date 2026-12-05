@@ -7,7 +7,7 @@
     {
       "repo": "harness",
       "base": "ec85639f769484ec70634e55c9185d4a8606c71d",
-      "head": "919c72da921fdae1b35f5a8d8922a0df66ef2de7"
+      "head": "7df3a5b2c3dcdb354a37c7923e19a05488ba7369"
     }
   ],
   "unmapped": {
@@ -19,6 +19,13 @@
     "harness/tests/test_own_pages_only.py": "Regression coverage for the packet; this path runs only in tests.",
     "harness/tests/test_t3_client.py": "Regression coverage for the packet; this path runs only in tests.",
     "harness/tests/test_t3_front.py": "Regression coverage for the packet; this path runs only in tests.",
+    "harness/verification/conversation_style.mjs": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/m2st2/browser_check.mjs": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/m2st4/scenario_app.py": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/m2ux1/browser_check.mjs": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/m3fp/browser_check.mjs": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/m3fp/scenario_app.py": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/m3ou/browser_check.mjs": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
     "harness/verification/m8ts2/FL-017.png": "Packet walk evidence, regression driver or coverage bookkeeping.",
     "harness/verification/m8ts2/FL-018.png": "Packet walk evidence, regression driver or coverage bookkeeping.",
     "harness/verification/m8ts2/FL-039.png": "Packet walk evidence, regression driver or coverage bookkeeping.",
@@ -29,6 +36,10 @@
     "harness/verification/m8ts2/SHA256SUMS": "Packet walk evidence, regression driver or coverage bookkeeping.",
     "harness/verification/m8ts2/browser_check.mjs": "Packet walk evidence, regression driver or coverage bookkeeping.",
     "harness/verification/m8ts2/ledger-report.json": "Packet walk evidence, regression driver or coverage bookkeeping.",
+    "harness/verification/m8ts2/return-6/ui-canon.txt": "Full passing output of the hosted-job UI command run locally for return 6.",
+    "harness/verification/sym13/browser_check.mjs": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/sym13/scenario_app.py": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
+    "harness/verification/t3_surface.py": "Standing UI canon fixture for the desktop style switch, phone T3 surface, or data shown alongside it. It runs only in verification.",
     "harness/web/dist/assets/index-BhUJsZh9.css": "Compiled web assets from the reviewed Conversation and Stage sources, covered by the installed-wheel walks.",
     "harness/web/dist/assets/index-CNkzv5lb.js": "Compiled web assets from the reviewed Conversation and Stage sources, covered by the installed-wheel walks.",
     "harness/web/dist/assets/index-Cnn1G0h7.css": "Compiled web assets from the reviewed Conversation and Stage sources, covered by the installed-wheel walks.",
