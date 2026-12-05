@@ -4682,3 +4682,23 @@ elbow over eligible models. If the owner's pin is banned, new conversations use 
 until the ban is lifted. Established conversations retain their model. The settings show
 when the pick changed separately from the catalog date used for a saved pick. In the six
 retained observations the elbow picked six different models. Report 336 records the walk.
+
+## M8FC — No tool reads the owner's keys or sign-ins, on either host [P4.2]
+
+SD-157, ADR-015, F217, Decisions 078 and 079. One list feeds Seatbelt and bubblewrap: the env
+and vault of every home and profile Osimos knows (a pre-adoption ~/.nocturne kept for the way back still holds
+keys), each Symphony's settings file, ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube,
+~/.config/gcloud, ~/.codex, ~/.claude, ~/.claude.json, and on Linux only, the workspace files
+the read tools refuse by name: on macOS a project's own .env stays readable to the shell, as
+published, so a program that loads it starts (SD-174). No card lifts it. The owner's part of
+it also binds read, grep, find, ls, edit and write, by resolved path and with no card; edit and write need the credentials card for an
+existing workspace key file, or a new file in a key folder, as read does; a folder search
+skips key files and does not list inside a key folder; a browser page address never opens
+one. A path is compared with the list as a Mac's disk compares names, whatever its case or
+accent form, and a Symphony's settings file is on it before it exists (bubblewrap can only
+mask what exists). Seatbelt follows names, so it also refuses renaming or
+linking a listed path or a folder above it. It denies contents, not size and dates, so git
+saw a tracked .env.example as unchanged; since SD-174 only Linux lists that file. A folder is hidden for its own name only; hiding one
+for a file's name masked the model libraries' `credentials` packages and broke `import
+harness` inside the fence. A Symphony settings file no live run owns is removed at start.
+Report 383 lists what stops working and what the list does not hold.
