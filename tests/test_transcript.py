@@ -1412,6 +1412,60 @@ async def test_prompt_is_captured_before_model_resolution_failure(tmp_path: Path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["size", "time"])
+async def test_skipped_checkpoint_still_answers_and_can_recover(tmp_path, monkeypatch, limit):
+    """ADR-016: a failed snapshot must neither strand a turn nor offer a partial rewind."""
+    from harness.checkpoints import WorkspaceCheckpoints
+
+    workspace = tmp_path / "many-projects"
+    workspace.mkdir()
+    file = workspace / "work"
+    file.write_bytes(b"a" * 512)
+    checkpoints = WorkspaceCheckpoints(tmp_path / "checkpoints")
+    checkpoints.max_bytes = 256 if limit == "size" else 1024
+    checkpoints.timeout_seconds = 0.5
+    if limit == "time":
+        # A real clean filter pauses git add after the shadow index is locked.
+        (workspace / ".gitattributes").write_text("work filter=slow\n")
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "filter.slow.clean")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "sleep 1.5 && cat")
+    journal = TranscriptJournal(tmp_path / "journal")
+    sink = Sink()
+    loop = RunLoop(
+        RecordingRunner(), factory(Ids()), transcript_journal=journal, checkpoints=checkpoints
+    )
+    await loop.request_snapshot("thread", sink, workspace_root=str(workspace))
+    for n in (1, 2):
+        started = asyncio.get_running_loop().time()
+        await loop.submit(thread_id="thread", prompt_id=ulid(n), prompt="answer", sink=sink)
+        await wait_for_done(sink, n)
+        if limit == "time":
+            assert asyncio.get_running_loop().time() - started < 1.5
+        user, answer = journal.current_thread("thread").messages[-2:]
+        assert "checkpoint" not in user
+        lines = answer["content"].splitlines()
+        assert lines[-1] == "durable answer"
+        assert sum("no rewind point" in line for line in lines) == 1
+        assert ("size limit" if limit == "size" else "time limit") in lines[0]
+        if limit == "size":
+            assert (workspace.name in lines[0]) == (n == 1)
+        with pytest.raises(ValueError, match="This turn has no workspace checkpoint"):
+            await loop.rewind("thread", ulid(n), "both")
+
+    (workspace / ".gitattributes").unlink(missing_ok=True)
+    file.write_text("small")
+    (workspace / ".gitignore").write_text("ignored\n")
+    (workspace / "ignored").write_bytes(b"x" * 2048)
+    await loop.submit(thread_id="thread", prompt_id=ulid(3), prompt="again", sink=sink)
+    await wait_for_done(sink, 3)
+    file.write_text("changed")
+    await loop.rewind("thread", ulid(3), "files")
+    assert file.read_text() == "small"
+    await loop.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure", ["catalog", "cancel", "shutdown", "prepare", "checkpoint", "start_publication"]
 )

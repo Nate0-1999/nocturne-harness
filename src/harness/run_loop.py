@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 from pydantic_ai.messages import BinaryContent
 
-from harness.checkpoints import WorkspaceCheckpoints
+from harness.checkpoints import CheckpointSkipped, WorkspaceCheckpoints
 from harness.commands import model_command_text, remember_command_text
 from harness.envelope import (
     ActiveRunSnapshot,
@@ -105,6 +105,7 @@ class _Turn:
     accepted_symphony_stack_events: tuple[Mapping[str, object], ...] = ()
     swarm: SwarmRequest | None = None
     parent_id: str | None = None
+    checkpoint_notice: str | None = None
 
 
 @dataclass(slots=True)
@@ -1011,14 +1012,19 @@ class RunLoop:
         turn: _Turn,
     ) -> None:
         if self._checkpoints is not None and state.workspace_root is not None:
-            turn.user_message["checkpoint"] = {
-                "commit": self._checkpoints.capture(
+            try:
+                commit, head = await self._checkpoints.capture(
                     state.workspace_root, f"Before {turn.prompt_id}"
-                ),
-                "parent_id": turn.parent_id,
-                "location": state.current_location,
-                "head": self._checkpoints.repository_head(state.workspace_root),
-            }
+                )
+            except CheckpointSkipped as exc:
+                turn.checkpoint_notice = f"This turn has no rewind point because {exc}"
+            else:
+                turn.user_message["checkpoint"] = {
+                    "commit": commit,
+                    "parent_id": turn.parent_id,
+                    "location": state.current_location,
+                    "head": head,
+                }
         turn.user_message["state"] = "running"
         self._capture_message(
             thread_id,
@@ -1117,6 +1123,8 @@ class RunLoop:
         )
         spend_scope.__enter__()
         try:
+            if active.turn.checkpoint_notice:
+                await self._emit_text(thread_id, active, active.turn.checkpoint_notice + "\n\n")
             if (
                 model_resolution is not None
                 and model_resolution.model.startswith("subscription:")

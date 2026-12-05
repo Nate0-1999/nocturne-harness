@@ -8,6 +8,8 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from spine.model_policy import HomeModelChoices, parse_model_policy
 
+from harness.checkpoints import DEFAULT_MAX_BYTES, DEFAULT_TIMEOUT_SECONDS
+
 
 class HarnessSettings(BaseSettings):
     """Spine access, provider keys, model selection, and bounded-run defaults."""
@@ -38,6 +40,10 @@ class HarnessSettings(BaseSettings):
     model_policy_judge: str | None = None
     model_context_tokens: int | None = Field(default=None, ge=1)
     run_request_limit: int = Field(default=40, ge=1)
+    checkpoint_max_bytes: int = Field(default=DEFAULT_MAX_BYTES, gt=0)
+    checkpoint_timeout_seconds: float = Field(
+        default=DEFAULT_TIMEOUT_SECONDS, gt=0, allow_inf_nan=False
+    )
     run_total_tokens_limit: int = Field(default=500_000, ge=1)
     # F169: a model request that sends nothing this long (not even OpenRouter's keep-alive) ends.
     model_request_timeout_seconds: float = Field(default=60.0, gt=0)
