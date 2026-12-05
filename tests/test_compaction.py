@@ -18,6 +18,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.tools import Tool
 from pydantic_ai_harness.compaction import pin
+from spine.extraction.contracts import ConversationResult
 from spine.tokens import cl100k_token_count
 
 from harness.agent import HarnessAgent
@@ -31,85 +32,8 @@ from harness.context_window import (
 from harness.extraction import ExtractionService
 from harness.model_policy import ThreadModelResolution
 from harness.pydantic_harness_adapter import CompactionPolicy
-from harness.spine_client import ExtractionResponse
 from harness.transcript import TranscriptJournal
 from tests.test_agent_runtime import RecordingEmitter, context, settings
-
-
-@pytest.mark.asyncio
-async def test_extraction_retries_a_label_that_exceeds_the_palace_limit():
-    """SPEC C.4 / F130: structured-output retry repairs the label before admission."""
-    calls = []
-
-    def extract(messages, info):
-        calls.append(messages)
-        return ModelResponse(
-            [
-                TextPart(
-                    json.dumps(
-                        {
-                            "working_summary": "Finish the notebook.",
-                            "open_loops": [],
-                            "candidates": [
-                                {
-                                    "label": "x" * 74 if len(calls) == 1 else "Notebook",
-                                    "body": "The notebook is copper.",
-                                    "kind": "fact",
-                                    "keywords": ["notebook", "copper"],
-                                }
-                            ],
-                        }
-                    )
-                )
-            ]
-        )
-
-    agent = HarnessAgent(settings(), model=FunctionModel(function=extract))
-    draft = await agent.extract_thread("One notebook fact.")
-    assert draft.candidates[0].label == "Notebook"
-    assert len(calls) == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("corrected", [True, False])
-async def test_over_cap_fact_is_repaired_or_saved_within_the_cap(corrected):
-    """SPEC C.6 / v2.133 / SD-083: an over-cap fact goes back through the same prompt with the
-    owner's words, up to three rounds; then its shortest valid form is kept, never dropped."""
-    calls = []
-    receipts = []
-
-    def extract(messages, info):
-        calls.append(messages)
-        assert info.model_settings["temperature"] == 0
-        assert info.model_settings["openrouter_usage"] == {"include": True}
-        fact = {"label": "Notebook", "kind": "fact", "keywords": ["notebook", "copper"]}
-        if len(calls) == 1:
-            output = {
-                "working_summary": "Finish the notebook.",
-                "open_loops": [],
-                "candidates": [{**fact, "body": "copper " * 200}],
-            }
-        else:
-            prompt = messages[-1].parts[-1].content
-            assert prompt.startswith(
-                "This memory is too long; shorten one claim, split only independent claims."
-            )
-            body = "The notebook is copper." if corrected else "copper " * 200
-            output = {"candidates": [{**fact, "body": body}]}
-        return ModelResponse([TextPart(json.dumps(output))])
-
-    async def receipt(messages):
-        receipts.append(messages)
-
-    agent = HarnessAgent(settings(), model=FunctionModel(function=extract))
-    draft = await agent.extract_thread("One notebook fact.", on_result=receipt)
-    [candidate] = draft.candidates
-    if corrected:
-        assert candidate.body == "The notebook is copper."
-    else:
-        assert cl100k_token_count(candidate.body) <= 128
-        assert candidate.body.startswith("copper copper")
-    assert len(calls) == len(receipts) == (2 if corrected else 4)
 
 
 @pytest.mark.asyncio
@@ -120,22 +44,6 @@ async def test_real_runner_compacts_once_and_keeps_resumable_history(tmp_path, s
     summaries = []
     requests = []
 
-    def summarize(messages, info):
-        summaries.append(messages)
-        return ModelResponse(
-            parts=[
-                TextPart(
-                    json.dumps(
-                        {
-                            "working_summary": "## Intent\nFinish the copper notebook.",
-                            "open_loops": ["Check the final page."],
-                            "candidates": [],
-                        }
-                    )
-                )
-            ]
-        )
-
     async def answer(messages, info):
         requests.append(messages)
         yield "The final page is checked."
@@ -144,10 +52,18 @@ async def test_real_runner_compacts_once_and_keeps_resumable_history(tmp_path, s
         async def notify_compaction(self, event_uid, thread_id, *, record=None):
             pass
 
-        async def create_extraction(self, request):
-            return ExtractionResponse(cards=[], duplicate_count=0)
+        async def conversation_extraction(self, segment):
+            summaries.append(segment)
+            return ConversationResult(
+                thread=segment.thread,
+                tail=segment.tail,
+                cards=[],
+                duplicate_count=0,
+                working_summary="## Intent\nFinish the copper notebook.",
+                open_loops=["Check the final page."],
+            )
 
-    model = FunctionModel(function=summarize, stream_function=answer)
+    model = FunctionModel(stream_function=answer)
     agent = HarnessAgent(settings(), model=model)
     deps = context()
     journal = TranscriptJournal(tmp_path / "journal")
@@ -641,10 +557,16 @@ async def test_failure_keeps_the_correct_history_before_or_after_admission(
         raise RuntimeError("provider stopped")
 
     class Palace:
-        async def create_extraction(self, request):
+        async def conversation_extraction(self, request):
             if fail_admission:
                 raise RuntimeError("queue unavailable")
-            return ExtractionResponse(cards=[], duplicate_count=0)
+            return ConversationResult(
+                thread=request.thread,
+                tail=request.tail,
+                cards=[],
+                duplicate_count=0,
+                working_summary="The notebook is nearly done.",
+            )
 
         async def notify_compaction(self, event_uid, thread_id, *, record=None):
             pass
@@ -721,8 +643,14 @@ async def test_policy_commands_survive_restart_and_manual_compaction_bypasses_fi
         )
 
     class Palace:
-        async def create_extraction(self, request):
-            return ExtractionResponse(cards=[], duplicate_count=0)
+        async def conversation_extraction(self, request):
+            return ConversationResult(
+                thread=request.thread,
+                tail=request.tail,
+                cards=[],
+                duplicate_count=0,
+                working_summary="The notebook is nearly done.",
+            )
 
         async def notify_compaction(self, event_uid, thread_id, *, record=None):
             pass
@@ -796,13 +724,18 @@ async def test_plan_compaction_keeps_history_until_answer_after_restart(tmp_path
             pass
 
     class Service:
-        _agent, _spine, _machine_id = Agent(), Palace(), "studio"
+        _agent, _spine, _machine_id, _principal_id = Agent(), Palace(), "studio", "owner"
+        _agent.memory_max_tokens = 128
 
-        async def triage(self, thread_id, transcript, **kwargs):
-            assert "Keep the copper notebook" in transcript
-            from harness.extraction import ThreadEndResult
-
-            return ThreadEndResult(thread_id, "", "Keep the copper notebook.", [], [], 0, False)
+        async def submit(self, segment):
+            assert "Keep the copper notebook" in segment.clarification
+            return ConversationResult(
+                thread=segment.thread,
+                tail=segment.tail,
+                working_summary="Keep the copper notebook.",
+                cards=[],
+                duplicate_count=0,
+            )
 
     deps = context()
     service = Service()
@@ -845,10 +778,8 @@ async def test_compaction_memories_are_born_in_the_folders_their_facts_were_work
     """ADR-010 (SD-072): at compaction each memory carries the folder the agent stood in for
     the messages it came from — read from each request's workspace context, or a restored
     turn's stamp — never the one folder the thread happens to be in at compaction time."""
-    import re
 
     from harness.progressive_prompt import render_workspace_context
-    from harness.spine_client import SearchResponse
     from harness.toolset import AgentLocation
 
     root = tmp_path / "repo"
@@ -861,28 +792,6 @@ async def test_compaction_memories_are_born_in_the_folders_their_facts_were_work
             AgentLocation("agent-1", "machine-1", "session-1", root, folder, False)
         )
 
-    def summarize(messages, info):
-        prompt = messages[-1].parts[-1].content
-        if prompt.startswith("Candidate:"):
-            return ModelResponse(parts=[TextPart('{"verdict": "new", "target_ids": []}')])
-
-        def fact(label, said):
-            source = re.search(r"\[(m\d+)\]\nUser: " + said, prompt).group(1)
-            keywords = ["build", label.lower()]
-            return {"label": label, "body": said, "kind": "fact", "keywords": keywords,
-                    "source_message_ids": [source]}  # fmt: skip
-
-        draft = {
-            "working_summary": "## Intent\nFinish the notebook.",
-            "open_loops": [],
-            "candidates": [
-                fact("Lib", "The lib uses cffi."),
-                fact("Web", "The web build uses Vite."),
-                fact("Docs", "The docs build uses mkdocs."),
-            ],
-        }
-        return ModelResponse(parts=[TextPart(json.dumps(draft))])
-
     async def answer(messages, info):
         yield "Noted."
 
@@ -893,21 +802,13 @@ async def test_compaction_memories_are_born_in_the_folders_their_facts_were_work
         async def notify_compaction(self, event_uid, thread_id, *, record=None):
             pass
 
-        async def search(self, request):
-            return SearchResponse(results=[])
-
-        async def create_extraction(self, request):
+        async def conversation_extraction(self, request):
             self.requests.append(request)
-            return ExtractionResponse(
-                cards=[],
-                duplicate_count=0,
-                outcomes=[
-                    {"candidate_id": key, "status": "refused", "reason": "fixture refusal"}
-                    for key in request.candidate_ids
-                ],
+            return ConversationResult(
+                thread=request.thread, tail=request.tail, cards=[], duplicate_count=0
             )
 
-    model = FunctionModel(function=summarize, stream_function=answer)
+    model = FunctionModel(stream_function=answer)
     agent = HarnessAgent(settings(), model=model)
     deps = context()
     journal = TranscriptJournal(tmp_path / "journal")
@@ -954,7 +855,70 @@ async def test_compaction_memories_are_born_in_the_folders_their_facts_were_work
     )
 
     assert outcome.stop_reason.value == "end_turn", outcome.error_message
-    assert [
-        (request.origin_location, [candidate.label for candidate in request.candidates])
-        for request in palace.requests
-    ] == [(str(lib), ["Lib"]), (str(web), ["Web"]), (str(docs), ["Docs"])]
+    [request] = palace.requests
+    assert [(m.id, m.location) for m in request.messages if m.id in {"m0", "m2", "m4"}] == [
+        ("m0", str(lib)),
+        ("m2", str(web)),
+        ("m4", str(docs)),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_timed_out_memory_still_cuts_and_queues_dropped_messages(tmp_path):
+    """A-079 preserves the dropped messages for later review while the turn continues."""
+    from harness.envelope import EnvelopeFactory
+    from harness.memory_outbox import MemoryOutbox
+    from harness.spine_client import SpineTimeoutError
+
+    class Offline:
+        async def conversation_extraction(self, request):
+            raise SpineTimeoutError
+
+        async def notify_compaction(self, *args, **kwargs):
+            raise SpineTimeoutError
+
+    async def answer(messages, info):
+        yield "Still working."
+
+    agent = HarnessAgent(settings(), model=FunctionModel(stream_function=answer))
+    deps = context()
+    journal = TranscriptJournal(tmp_path / "journal")
+    journal.append_thread_context(str(deps.thread_id), "project-1")
+    outbox = MemoryOutbox(tmp_path / "outbox", ids=EnvelopeFactory(machine_id="mac"))
+    service = ExtractionService(
+        agent=agent,
+        journal=journal,
+        spine=Offline(),
+        principal_id="owner",
+        machine_id="mac",
+        outbox=outbox,
+    )
+    runner = PydanticAITurnRunner(agent, lambda _: deps, extraction=service)
+    history = tuple(
+        message
+        for i in range(10)
+        for message in (
+            ModelRequest([UserPromptPart(f"Page {i}: " + "detail " * 150)]),
+            ModelResponse([TextPart("Checked.")]),
+        )
+    )
+    emit = RecordingEmitter()
+    outcome = await runner.run(
+        thread_id=str(deps.thread_id),
+        prompt="Continue.",
+        message_history=history,
+        emit=emit,
+        model_resolution=ThreadModelResolution(
+            model=settings().chat_model, context_tokens=1000, policy="pinned"
+        ),
+    )
+    assert outcome.assistant_text == "Still working.", outcome.error_message
+    assert len(outcome.message_history) < len(history)
+    [record] = journal.compaction_records(str(deps.thread_id))
+    [queued] = outbox.waiting()
+    segment = queued.payload["segment"]
+    assert segment["reason"] == "compaction"
+    assert {m["id"] for m in segment["messages"]} == {
+        r["id"] for r in record["span"] if not r["kept"]
+    }
+    assert record["extraction_deferred"]

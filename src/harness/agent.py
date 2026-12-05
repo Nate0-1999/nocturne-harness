@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
@@ -17,6 +17,17 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage
+from spine.extraction.facts import (
+    VERDICT_INSTRUCTION,
+    ExtractionCandidateDraft,
+    ExtractionVerdictDraft,
+    RepairFailed,
+    SeedSplitDraft,
+    checked_facts,
+    checked_verdict,
+    fact_problems,
+    verdict_prompt,
+)
 from spine.tokens import cl100k_token_count
 
 from harness.commands import remember_command_text
@@ -37,7 +48,6 @@ from harness.pydantic_ai_adapter import (
     adopted_skill_capabilities,
     bundle_tool_capabilities,
 )
-from harness.pydantic_harness_adapter import COMPACTION_SUMMARY_PROMPT
 from harness.spine_client import (
     CreateMemoryConflictError,
     CreateMemoryRequest,
@@ -95,26 +105,6 @@ REMEMBER_SPLIT_GUIDANCE = (
     "Nothing was saved: the memory draft could not be completed. "
     "Your text is still in the composer; try again."
 )
-EXTRACTION_INSTRUCTION = (
-    "Compact the supplied conversation in ONE pass, following the supplied summary strategy. "
-    "Still-live context for the current work goes in working_summary and open_loops. In "
-    "candidates, keep the things an agent continuing this problem in the future would want "
-    "to know: write each as a self-contained fact sentence that names its own subject and "
-    "gets at the problem and its solution concisely. Shorten a single fact to at most 128 "
-    "cl100k_base tokens by removing repetition, keeping its meaning and qualifiers. Split "
-    "only when it contains multiple independent facts that each stand alone. "
-    "Give each independent fact its own candidate, even when "
-    "several would fit together under the cap. Keep what the user stated, decided or "
-    "corrected unless it "
-    "only mattered for the moment. Leave out step-by-step progress and common knowledge. "
-    "Never write a secret, credential, token, password or key into any field, not even to "
-    "say that one was shared. A fact you derived lists in source_message_ids the message or "
-    "tool result that verified it; a claim nothing in the conversation verified begins "
-    "with 'Unverified:'. Give "
-    "each candidate a label of at most 64 characters and 2-5 distinct lowercase keywords. "
-    "Every transcript message has an id (its message_id or its [mN] label); list in each "
-    "candidate's source_message_ids the ids of the messages its fact was drawn from."
-)
 SEED_SPLIT_INSTRUCTION = (
     "Semantically split the complete Markdown document into durable atomic memories. Preserve "
     "a stated correction as one change: keep its old and replacement values together, with "
@@ -167,49 +157,9 @@ class RememberSplitDraft(BaseModel):
     candidates: list[RememberSplitCandidate]
 
 
-class ExtractionCandidateDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    # WALL Palace writes / C.4: model retries must enforce the stored label limit.
-    label: StrictStr = Field(min_length=1, max_length=64)
-    body: StrictStr = Field(
-        description="Exactly one independently editable fact. Two properties of the same "
-        "subject are separate candidates: changing one must not require editing the other."
-    )
-    kind: Literal["fact", "preference", "procedure", "project_note", "persona"]
-    # WALL Palace writes / ADR-022: extracted candidates retain the memory keyword contract.
-    keywords: list[StrictStr] = Field(min_length=2, max_length=5)
-    # SD-072: the messages a fact came from decide the folder its memory is born in.
-    source_message_ids: list[StrictStr] = Field(
-        default_factory=list,
-        description="The ids of the transcript messages this fact was drawn from.",
-    )
-
-
 class CompactionQuestions(BaseModel):
     # WALL attention / PLAN M6CP (FL-084): ask the charged one to four questions.
     questions: list[str] = Field(min_length=1, max_length=4)
-
-
-class ExtractionDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    working_summary: StrictStr
-    open_loops: list[StrictStr]
-    # v2.133: no count cap; the curator, not the extractor, limits the Palace's growth.
-    candidates: list[ExtractionCandidateDraft]
-
-
-class SeedSplitDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    candidates: list[ExtractionCandidateDraft]
-
-
-class ExtractionVerdictDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    verdict: Literal["new", "already_known", "merge", "supersede", "contradict"]
-    target_ids: list[UUID] = Field(
-        description="For already_known, cite the existing memory containing the fact. "
-        "For merge/supersede/contradict, cite affected neighbors. Only new has no targets."
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,31 +270,11 @@ class HarnessAgent:
             # INCIDENT F047: a malformed draft is retried once, then guidance; never a write.
             retries=0,
         )
-        self._extraction_agent = Agent(
-            self._default_model,
-            output_type=PromptedOutput(ExtractionDraft),
-            instructions=EXTRACTION_INSTRUCTION,
-            name="harness-thread-extractor",
-        )
-        self._extraction_verdict_agent = Agent(
+        self._seed_verdict_agent = Agent(
             self._default_model,
             output_type=PromptedOutput(ExtractionVerdictDraft),
-            instructions=(
-                "Compare one extracted candidate with machine-fetched corpus neighbors. "
-                "Propose exactly one verdict: new, already_known, merge, supersede, or contradict. "
-                "First check whether any neighbor already contains the candidate's fact. "
-                "If so, use already_known and cite that neighbor's ID. This includes a rephrase "
-                "or just one clause of a memory containing several facts: extracting one clause "
-                "does not add information. Words like 'settled' do not make a fact new. "
-                "Otherwise, use new with no targets for an independent fact. Shared subject "
-                "words do not make different attributes the same fact. Merge only when the "
-                "candidate adds information absent from the existing fact; "
-                "supersede or contradict only when "
-                "both statements give incompatible values for the same attribute. "
-                "All target IDs must be selected from the supplied neighbors. "
-                "Return structured data only."
-            ),
-            name="harness-extraction-verdict",
+            instructions=VERDICT_INSTRUCTION,
+            name="harness-seed-verdict",
         )
         self._seed_splitter_agent = Agent(
             self._default_model,
@@ -984,122 +914,26 @@ class HarnessAgent:
             await on_result(result.all_messages())
         return result.output.questions
 
-    async def extract_thread(
-        self,
-        transcript: str,
-        *,
-        model: Model | str | None = None,
-        usage: RunUsage | None = None,
-        model_settings: ModelSettings | None = None,
-        on_result=None,
-        summary_prompt: str = COMPACTION_SUMMARY_PROMPT,
-        memory_size: int = 128,
-    ) -> ExtractionDraft:
-        """Run the tools-free cheap-model extraction pass over one durable transcript."""
-
-        if model is None:
-            model = self._default_model or await self._background_memory_model()
-        extraction_settings = {
-            **(model_settings or {}),
-            "openrouter_usage": {"include": True},
-            "temperature": 0,
-        }
-        result = await self._extraction_agent.run(
-            f"Each memory must fit {memory_size} cl100k tokens.\n"
-            + summary_prompt.replace("{messages}", transcript),
-            model=self._select_model(model),
-            usage_limits=self._usage_limits,
-            usage=usage,
-            model_settings=extraction_settings,
-        )
-        if on_result is not None:
-            await on_result(result.all_messages())
-        # INCIDENT M3EX-22: one shortening pass left a fact over the cap; v2.133 repairs instead.
-        candidates = await self._checked_facts(
-            self._extraction_agent,
-            result.output.candidates,
-            pieces_type=SeedSplitDraft,
-            model=self._select_model(model),
-            usage=usage if usage is not None else RunUsage(),
-            model_settings=extraction_settings,
-            on_result=on_result,
-            memory_size=memory_size,
-        )
-        return result.output.model_copy(update={"candidates": candidates})
-
     async def _checked_facts(
-        self,
-        agent: Agent[Any, Any],
-        facts: Sequence[Any],
-        *,
-        pieces_type: type[BaseModel],
-        model: Model,
-        usage: RunUsage,
-        model_settings: ModelSettings | None,
-        on_result=None,
-        captured_messages: list[ModelMessage] | None = None,
-        memory_size: int | None = None,
-    ) -> list[Any]:
-        """v2.133: one loop for compaction, /remember and seeds. A fact that fails a check goes
-        back through the SAME prompt with the rule it broke, up to three rounds; then the
-        shortest valid form is saved, any secret replaced. Never a silent drop, never a bare
-        refusal; only a fact that was nothing but a secret may be withdrawn."""
-
-        limit = min(
-            memory_size or self._settings.memory_max_tokens, self._settings.memory_max_tokens
-        )
-        checked: list[Any] = []
-        for fact in facts:
-            pieces = [fact]
-            for _ in range(3):
-                if not any(fact_problems(piece.body, limit) for piece in pieces):
-                    break
-                repaired: list[Any] = []
-                for piece in pieces:
-                    problems = fact_problems(piece.body, limit)
-                    if not problems:
-                        repaired.append(piece)
-                        continue
-                    try:
-                        result = await _run_structured_agent(
-                            agent,
-                            "; ".join(problems).capitalize()
-                            + ". First check whether this is one claim or several. For one "
-                            "claim, SHORTEN it to one memory, keeping its meaning and qualifiers "
-                            "and removing repetition. Reuse the original wording of schedules, "
-                            "quantities, conditions and exceptions. SPLIT only for multiple "
-                            "independently changeable claims; a duty's schedule, steps and "
-                            "exceptions stay together. Return the "
-                            "memories that replace it, each standing alone:\n"
-                            + piece.model_dump_json(exclude={"source_message_ids"}),
-                            model=model,
-                            model_settings=model_settings,
-                            usage_limits=self._usage_limits,
-                            usage=usage,
-                            captured_messages=captured_messages,
-                            output_type=pieces_type,
-                        )
-                    except UnexpectedModelBehavior:
-                        repaired.append(piece)
-                        continue
-                    if on_result is not None:
-                        await on_result(result.all_messages())
-                    replacements = [_with_sources(item, piece) for item in result.output.candidates]
-                    # A fact that was only a secret is withdrawn; any other is never dropped.
-                    if replacements or LEAVE_SECRET_OUT not in problems:
-                        repaired.extend(replacements or [piece])
-                pieces = repaired
-            checked.extend(
-                piece.model_copy(
-                    update={
-                        "body": _within_cap(
-                            _SECRET.sub("[secret left out]", piece.body.strip()), limit
-                        )
-                    }
+        self, agent, facts, *, pieces_type, model, usage, model_settings, captured_messages=None
+    ):
+        async def repair(prompt):
+            try:
+                result = await _run_structured_agent(
+                    agent,
+                    prompt,
+                    model=model,
+                    model_settings=model_settings,
+                    usage_limits=self._usage_limits,
+                    usage=usage,
+                    captured_messages=captured_messages,
+                    output_type=pieces_type,
                 )
-                for piece in pieces
-            )
-        return checked
+            except UnexpectedModelBehavior as exc:
+                raise RepairFailed from exc
+            return result.output.candidates
+
+        return await checked_facts(facts, self._settings.memory_max_tokens, repair)
 
     async def propose_extraction_verdict(
         self,
@@ -1115,8 +949,8 @@ class HarnessAgent:
 
         if model is None:
             model = self._default_model or await self._background_memory_model()
-        result = await self._extraction_verdict_agent.run(
-            f"Candidate: {candidate.model_dump_json()}\nNeighbors: {neighbors!r}",
+        result = await self._seed_verdict_agent.run(
+            verdict_prompt(candidate, neighbors),
             model=self._select_model(model),
             usage_limits=self._usage_limits,
             usage=usage,
@@ -1128,15 +962,7 @@ class HarnessAgent:
         )
         if on_result is not None:
             await on_result(result.all_messages())
-        allowed = {UUID(item["memory_id"]) for item in neighbors}
-        output = result.output
-        if any(target not in allowed for target in output.target_ids) or (
-            output.verdict == "new"
-        ) == bool(output.target_ids):
-            # WALL Palace writes / ADR-022: affect only fetched candidates. INCIDENT M3EX-22:
-            # an unusable verdict is the owner's new card, never a failed archive.
-            return ExtractionVerdictDraft(verdict="new", target_ids=[])
-        return output
+        return checked_verdict(result.output, neighbors)
 
     async def split_seed(
         self,
@@ -1277,70 +1103,6 @@ async def _run_structured_agent(
             return await run()
         finally:
             captured_messages.extend(call_messages)
-
-
-TOO_LONG = "this memory is too long; shorten one claim, split only independent claims"
-# v2.133: a fact opening on a bare pronoun leans on context it does not carry.
-_BARE_PRONOUNS = frozenset(
-    {"it", "its", "they", "them", "their", "theirs", "he", "him", "his", "she", "her", "hers"}
-)
-_LIST_ITEM = re.compile(r"(?m)^\s*(?:[-*\u2022]|\d+[.)])\s")
-# v2.133 "secrets left out": the credential shapes a fact must never carry to the Palace.
-_SECRET = re.compile(
-    r"\b(?:(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}"
-    r"|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}"
-    r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
-)
-LEAVE_SECRET_OUT = "this memory contains a secret; leave the secret out"
-
-
-def fact_problems(body: str, memory_max_tokens: int) -> list[str]:
-    """v2.133 THE CHECK BEFORE THE PALACE: fits the cap, names its own subject, one claim."""
-
-    problems = []
-    if cl100k_token_count(body) > memory_max_tokens:
-        problems.append(TOO_LONG)
-    opener = re.match(r"\W*(\w+)", body)
-    if opener is None or opener.group(1).lower() in _BARE_PRONOUNS:
-        problems.append(
-            "this memory does not name its own subject; begin it with the thing it is about"
-        )
-    if len(_LIST_ITEM.findall(body)) > 1:
-        problems.append("this memory lists several claims; give each claim its own memory")
-    if _SECRET.search(body):
-        problems.append(LEAVE_SECRET_OUT)
-    return problems
-
-
-def _within_cap(body: str, memory_max_tokens: int) -> str:
-    """The form saved when three repairs still leave a fact over the cap: its longest
-    whole-word opening that fits, ended at a sentence where one closes past halfway."""
-
-    if cl100k_token_count(body) <= memory_max_tokens:
-        return body
-    words = body.split()
-    low, high = 1, len(words)
-    while low < high:
-        middle = (low + high + 1) // 2
-        if cl100k_token_count(" ".join(words[:middle]) + "\u2026") <= memory_max_tokens:
-            low = middle
-        else:
-            high = middle - 1
-    opening = " ".join(words[:low])
-    sentence_end = max(opening.rfind(". "), opening.rfind("; "))
-    if sentence_end > len(opening) // 2:
-        return opening[: sentence_end + 1]
-    return opening + "\u2026"
-
-
-def _with_sources(piece: Any, parent: Any) -> Any:
-    """A repaired piece keeps the messages its parent fact was drawn from."""
-
-    if getattr(piece, "source_message_ids", None) == [] and getattr(
-        parent, "source_message_ids", None
-    ):
-        return piece.model_copy(update={"source_message_ids": list(parent.source_message_ids)})
-    return piece
 
 
 def _split_children(

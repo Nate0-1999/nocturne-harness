@@ -1002,16 +1002,35 @@ class TranscriptJournal:
             return []
         with self._lock:
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        delayed = {
+            row["run_id"]: row["facts"]
+            for row in rows
+            if row.get("record_type") == "deferred_extraction"
+        }
         outcomes = {}
         for row in rows:
             if row.get("record_type") == "admission_outcomes":
                 outcomes.update(row["outcomes"])
         records = [row for row in rows if row.get("record_type") == "compaction_record"]
         for record in records:
+            if record.get("run_id") in delayed:
+                record.update(facts=delayed[record["run_id"]], extraction_deferred=False)
             for fact in record.get("facts", []):
                 if fact.get("candidate_id") in outcomes:
                     fact["outcome"] = outcomes[fact["candidate_id"]]
         return records
+
+    def append_deferred_extraction(self, thread_id, run_id, facts):
+        with self._lock:
+            self._append(
+                thread_id,
+                {
+                    "version": 1,
+                    "record_type": "deferred_extraction",
+                    "run_id": run_id,
+                    "facts": facts,
+                },
+            )
 
     def append_admission_outcomes(self, thread_id: str, outcomes: dict) -> None:
         with self._lock:
@@ -1100,13 +1119,14 @@ class TranscriptJournal:
                 {"version": 1, "record_type": "return_cut", "cut": cut, "result": result},
             )
 
-    def idle_thread_ids(self, cutoff: datetime) -> list[str]:
+    def idle_thread_ids(self, cutoff: datetime, *, only: str | None = None) -> list[str]:
         """List transcript threads whose last captured message predates cutoff."""
 
         found: list[str] = []
         if not self._root.exists():
             return found
-        for path in sorted(self._root.glob("*.jsonl")):
+        paths = [self.path_for_thread(only)] if only else sorted(self._root.glob("*.jsonl"))
+        for path in paths:
             try:
                 rows = path.read_bytes().splitlines()
             except OSError:

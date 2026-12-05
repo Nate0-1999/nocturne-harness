@@ -21,6 +21,7 @@ from pydantic import (
     StrictStr,
     TypeAdapter,
 )
+from spine.extraction.contracts import ConversationExtraction, ConversationResult
 from spine.queue.contracts import ExtractionOutcome
 
 type JsonObject = dict[str, Any]
@@ -1695,6 +1696,32 @@ class SpineClient:
             json_body=_request_body(request),
         )
         return _expect_success(response, status=200, adapter=_SCORER_CONFIGURATION)
+
+    async def conversation_extraction(self, request: ConversationExtraction) -> ConversationResult:
+        response = await self._request(
+            "POST",
+            "v1/conversation-extractions",
+            json_body=request.model_dump(mode="json", exclude_none=True),
+            timeout=1800.0,
+        )
+        return _expect_success(response, status=200, adapter=TypeAdapter(ConversationResult))
+
+    async def extraction_idle_cutoff(self):
+        response = await self._request("GET", "v1/conversation-extractions/idle-cutoff")
+        return _expect_success(
+            response, status=200, adapter=TypeAdapter(dict[str, datetime | None])
+        )["cutoff"]
+
+    async def extractor_model_policy(self, principal_id: str, policy: str | None = None) -> str:
+        path = "v1/conversation-extractions/model-policy"
+        response = (
+            await self._request("GET", path, params={"principal_id": principal_id})
+            if policy is None
+            else await self._request(
+                "PUT", path, json_body={"principal_id": principal_id, "policy": policy}
+            )
+        )
+        return _expect_success(response, status=200, adapter=TypeAdapter(dict[str, str]))["policy"]
 
     async def create_extraction(self, request: ExtractionRequest) -> ExtractionResponse:
         response = await self._request("POST", "v1/extractions", json_body=_request_body(request))
