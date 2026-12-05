@@ -7,23 +7,27 @@
     {
       "repo": "harness",
       "base": "44b00b662c8e90e42267e6636b4012dd0a1da18a",
-      "head": "e4a494f6bc76dcecd61eedcc3400aa83738e688d"
+      "head": "a8ef9725db2f38df2c586806c682d7c3515b503b"
     }
   ],
   "unmapped": {
+    "harness/.env.example": "Examples of the FL-076 size and time settings.",
+    "harness/DECISIONS.md": "Rationale for FL-076 checkpoint limits.",
+    "harness/tests/test_checkpoints.py": "Regression coverage for interrupted Git, folder identification and daemon settings.",
+    "harness/tests/test_transcript.py": "Regression coverage for FL-076 when the size limit is exceeded or Git is interrupted.",
+    "harness/verification/m3fp/browser_check.mjs": "Browser regression now waits for its own frame to render the memory review before checking the control.",
+    "harness/verification/m3ou/browser_check.mjs": "Browser regression now waits for its own frame to render the memory review before checking the control.",
     "harness/verification/m8ck/FL-076.png": "Browser capture of a successful rewind.",
     "harness/verification/m8ck/FL-118.png": "Browser capture of the speech regression check.",
     "harness/verification/m8ck/SHA256SUMS": "Checksums of packet evidence.",
     "harness/verification/m8ck/ledger-report.json": "Coverage record for this packet.",
     "harness/verification/m8ck/walk.json": "Measured installed-wheel behavior.",
-    "harness/.env.example": "Examples of the FL-076 size and time settings.",
-    "harness/DECISIONS.md": "Rationale for FL-076 checkpoint limits.",
-    "harness/tests/test_transcript.py": "Regression coverage for FL-076 when the size limit is exceeded or Git is interrupted.",
-    "harness/verification/m3fp/browser_check.mjs": "Browser regression now waits for its own frame to render the memory review before checking the control.",
-    "harness/verification/m3ou/browser_check.mjs": "Browser regression now waits for its own frame to render the memory review before checking the control.",
+    "harness/web/dist/assets/index-BIFpoSPa.js": "Generated browser bundle for the message row rendering each turn's checkpoint notice once.",
+    "harness/web/dist/assets/index-CeR9Y301.js": "Superseded generated bundle removed when the return rebuilt the message row.",
     "harness/web/dist/assets/index-CNkzv5lb.js": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
-    "harness/web/dist/assets/index-CeR9Y301.js": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
-    "harness/web/dist/index.html": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118."
+    "harness/web/dist/index.html": "Generated bundle for the checkpoint notice and speech separation, covered by FL-076 and FL-118.",
+    "harness/web/tests/checkpointNotice.test.mjs": "Exercises the production decoder, store and rendered message row through a reconnect.",
+    "harness/verification/m8ck/return-1.json": "Installed wheel measurements and gate return evidence."
   },
   "unmapped_instruction": "add a row or declare no feature impact (give a reason for each path)",
   "rows": {
@@ -98,7 +102,7 @@
       "verdict": "PASS",
       "screenshot": "FL-076.png",
       "flag": "",
-      "observed": "Installed wheels, recorded model. Two oversized turns answered with a reason and no rewind control. In Focused chat, confirming Chat + files on turn two restored note.txt from Later edit to Second version, removed the later turn and returned Review the note to the composer."
+      "observed": "Installed return wheels in Focused chat. The 100,000-file folder was named on turn one only. Two recorded answers each showed one notice after reload, with no rewind action. Chat + files on turn two of the normal project restored Second version and returned Review the note to the composer."
     },
     "FL-086": {
       "label": "Both modes supported: a hands-off default with loops, judges and parallel agents, and a traditional chat mode of agent turn then human turn.",
@@ -259,7 +263,7 @@
       "verdict": "PASS",
       "screenshot": "FL-118.png",
       "flag": "",
-      "observed": "Headless Chrome with speech API doubles. Dictation filled the composer, the send word submitted it, and speech synthesis received the recorded model answer. The checkpoint notice remained visible. Physical audio was not walked."
+      "observed": "Fresh Chrome speech regression with speech API doubles. Dictation waited for send, submitted through the memory gate and spoke the recorded answer. The reconnect unit test and installed browser independently kept the checkpoint notice out of the answer."
     },
     "FL-183": {
       "label": "Agent workflows can be set up on cron jobs.",
