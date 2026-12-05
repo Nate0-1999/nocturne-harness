@@ -32,7 +32,7 @@ def write_json(path: Path, value) -> None:
     temporary.replace(path)
 
 
-async def select_memory(output: Path, spine, memory_id, *, added: bool):
+async def select_memory(output: Path, spine, memory_id, *, added: bool, principal_id: str):
     """Keep feedback authoritative; selections apply at the next provider request. [C.6]"""
     observation = json.loads((output / "visualization.json").read_text())
     if observation["state"] != "running" or (output / "result.json").exists():
@@ -46,6 +46,7 @@ async def select_memory(output: Path, spine, memory_id, *, added: bool):
         raise ValueError("This memory is not in the worker's injection or suggestions.")
     await spine.submit_feedback(
         FeedbackRequest(
+            principal_id=principal_id,
             injection_id=current["sources"][str(memory_id)],
             memory_id=memory_id,
             signal=FeedbackSignal.MID_THREAD_ADDED if added else FeedbackSignal.MID_THREAD_REMOVED,

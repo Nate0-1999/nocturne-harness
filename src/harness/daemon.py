@@ -1938,6 +1938,7 @@ def create_dev_app(
                     owned_spine,
                     body.memory_id,
                     added=body.added,
+                    principal_id=principal_id,
                 )
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
