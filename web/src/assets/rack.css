@@ -4042,7 +4042,8 @@ details:not([open]) > .agent-policy-settings { display: none; } /* closed means 
 .t3-memory { position: absolute; inset: 0; z-index: 5; }
 .t3-memory[hidden] { display: block; visibility: hidden; pointer-events: none; }
 .t3-memory > iframe { width: 100%; height: 100%; }
-.chat-settings { width: 16.5rem; }
+.chat-settings { width: 16.5rem; grid-template-columns: minmax(0, 1fr); }
+.chat-settings .rack-module__scope button { padding-inline: .3rem; }
 .chat-settings .conversation-mode { display: flex; justify-content: space-between; }
 .chat-settings .conversation-mode .kit-button { flex: 1; font-size: var(--text-sm); }
 .chat-settings .rack-plugin-frame[title="Focused settings"] { height: min(19rem, 42vh); }

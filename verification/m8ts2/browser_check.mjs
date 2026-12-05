@@ -138,6 +138,7 @@ try {
     await named.selectOption('threads')
     assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('osimos.stage.layout.v5')).layers[0].modules.find(m => m.module_id === 'conversation').attunement_source_id), 'threads')
     await named.selectOption('')
+    assert(await p.getByRole('dialog', { name: 'Conversation settings' }).evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'All settings should fit horizontally')
     await shot('settings')
   })
   await check('8 retry repeats the same decision and keeps T3 mounted', async ({ p, publish }) => {
