@@ -31,6 +31,10 @@ class SeedUploadRequest(BaseModel):
     markdown: str = Field(min_length=1)
 
 
+class RetriedSeedResponse(SeedResponse):
+    omitted_parameters: list[str]
+
+
 class SeedIngestionService:
     def __init__(
         self,
@@ -70,6 +74,7 @@ class SeedIngestionService:
         split = await self._agent.split_seed(source_name, upload.markdown)
         candidates: list[ExtractionCandidate] = []
         already_known = 0
+        omitted = set()
         for item in split.candidates:
             neighbors = await self._spine.search(
                 SearchRequest(
@@ -89,6 +94,8 @@ class SeedIngestionService:
                 if neighbor.score is not None and neighbor.score >= _SEED_VERDICT_NEIGHBOR_MIN_SCORE
             ]
             verdict = await self._agent.propose_extraction_verdict(item, neighbor_payload)
+            if parameter := getattr(verdict, "omitted_parameter", None):
+                omitted.add(parameter)
             if verdict.verdict == "already_known":
                 already_known += 1
                 continue
@@ -102,8 +109,18 @@ class SeedIngestionService:
                     target_ids=verdict.target_ids,
                 )
             )
+
+        def result(response: SeedResponse) -> SeedResponse:
+            if omitted:
+                return RetriedSeedResponse(
+                    **response.model_dump(), omitted_parameters=sorted(omitted)
+                )
+            return response
+
         if not candidates:
-            return SeedResponse(batch_uid=upload.batch_uid, cards=[], duplicate_count=already_known)
+            return result(
+                SeedResponse(batch_uid=upload.batch_uid, cards=[], duplicate_count=already_known)
+            )
         request = SeedRequest(
             principal_id=self._principal_id,
             batch_uid=upload.batch_uid,
@@ -116,8 +133,10 @@ class SeedIngestionService:
         )
         try:
             response = await self._spine.create_seed(request)
-            return response.model_copy(
-                update={"duplicate_count": response.duplicate_count + already_known}
+            return result(
+                response.model_copy(
+                    update={"duplicate_count": response.duplicate_count + already_known}
+                )
             )
         except SpineClientError:
             existing = await self._pending_batch(
@@ -127,7 +146,7 @@ class SeedIngestionService:
             )
             if existing is None:
                 raise
-            return existing
+            return result(existing)
 
     async def _pending_batch(
         self,
