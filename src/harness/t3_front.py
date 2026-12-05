@@ -144,9 +144,11 @@ class FrontServer(T3Server):
                 await self.sync_thread(client, row, opened=picked)
             native = self.journal.front_thread(thread, client.environment_id) if row else None
         route = f"/{client.environment_id}/{quote(native, safe='')}" if native else "/"
-        url = self.through.origin + route if paired and native else None
+        # Keep native T3's session cookie on the same site as its embedding page.
+        origin = f"http://{urlsplit(page).hostname}:{self.through.port}"
+        url = origin + route if paired and native else None
         if not paired:
-            url = await self.browser_url(self.through.origin, route)
+            url = await self.browser_url(origin, route)
         return {
             "url": url,
             "bound": bool(native),

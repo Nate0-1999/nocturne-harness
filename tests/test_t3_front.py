@@ -283,9 +283,11 @@ async def test_frame_pairs_again_after_the_local_front_restarts(tmp_path):
 
     first, second = T3Client(19101), T3Client(19101)
     front.client = AsyncMock(side_effect=[first, second, second, second])
+    front.through.port = 19102
     front.through.start = AsyncMock()
     front.browser_url = AsyncMock(return_value="local-pairing-url")
     before = await front.frame("http://localhost:19100", None, False)
+    assert front.browser_url.await_args.args[0] == "http://localhost:19102"
     legacy = await front.frame("http://localhost:19100", None, True)
     assert legacy["url"] == "local-pairing-url"
     restarted = await front.frame(

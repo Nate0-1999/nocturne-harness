@@ -98,10 +98,6 @@ class T3PassThrough:
         self._server = None
         self._tasks = set()
 
-    @property
-    def origin(self) -> str:
-        return f"http://127.0.0.1:{self.port}"
-
     async def start(self, upstream: int, page: str, remembered: Path) -> None:
         self.upstream, self.page = upstream, page
         if self._server is not None:
@@ -148,7 +144,11 @@ class T3PassThrough:
     async def _relay(self, reader, writer):
         async with asyncio.timeout(30):
             first, headers = _parse(await reader.readuntil(b"\r\n\r\n"))
-        if _values(headers, b"host") != [f"127.0.0.1:{self.port}".encode()]:
+        hosts = _values(headers, b"host")
+        if len(hosts) != 1 or hosts[0] not in {
+            f"127.0.0.1:{self.port}".encode(),
+            f"localhost:{self.port}".encode(),
+        }:
             # Another name for this address (a rebound domain) is not this machine's own page.
             await self._refuse(writer, b"421 Misdirected Request")
             return
