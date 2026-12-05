@@ -409,3 +409,89 @@ async def test_live_workflow_run_gets_its_memories_and_a_bare_mode_does_not(
             await runner.run_workflow(memory_scope="workspace", thread_id=str(uuid4()), **turn)
         assert refused.value.status_code == 409
         assert len(blocks) == 1
+
+
+async def test_reconnected_cut_delivers_one_card_and_one_learner_notice(tmp_path, spine_client):
+    """A-079 connects the offline cut, its queue receipt and the learner over the Memory API."""
+    from types import SimpleNamespace
+
+    import httpx
+    from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+    from pydantic_ai.models.test import TestModel
+    from pydantic_ai.usage import RunUsage
+
+    from harness.envelope import EnvelopeFactory
+    from harness.extraction import ExtractionService
+    from harness.memory_outbox import MemoryOutbox
+    from harness.pydantic_harness_adapter import MemoryCompaction
+    from harness.transcript import TranscriptJournal
+
+    thread = uuid4()
+    principal = "local"
+    journal = TranscriptJournal(tmp_path / "journal")
+    outbox = MemoryOutbox(tmp_path / "outbox", ids=EnvelopeFactory(machine_id="contract"))
+    journal.append_thread_context(str(thread), "contract")
+    args = dict(
+        agent=SimpleNamespace(memory_max_tokens=128),
+        journal=journal,
+        outbox=outbox,
+        principal_id=principal,
+        machine_id="contract",
+    )
+    body = "The contract notebook uses grid paper."
+    history = [
+        message
+        for i in range(10)
+        for message in (
+            ModelRequest([UserPromptPart(f"{body} Page {i}. " + " Paper details." * 100)]),
+            ModelResponse([TextPart("Checked.")]),
+        )
+    ]
+
+    async def event(_):
+        pass
+
+    def lost(request):
+        raise httpx.ConnectError("disconnected", request=request)
+
+    async with SpineClient(
+        "http://offline", "fixture", transport=httpx.MockTransport(lost)
+    ) as offline:
+        cut = MemoryCompaction(
+            ExtractionService(spine=offline, **args),
+            SimpleNamespace(run_id=generate_ulid(), event=event),
+        )
+        result = await cut.manual(
+            history, model=TestModel(), deps=SimpleNamespace(thread_id=thread), usage=RunUsage()
+        )
+    [queued] = outbox.waiting()
+    [record] = journal.compaction_records(str(thread))
+    assert record["extraction_deferred"] and result != history
+    assert [m["id"] for m in queued.payload["segment"]["messages"]] == [
+        r["id"] for r in record["span"] if not r["kept"]
+    ]
+    learner = []
+    notify = spine_client.notify_compaction
+
+    async def count(event_uid, thread_id, *, record):
+        await notify(event_uid, thread_id, record=record)
+        learner.append((event_uid, record["facts"]))
+
+    spine_client.notify_compaction = count
+    online = ExtractionService(spine=spine_client, **args)
+
+    async def deliver(item):
+        await online.replay(item.payload)
+
+    assert await outbox.flush(deliver) == 1
+    assert await outbox.flush(deliver) == 0
+    [record] = journal.compaction_records(str(thread))
+    [fact] = record["facts"]
+    assert not record["extraction_deferred"] and fact["outcome"]["status"] == "admitted"
+    assert fact["body"] == body and fact["source_message_ids"] == ["m0"]
+    cards = await spine_client.approval_queue(principal, thread_id=thread, birthplace="thread")
+    assert [c.item_uid for c in cards.cards] == [fact["outcome"]["item_uid"]]
+    [(uid, [learned])] = learner
+    assert (
+        uid == queued.payload["event_uid"] and learned["memory_id"] == fact["outcome"]["memory_id"]
+    )

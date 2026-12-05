@@ -98,6 +98,7 @@ from harness.spine_client import (
     ActivateScorerConfigRequest,
     BatchDecisionResponse,
     CreateScorerConfigRequest,
+    ExtractorSettingsError,
     InfrastructureInvoice,
     InjectPrepareRequest,
     MemoryGraphQuery,
@@ -1515,13 +1516,7 @@ def create_dev_app(
         principal_id=principal_id,
         machine_id=machine_id,
     )
-    idle_extraction = (
-        None
-        if configured.extraction_idle_hours is None
-        else ExtractionIdleScheduler(
-            extraction, journal, idle_hours=configured.extraction_idle_hours
-        )
-    )
+    idle_extraction = ExtractionIdleScheduler(extraction, journal)
 
     job_scheduler = JobScheduler(
         journal=journal,
@@ -1641,15 +1636,21 @@ def create_dev_app(
                 policies["curator"] = await owned_spine.curator_model_policy(principal_id)
             except SpineClientError:
                 curator_error = "Curator settings are unavailable from this Palace."
+            errors = dict(policy_errors)
+            try:
+                policies["extractor"] = await owned_spine.extractor_model_policy(principal_id)
+            except SpineClientError:
+                errors["extractor"] = "Extractor settings are unavailable from this Palace."
             return {
                 "policies": policies,
                 "curator_error": curator_error,
-                "policy_errors": policy_errors,
+                "policy_errors": errors,
             }
 
         @app.put("/v1/model-policies/{role}")
         async def update_agent_model_policy(
-            role: Literal["chat", "subagent", "judge", "curator"], body: AgentPolicyUpdate
+            role: Literal["chat", "subagent", "judge", "curator", "extractor"],
+            body: AgentPolicyUpdate,
         ):
             try:
                 parsed = parse_model_policy(body.policy)
@@ -1659,16 +1660,21 @@ def create_dev_app(
                     configured.model_choices.bans(), str(parsed.value)
                 ):
                     raise ValueError("This model is banned. Lift its ban in model settings.")
-                if role != "curator" and parsed.kind == "pinned":
+                if role not in {"curator", "extractor"} and parsed.kind == "pinned":
                     completion_router.model_for(str(parsed.value))
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
-            if role == "curator":
+            if role in {"curator", "extractor"}:
                 try:
-                    await owned_spine.curator_model_policy(principal_id, body.policy)
+                    save = (
+                        owned_spine.curator_model_policy
+                        if role == "curator"
+                        else owned_spine.extractor_model_policy
+                    )
+                    await save(principal_id, body.policy)
                 except SpineClientError as exc:
                     raise HTTPException(
-                        502, "The Palace could not save the curator policy."
+                        502, f"The Palace could not save the {role} policy."
                     ) from exc
                 return await agent_model_policies()
             updated = {**saved_policies, role: body.policy}
@@ -2044,7 +2050,9 @@ def create_dev_app(
         app.router.add_event_handler("shutdown", t3.close)
         app.router.add_event_handler("startup", restore_symphonies)
         app.router.add_event_handler("startup", extraction.backfill_projects)
-        if idle_extraction is not None:
+        if not configured.osimos_transcript_backup and hasattr(
+            owned_spine, "extraction_idle_cutoff"
+        ):
             app.router.add_event_handler("startup", idle_extraction.start)
             app.router.add_event_handler("shutdown", idle_extraction.stop)
 
@@ -2054,6 +2062,8 @@ def create_dev_app(
                 result = await extraction.archive(thread_id)
                 journal.append_archive(str(thread_id))
                 return result
+            except ExtractorSettingsError as exc:
+                raise HTTPException(503, exc.public_message) from exc
             except (ValueError, SpineClientError) as exc:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -2067,7 +2077,8 @@ def create_dev_app(
 
         @app.get("/v1/threads/{thread_id}/thread-end")
         async def thread_end(thread_id: UUID) -> ThreadEndResult:
-            messages = journal.read_messages(str(thread_id))
+            current = journal.current_thread(str(thread_id))
+            messages = current.messages if current else ()
             final_post = ""
             for message in reversed(messages):
                 if message.get("role") == "assistant" and isinstance(message.get("content"), str):

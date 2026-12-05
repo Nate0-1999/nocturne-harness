@@ -1429,7 +1429,6 @@ def test_restore_preview_discards_candidate_and_refuses_cloud(
         spine_token="fixture-token",
         principal_id="fixture",
         machine_id="fixture",
-        extraction_idle_hours=None,
     )
     prepared = PreparedRestore(
         "restore-fixture",

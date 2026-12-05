@@ -165,6 +165,37 @@ try {
   await conversation.getByText(failure, { exact: true }).waitFor({ state: 'visible' })
   await page.screenshot({ path: resolve(evidenceDir, '04-failure-reason-after-reload.png') })
   result.failure_reason_survives_reload = true
+  // A-033 / A-021: show the setting that blocked an archive in either entry point.
+  const missingKey = "Memory's model key is not set. Set SPINE_OPENAI_API_KEY in Memory."
+  await page.route('**/v1/threads/*/archive', route => route.fulfill({
+    status: 503, json: { detail: missingKey },
+  }))
+  for (const [panel, button] of [
+    [conversation, conversation.getByTestId('archive-thread')],
+    [threads, threads.locator('.thread-item--selected .thread-item__archive')],
+  ]) {
+    await button.press('Enter')
+    await panel.getByRole('dialog', { name: /^Archive/ }).getByRole('button', { name: 'Yes' }).press('Enter')
+    await panel.getByRole('alert').filter({ hasText: missingKey }).waitFor()
+  }
+  result.archive_names_missing_key_in_threads_and_chat = true
+  await page.route('**/v1/model-policies', route => route.fulfill({ json: {
+    policies: {}, curator_error: 'unavailable',
+    policy_errors: { curator: 'unavailable', extractor: 'unavailable' },
+  } }))
+  await page.getByTestId('app-settings-toggle').click()
+  const policies = page.locator('.agent-policy-settings').filter({
+    has: page.getByRole('heading', { name: 'Agent model policies', exact: true }),
+  })
+  const policyStatus = policies.getByRole('status')
+  await policyStatus.getByText(/Extractor policy could not be loaded/).waitFor()
+  const messages = await policyStatus.innerText()
+  for (const role of ['Curator', 'Extractor']) {
+    if (messages.split(role + ' policy could not be loaded. Reload to try again.').length !== 2) {
+      throw new Error(messages)
+    }
+  }
+  result.settings_names_each_unreadable_policy_once = true
   // ADR-018: a module must not transfer its capability to an external host.
   const refusedFrame = await context.newPage()
   const refusal = refusedFrame.waitForEvent('pageerror')

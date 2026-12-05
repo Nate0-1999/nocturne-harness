@@ -21,17 +21,19 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
+from spine.extraction.facts import (
+    EXTRACTION_INSTRUCTION,
+    LEAVE_SECRET_OUT,
+    TOO_LONG,
+    ExtractionDraft,
+)
 from spine.tokens import cl100k_token_count
 
 from harness.agent import (
-    EXTRACTION_INSTRUCTION,
-    LEAVE_SECRET_OUT,
     REMEMBER_DRAFT_INSTRUCTION,
     REMEMBER_SPLIT_INSTRUCTION,
-    TOO_LONG,
     ChatResult,
     ExtractionCandidateDraft,
-    ExtractionDraft,
     HarnessAgent,
     ModelConfigurationError,
     RememberDraft,
@@ -301,7 +303,7 @@ def structured_sequence_model(
 
 @pytest.mark.asyncio
 async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -> None:
-    """F196 / FL-154: archive, comparison and seed requests must not escape the role pin."""
+    """F196 / FL-154: seed splitting and seed verdicts must not escape the role pin."""
     configured = settings(model_policy_chat="pinned:openai:chosen")
     calls = []
     agent = HarnessAgent(configured)
@@ -314,13 +316,11 @@ async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -
     monkeypatch.setattr(agent._router, "load_named_route", listed)
     agent._models_by_name["openai:chosen"] = structured_sequence_model(
         [
-            {"working_summary": "A project fact.", "open_loops": [], "candidates": []},
             {"verdict": "new", "target_ids": []},
             {"candidates": []},
         ],
         calls,
     )
-    await agent.extract_thread("A project fact.")
     await agent.propose_extraction_verdict(
         ExtractionCandidateDraft(
             label="Stage name", body="The stage is lark.", kind="fact", keywords=["stage", "lark"]
@@ -328,11 +328,11 @@ async def test_background_memory_jobs_follow_the_live_chat_policy(monkeypatch) -
         [],
     )
     await agent.split_seed("seed.md", "The stage is lark.")
-    assert len(calls) == 3
+    assert len(calls) == 2
     configured.model_policy_chat = "pinned:openai:changed"
     agent._models_by_name["openai:changed"] = structured_sequence_model([{"candidates": []}], calls)
     await agent.split_seed("next.md", "Another project.")
-    assert len(calls) == 4
+    assert len(calls) == 3
 
 
 def split_response(source: str) -> MemorySplitResponse:
@@ -1702,8 +1702,8 @@ def test_compaction_prompt_has_the_owners_shape_and_no_count_cap() -> None:
     assert "self-contained fact sentence" in EXTRACTION_INSTRUCTION
     assert "Shorten a single fact" in EXTRACTION_INSTRUCTION
     assert "Keep what the user stated, decided or corrected" in EXTRACTION_INSTRUCTION
-    assert "tool result that verified it" in EXTRACTION_INSTRUCTION
-    assert "begins with 'Unverified:'" in EXTRACTION_INSTRUCTION
+    assert "Keep useful agent-found facts" in EXTRACTION_INSTRUCTION
+    assert "Unverified:" not in EXTRACTION_INSTRUCTION
     assert "not even to say that one was shared" in EXTRACTION_INSTRUCTION
     assert "at most five" not in EXTRACTION_INSTRUCTION
     assert "Prefer zero" not in EXTRACTION_INSTRUCTION
@@ -1760,8 +1760,6 @@ async def test_a_fact_carrying_a_secret_never_reaches_the_palace() -> None:
     model = structured_sequence_model(
         [
             {
-                "working_summary": "",
-                "open_loops": [],
                 "candidates": [
                     {**fact, "body": "The staging API token is sk-test-ABC123XYZ."},
                     {**fact, "label": "Key", "body": "The deploy key is ghp_" + "a1" * 10 + "."},
@@ -1773,7 +1771,9 @@ async def test_a_fact_carrying_a_secret_never_reaches_the_palace() -> None:
         calls,
     )
 
-    draft = await HarnessAgent(settings(), model=model).extract_thread("A token was shared.")
+    draft = await HarnessAgent(settings(), model=model).split_seed(
+        "notes.md", "A token was shared."
+    )
 
     assert [candidate.body for candidate in draft.candidates] == ["Key [secret left out]"]
     assert "leave the secret out" in str(calls[1][0][-1].parts[-1].content)
