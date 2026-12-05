@@ -39,12 +39,16 @@ async function check(name, exercise, phone = false) {
     })
     const p = await context.newPage()
     p.setDefaultTimeout(6000)
-    let socket, original
+    let socket, original, sawCoast
+    const coastSnapshot = new Promise(resolve => { sawCoast = resolve })
     await p.routeWebSocket(url => url.origin === base.replace('http:', 'ws:') && url.pathname === '/ws', route => {
       socket = route
       route.connectToServer().onMessage(data => {
         const message = JSON.parse(data.toString())
-        if (message.type === 'thread.snapshot' && message.payload.messages?.some(m => m.role === 'assistant')) original = message
+        if (message.type === 'thread.snapshot' && message.payload.messages?.some(m => m.role === 'assistant')) {
+          original = message
+          if (message.payload.messages.some(m => m.content === 'Pack a rain jacket, walking shoes, and a water bottle.')) sawCoast()
+        }
         route.send(data)
       })
     })
@@ -54,12 +58,13 @@ async function check(name, exercise, phone = false) {
     const start = native.getByRole('button', { name: 'Start', exact: true })
     if (await start.isVisible()) await start.click()
     const voiceFrame = p.locator('iframe[src*="voice_thread="]')
-    if (name.startsWith('R4')) {
+    if (!phone) {
       const threads = p.frameLocator('iframe[title="Channel Stack"]')
       const coast = threads.locator('.thread-item').filter({ hasText: 'What should we pack for the coast?' }).first()
       const id = await coast.getAttribute('data-thread-id')
       await coast.locator('.thread-item__select').press('Enter')
       await p.locator(`iframe[src*="voice_thread=${id}"]`).waitFor({state:'attached'})
+      await Promise.race([coastSnapshot, new Promise((_, reject) => setTimeout(() => reject(Error('Coast journal did not arrive')), 6000))])
     }
     await voiceFrame.waitFor({ state: 'attached' })
     const voice = voiceFrame.contentFrame()
@@ -92,6 +97,28 @@ async function check(name, exercise, phone = false) {
 }
 
 try {
+  await check('R4 a later Threads pick wins over the previous prompt receipt', async ({p}) => {
+    const threads = p.frameLocator('iframe[title="Channel Stack"]')
+    const coast = await threads.locator('.thread-item--selected').getAttribute('data-thread-id')
+    const trail = threads.locator('.thread-item').filter({hasText:'Which trail shall we walk?'}).first()
+    const target = await trail.getAttribute('data-thread-id')
+    const receipt = {id:'previous-native-send', thread:coast}
+    let opened = false
+    let polls = 0
+    await p.route('**/v1/t3/front/frame*', async route => {
+      const response = await route.fetch()
+      const data = await response.json()
+      if (route.request().method() === 'POST' && new URL(route.request().url()).searchParams.get('thread') === target) opened = true
+      if (opened && route.request().method() === 'GET') polls++
+      await route.fulfill({json:{...data, prompt:opened ? receipt : data.prompt}})
+    })
+    await trail.locator('.thread-item__select').press('Enter')
+    await p.locator(`iframe[src*="voice_thread=${target}"]`).waitFor({state:'attached'})
+    await p.waitForTimeout(1500)
+    assert(polls > 0)
+    await p.unrouteAll({behavior:'wait'})
+    assert.equal(await threads.locator('.thread-item--selected').getAttribute('data-thread-id'), target)
+  })
   await check('R4 creating in Threads opens a fresh native conversation', async ({ p, native, shot }) => {
     const threads = p.frameLocator('iframe[title="Channel Stack"]')
     const row = threads.locator('.thread-item--selected')
@@ -102,25 +129,27 @@ try {
     const id = await row.getAttribute('data-thread-id')
     await p.waitForFunction(id => document.querySelector('iframe[title=T3]')?.src.split('#')[0].endsWith('/' + id), id, {timeout:8000})
     const editor = native.locator('[contenteditable=true]:visible').last()
+    await native.getByText('Osimos picks the model', {exact:true}).first().waitFor()
     await editor.fill('/move')
     await editor.press('Enter')
-    await native.getByText('/move', {exact:true}).first().waitFor()
+    const answer = native.getByText(/^Use \/move.*with a folder inside this thread's workspace\./)
+    await answer.first().waitFor()
     await p.waitForFunction(async id => (await (await fetch('/v1/t3/front/frame')).json()).prompt?.thread === id, id)
     await shot('created-thread')
-    const emptyEditor = async () => {
+    const emptyEditor = async (after) => {
       await editor.waitFor()
-      assert.equal((await editor.innerText()).trim(), '')
+      assert.equal((await editor.innerText()).trim(), '', 'Sent draft after ' + after)
     }
-    await emptyEditor()
+    await emptyEditor('native answer')
     for (const pick of [previous, id]) {
       await threads.locator(`[data-thread-id="${pick}"] .thread-item__select`).press('Enter')
       await p.waitForFunction(id => document.querySelector('iframe[title=T3]')?.src.split('#')[0].endsWith('/' + id), pick)
     }
-    await native.getByText('/move', {exact:true}).first().waitFor()
-    await emptyEditor()
+    await answer.first().waitFor()
+    await emptyEditor('re-pick')
     await p.reload()
-    await native.getByText('/move', {exact:true}).first().waitFor()
-    await emptyEditor()
+    await answer.first().waitFor()
+    await emptyEditor('reload')
   })
   await check('R4 workspace decision uses the Focused status', async ({ p, publish, shot }) => {
     publish('waiting_gate', true)

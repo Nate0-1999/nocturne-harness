@@ -55,7 +55,8 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
     let active = true
     const query = new URLSearchParams()
     if (target) query.set('thread', target)
-    if (target && target === picked.current) query.set('picked', 'true')
+    const explicitPick = target !== null && target === picked.current
+    if (explicitPick) query.set('picked', 'true')
     if (generation.current) {
       query.set('paired', 'true')
       query.set('generation', generation.current)
@@ -64,7 +65,8 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
       const result = await res.json()
       if (!res.ok) throw new Error(result.detail || 'T3 could not start.')
       if (!active) return
-      if (generation.current !== result.generation) cursor.current = result.prompt?.id ?? null
+      // A prompt already received when the person picked cannot undo that newer choice.
+      if (explicitPick || generation.current !== result.generation) cursor.current = result.prompt?.id ?? null
       generation.current = result.generation
       at.current = target
       if (target) picked.current = null
@@ -85,6 +87,7 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
     async function poll() {
       if (pending) return
       pending = true
+      const previousCursor = cursor.current
       try {
         const response = background && readJournal
           ? await fetch('/v1/t3/front/state?thread=' + encodeURIComponent(background), { method: 'POST' })
@@ -101,9 +104,10 @@ export function T3Conversation({ onBound, gate, instanceId, spatialContext = nul
           setError('T3 stopped.'); onBound(null)
           return
         }
-        if (!prompt || prompt.id === cursor.current) return
+        if (!prompt || prompt.id === cursor.current || previousCursor !== cursor.current) return
         // The ordinary catalog poll adds a thread created in T3 before we select it.
         const current = getRackSnapshot()
+        if (!background && picked.current && picked.current === current.selectedThreadId) return
         if (!current.catalog.some(row => row.thread_id === prompt.thread && !row.archived)) return
         cursor.current = prompt.id
         if (current.selectedThreadId !== prompt.thread) harnessClient.selectThread(prompt.thread)
