@@ -549,8 +549,9 @@ class RunLoop:
     async def thread_snapshot(self, thread_id: str) -> Envelope | None:
         """Read a module's journal without changing the active browser subscription."""
         async with self._lock:
-            state = self._threads.get(thread_id)
-            return self._snapshot_envelope(thread_id, state) if state is not None else None
+            if thread_id not in self._threads:
+                return None
+            return self._snapshot_envelope(thread_id, self._state_for_locked(thread_id))
 
     async def publish_thread_snapshot(self, thread_id: str) -> None:
         """Publish current durable thread context after an out-of-band tool move."""
