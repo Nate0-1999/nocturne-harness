@@ -193,6 +193,14 @@ def _initialized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> onboarding.
     return onboarding.load_config(home=tmp_path)
 
 
+def test_remote_memory_viewer_opens_without_model_credentials(tmp_path, monkeypatch):
+    """ADR-019 / M8MS4: connecting a viewer to an existing Palace needs no model account."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    onboarding.init_osimos(home=tmp_path, remote="http://127.0.0.1:18104", prompt=lambda _: "")
+    config = onboarding.load_config(home=tmp_path)
+    assert config.palace_mode == "remote" and not config.openrouter_api_key
+
+
 def test_init_prompts_once_and_generates_private_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
